@@ -183,7 +183,7 @@ final class SplashProcess: ObservableObject {
     "--persistent-cache", "--idle-release", "--served-model-name", "--announce-served-name",
     "--default-reasoning-effort", "--disable-ane", "--state-format", "--allow-idle-sleep",
     "--expert-memory", "--ple-memory", "--sparse-kv-memory", "--verify-rows",
-    "--activations",
+    "--activations", "--model-dir",
   ]
 
   /// Fills `serveFlags` from the binary about to be exec'd. Runs once per spawn
@@ -308,6 +308,11 @@ final class SplashProcess: ObservableObject {
     _ cfg: SplashConfig, supports: Set<String> = []
   ) -> [String] {
     var args = ["serve", "--model", cfg.model, "--port", String(cfg.port)]
+    // A model in the Hugging Face cache that was never installed is served
+    // from the files on disk; without this the same id re-downloads it.
+    if let dir = cfg.modelDir, !dir.isEmpty, supports.contains("--model-dir") {
+      args += ["--model-dir", dir]
+    }
     if let m = cfg.maxMemory, !m.isEmpty { args += ["--max-memory", m] }
     if let c = cfg.maxContext, !c.isEmpty { args += ["--max-context", c] }
     if let f = cfg.kvFormat, !f.isEmpty { args += ["--kv-format", f] }

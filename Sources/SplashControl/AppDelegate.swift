@@ -131,6 +131,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // menu opens. Skipped harmlessly when the directory does not exist yet —
     // the catalog keeps a short TTL fallback.
     ModelCatalog.startWatching()
+    // Models an MLX tool downloaded sit in the Hugging Face cache rather than
+    // the models directory; the scan takes about a second, so it runs in the
+    // background here instead of on the first menu open.
+    ModelCatalog.refreshLocal()
 
     if config.config.autoStart {
       // Issue #59: with an external server on the port, start() would stop it

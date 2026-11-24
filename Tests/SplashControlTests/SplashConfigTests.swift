@@ -84,6 +84,31 @@ func buildLaunchArgsStateFormat() {
   #expect(!argsUnsupported.contains("--state-format"))
 }
 
+@Test("a cached model launched from disk gets --model-dir, gated on the binary")
+func buildLaunchArgsModelDir() {
+  var cfg = SplashConfig()
+  cfg.model = "mlx-community/Inkling-2-Mini-oQ4e-mtp"
+  cfg.modelDir = "/models/inkling"
+  let args = SplashProcess.buildLaunchArgs(cfg, supports: ["--model-dir"])
+  #expect(args.contains("--model-dir"))
+  #expect(args.contains("/models/inkling"))
+  // A binary predating the flag refuses it outright, so it is never passed.
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supports: []).contains("--model-dir"))
+  cfg.modelDir = nil
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supports: ["--model-dir"]).contains("--model-dir"))
+}
+
+@Test("modelDir survives a saved config")
+func savedModelDirSurvivesDecode() throws {
+  let cfg = try JSONDecoder().decode(
+    SplashConfig.self,
+    from: Data(#"{"model":"a/b","modelDir":"/models/b"}"#.utf8)
+  )
+  #expect(cfg.modelDir == "/models/b")
+  let absent = try JSONDecoder().decode(SplashConfig.self, from: Data("{}".utf8))
+  #expect(absent.modelDir == nil)
+}
+
 @Test("buildLaunchArgs passes --max-cache-disk for auto, explicit size, and 0")
 func buildLaunchArgsMaxCacheDisk() {
   var cfg = SplashConfig()

@@ -1200,7 +1200,7 @@ struct DashboardView: View {
   }
 
   private var availableModels: [String] {
-    var ids = ModelCatalog.installed()
+    var ids = (ModelCatalog.installed() + ModelCatalog.localModels().map { $0.id }).sorted()
     let current = config.config.model
     if !ids.contains(current) {
       ids.insert(current, at: 0)
@@ -1235,7 +1235,7 @@ struct DashboardView: View {
       guard alert.runModal() == .alertFirstButtonReturn else { return }
     }
 
-    config.config.model = id
+    config.setModel(id)
   }
 
   private var modelSelector: some View {

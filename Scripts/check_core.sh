@@ -1347,6 +1347,29 @@ func modelCatalogChecks() {
     } else {
         print("note  no models dir at \(root.path); scan returned \(installed.count)")
     }
+
+    // The Hugging Face cache scan runs in the background, so warm it and give
+    // the engine subprocesses time to answer before asserting on it.
+    ModelCatalog.refreshLocal()
+    Thread.sleep(forTimeInterval: 3)
+    let locals = ModelCatalog.localModels()
+    check("local ids are owner/repo pairs",
+          locals.allSatisfy { model in model.id.split(separator: "/").count == 2 }, true)
+    check("local ids are sorted",
+          locals.map { $0.id } == locals.map { $0.id }.sorted(), true)
+    checkNil("no local id duplicates an installed one",
+             locals.first { installed.contains($0.id) })
+    check("every local model holds a config and a checkpoint",
+          locals.allSatisfy { model in
+              let files = try? FileManager.default.contentsOfDirectory(
+                  at: model.directory, includingPropertiesForKeys: nil)
+              return FileManager.default.fileExists(
+                  atPath: model.directory.appendingPathComponent("config.json").path)
+                  && (files ?? []).contains { name in
+                      name.lastPathComponent.hasSuffix(".safetensors")
+                  }
+          }, true)
+    print("note  hub cache at \(ModelCatalog.hubRoot.path): \(locals.count) servable model(s), \(locals.map { $0.id })")
 }
 
 chartPolicyChecks(); chartBucketingChecks(); argChecks(); adoptionChecks(); trayLookChecks(); modelCatalogChecks(); modelStatsChecks(); totalLoadChecks(); logChecks(); modelMismatchChecks()

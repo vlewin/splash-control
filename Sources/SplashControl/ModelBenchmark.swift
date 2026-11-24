@@ -935,7 +935,7 @@ final class BenchmarkEngine: ObservableObject {
     originalServingModel = nil
     let currentServing = stats.latest?.instance?.model ?? config.config.model
     guard currentServing != orig else { return }
-    config.config.model = orig
+    config.setModel(orig)
     SplashLog.shared.log("bench_serving_model_restored to=\(orig)")
     await process.hardRestart(serving: orig, force: true)
   }
@@ -971,10 +971,10 @@ final class BenchmarkEngine: ObservableObject {
         // the bench measuring an already-warm process. There is no cache
         // -clear endpoint in splash, so a fresh `splash serve` process is
         // the only way to start from an empty KV cache.
-        config.config.model = model
+        config.setModel(model)
         await process.hardRestart(serving: model, force: true)
       } else {
-        config.config.model = model
+        config.setModel(model)
       }
       guard await waitUntilReady(model: model) else {
         if cancelled { return }
