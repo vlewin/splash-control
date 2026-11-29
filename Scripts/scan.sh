@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 RULES_URL="https://semgrep.dev/c/auto"
-RULES_SHA256="43b45d8719a2f40ca83a0b88750ca4bd3583baa9b48380ef9d28d4c51bae966e"
+RULES_SHA256="9c76333af7c9555a45560d8398cf5fa03432d8f86ca4e458eac3686599fd8f1b"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
