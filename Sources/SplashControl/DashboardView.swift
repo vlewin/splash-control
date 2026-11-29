@@ -927,19 +927,6 @@ struct DashboardView: View {
       .zoomButton()
       .disabled(!stats.webUIAvailable)
       .help("Open the server's own web interface")
-      Divider().frame(height: 18 * uiScale)
-      Button {
-        purgeMemory()
-      } label: {
-        Label(
-          stats.weightsReleased ? "Purged" : (isPurging ? "Purging…" : "Free Memory"),
-          systemImage: stats.weightsReleased ? "checkmark" : "arrow.down.to.line.compact"
-        )
-        .font(f(size: 11))
-      }
-      .zoomButton()
-      .disabled(!isRunning || stats.weightsReleased || isPurging)
-      .help("Immediately unwire model weights from RAM while preserving prefix cache")
       Spacer()
     }
     // Vector chrome on the action buttons (set per button, not on the
@@ -1200,7 +1187,7 @@ struct DashboardView: View {
   }
 
   private var availableModels: [String] {
-    var ids = ModelCatalog.installed()
+    var ids = (ModelCatalog.installed() + ModelCatalog.localModels().map { $0.id }).sorted()
     let current = config.config.model
     if !ids.contains(current) {
       ids.insert(current, at: 0)
@@ -1235,7 +1222,7 @@ struct DashboardView: View {
       guard alert.runModal() == .alertFirstButtonReturn else { return }
     }
 
-    config.config.model = id
+    config.setModel(id)
   }
 
   private var modelSelector: some View {
@@ -1654,10 +1641,35 @@ struct DashboardView: View {
           action: ssdReset)
       }
       tileGroup("Engine memory") {
+        // Memory release is a maintenance action on the weights tile, not a
+        // restart: the server stays up and the prefix cache is preserved.
+        // Same ghost icon as the SSD tier reset, without its confirmation —
+        // this action is reversible by the next request (weights restore).
+        let weightRelease: (() -> AnyView)? =
+          isRunning
+          ? {
+            AnyView(
+              Button {
+                purgeMemory()
+              } label: {
+                Image(systemName: "arrow.counterclockwise")
+                  .font(f(.caption2))
+              }
+              .buttonStyle(.plain)
+              .disabled(stats.weightsReleased || isPurging || process.isBusy)
+              .help(
+                "Free model memory: unwire weights from RAM without restarting. "
+                  + "Prefix cache is kept; the next prompt restores weights.")
+            )
+          }
+          : nil
         Tile(
           title: "Model weights",
           value: fmtGiB(s?.memoryPlan?.model?.memory?.totalWeightsBytes) + " GiB",
-          caption: "target+draft+vision, fixed")
+          caption: stats.weightsReleased
+            ? "weights released · prefix cache kept"
+            : "target+draft+vision, fixed",
+          action: weightRelease)
         Tile(
           title: "KV cache",
           value: fmtGiB(s?.kv?.residentBackingBytes) + " GiB",

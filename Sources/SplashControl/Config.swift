@@ -4,6 +4,10 @@ import Foundation
 /// Persisted user configuration (~/Library/Application Support/SplashControl/splash-control-config.json).
 struct SplashConfig: Codable, Equatable {
   var model: String = "mlx-community/Qwen3.8-27B-4bit"
+  /// A model directory on disk (`splash serve --model-dir`): a model in the
+  /// Hugging Face cache that was never installed through `splash serve`.
+  /// nil = resolve `model` from the Hub.
+  var modelDir: String? = nil
   var port: Int = 8000  // splash's own default; matches a vanilla `splash serve`
   /// e.g. "28G" — passed to `splash serve --max-memory`; nil = auto. A fresh
   /// install takes the host's recommended tier, like `maxContext`.
@@ -181,7 +185,7 @@ struct SplashConfig: Codable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case model, port, maxMemory, maxContext, kvFormat, stateFormat, maxCacheDisk, noWebUI,
+    case model, modelDir, port, maxMemory, maxContext, kvFormat, stateFormat, maxCacheDisk, noWebUI,
       languageOnly,
       disableAne, allowIdleSleep,
       allowedHost,
@@ -200,6 +204,7 @@ struct SplashConfig: Codable, Equatable {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     let d = ConfigStore.defaults
     model = try c.decodeIfPresent(String.self, forKey: .model) ?? d.model
+    modelDir = try c.decodeIfPresent(String.self, forKey: .modelDir) ?? d.modelDir
     port = try c.decodeIfPresent(Int.self, forKey: .port) ?? d.port
     maxMemory = try c.decodeIfPresent(String.self, forKey: .maxMemory) ?? d.maxMemory
     maxContext = try c.decodeIfPresent(String.self, forKey: .maxContext) ?? d.maxContext
@@ -248,6 +253,15 @@ struct SplashConfig: Codable, Equatable {
 
 final class ConfigStore: ObservableObject {
   @Published var config: SplashConfig
+
+  /// Switches the serving model and its source directory as one change. A
+  /// model served from local files keeps its directory; an installed one must
+  /// not keep the directory of the model it replaced, or the server reads
+  /// those files under the new id.
+  func setModel(_ id: String) {
+    config.model = id
+    config.modelDir = ModelCatalog.localDirectory(for: id)
+  }
 
   static let defaults = SplashConfig()
 

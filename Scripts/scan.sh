@@ -10,7 +10,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 RULES_URL="https://semgrep.dev/c/auto"
-RULES_SHA256="43b45d8719a2f40ca83a0b88750ca4bd3583baa9b48380ef9d28d4c51bae966e"
+# `/c/auto` redirects to `/c/p/default`, which CloudFront caches per edge.
+# Two reviewed versions are currently in circulation; both are safe. Any
+# other hash still stops the scan for review.
+RULES_SHA256="9c76333af7c9555a45560d8398cf5fa03432d8f86ca4e458eac3686599fd8f1b"
+RULES_SHA256_PREVIOUS="43b45d8719a2f40ca83a0b88750ca4bd3583baa9b48380ef9d28d4c51bae966e"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -29,8 +33,8 @@ if [ "${1:-}" = "--refresh" ]; then
   exit
 fi
 
-if [ "$actual" != "$RULES_SHA256" ]; then
-  echo "semgrep ruleset changed upstream: expected $RULES_SHA256, got $actual." >&2
+if [ "$actual" != "$RULES_SHA256" ] && [ "$actual" != "$RULES_SHA256_PREVIOUS" ]; then
+  echo "semgrep ruleset changed upstream: expected $RULES_SHA256 (or the reviewed previous $RULES_SHA256_PREVIOUS), got $actual." >&2
   echo "Review the new rules against this repo, then run 'make scan-rules'." >&2
   exit 1
 fi

@@ -139,3 +139,81 @@ func terminateAndWaitCannotReturnEarly() async throws {
     waited.components.seconds * 1000 + waited.components.attoseconds / 1_000_000_000_000_000
   #expect(waitedMs >= 100, "terminateAndWait returned in \(waitedMs) ms — it did not poll")
 }
+
+@Test("commandIsSplash matches splash binaries and the python server, not other listeners")
+func commandIsSplashMatching() {
+  // app-launched launcher + native engine + Homebrew python server.server
+  #expect(SplashProcess.commandIsSplash("/opt/homebrew/bin/splash serve --model x --port 9000"))
+  #expect(SplashProcess.commandIsSplash("/opt/homebrew/Cellar/splash/1.7.4/libexec/engine/splash serve-native ..."))
+  #expect(SplashProcess.commandIsSplash(".../python3 -u -P -m server.server ... --port 9000"))
+  // not splash
+  #expect(!SplashProcess.commandIsSplash("/usr/bin/python3 -m http.server 9000"))
+  #expect(!SplashProcess.commandIsSplash("nc -l 9000"))
+  #expect(!SplashProcess.commandIsSplash(""))
+}
+
+@Test("waitForChildExit waits for an orphan sleep and returns after it is gone")
+func waitForChildExitWaitsForOrphan() async throws {
+  let pid = try spawnOrphanSleep()
+  defer { kill(pid, SIGKILL) }  // cleanup only if the test failed early
+  #expect(kill(pid, 0) == 0)
+
+  await SplashProcess.waitForChildExit(pid)
+
+  #expect(kill(pid, 0) == -1 && errno == ESRCH, "pid \(pid) still alive after waitForChildExit")
+}
+
+@Test("waitForChildExit escalates a SIGTERM-immune pid past grace")
+func waitForChildExitEscalates() async throws {
+  let pid = try spawnSigtermIgnoringOrphan(deadline: 5)
+  defer { kill(pid, SIGKILL) }  // cleanup only if the test failed early
+  #expect(kill(pid, 0) == 0)
+
+  await SplashProcess.waitForChildExit(pid, grace: 0.2)
+
+  #expect(kill(pid, 0) == -1 && errno == ESRCH, "SIGTERM-immune pid \(pid) survived escalation")
+}
+
+@MainActor
+@Test("healOrphanedLaunchedServer kills only a recorded splash orphan")
+func healOrphanedLaunchedServerKillsRecordedSplash() async throws {
+  let dir = FileManager.default.temporaryDirectory
+    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer {
+    try? FileManager.default.removeItem(at: dir)
+    SplashProcess.launchedRecordOverrideURL = nil
+  }
+
+  // A symlink named `splash` to /bin/sleep: `isSplashProcess` sees basename
+  // `splash`, but nothing sleeps as long as 30 s if the heal misses it.
+  let fakeSplash = dir.appendingPathComponent("splash")
+  try FileManager.default.createSymbolicLink(
+    at: fakeSplash, withDestinationURL: URL(fileURLWithPath: "/bin/sleep"))
+
+  let pipe = Pipe()
+  let sh = Process()
+  sh.executableURL = URL(fileURLWithPath: "/bin/sh")
+  sh.arguments = ["-c", "\(fakeSplash.path) 30 >/dev/null 2>&1 & echo $!"]
+  sh.standardOutput = pipe
+  sh.standardError = FileHandle.nullDevice
+  try sh.run()
+  let data = pipe.fileHandleForReading.readDataToEndOfFile()
+  sh.waitUntilExit()
+  let text = String(data: data, encoding: .utf8)?
+    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+  guard let pid = pid_t(text), pid > 0 else { throw OrphanSpawnFailed() }
+  defer { kill(pid, SIGKILL) }  // cleanup only if the test failed early
+  #expect(kill(pid, 0) == 0)
+
+  let url = dir.appendingPathComponent("launched.json")
+  let rec = SplashProcess.LaunchedRecord(pid: pid, appPid: 999_999, port: 8000)
+  try JSONEncoder().encode(rec).write(to: url)
+  SplashProcess.launchedRecordOverrideURL = url
+
+  let process = SplashProcess(config: SplashConfig())
+  await process.healOrphanedLaunchedServer()
+
+  #expect(kill(pid, 0) == -1 && errno == ESRCH, "orphan \(pid) survived the heal")
+  #expect(!FileManager.default.fileExists(atPath: url.path), "launch record was not cleared")
+}

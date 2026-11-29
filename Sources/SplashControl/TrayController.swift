@@ -656,7 +656,7 @@ final class TrayController: NSObject, NSMenuDelegate {
     }
 
     // Persisted by AppDelegate's config sink, which restarts the server too.
-    config.config.model = id
+    config.setModel(id)
   }
 
   @objc private func selectContext(_ sender: NSMenuItem) {
@@ -710,7 +710,7 @@ final class TrayController: NSObject, NSMenuDelegate {
   /// we merely adopted (`running(external:)`) so we cannot restart it at all.
   /// `Hard Restart` is right there when the user wants one.
   private func rebuildModelMenu() {
-    var ids = ModelCatalog.installed()
+    var ids = ModelCatalog.installed() + ModelCatalog.localModels().map { $0.id }
     // Keep a set-but-not-yet-installed model selectable, so the menu
     // reflects the config rather than silently omitting what is running.
     let configured = config.config.model
