@@ -569,6 +569,7 @@ final class SplashProcess: ObservableObject {
       )
       self.state = .starting
       appendConsole(["$ \(binary) \(args.joined(separator: " "))"])
+      Self.recordLaunched(pid: proc.processIdentifier, port: config.port)
     } catch {
       self.state = .failed("Could not launch splash: \(error.localizedDescription)")
       // Full deduped PATH on failure — this is where PATH matters.
@@ -591,6 +592,7 @@ final class SplashProcess: ObservableObject {
       process = nil
       state = .stopped
       appendConsole(["(stopped)"])
+      Self.clearLaunchedRecord()
     } else if isExternal || isPortListening(port: config.port) {
       stopExternal()
       appendConsole(["(stopped external)"])
@@ -646,6 +648,7 @@ final class SplashProcess: ObservableObject {
       await Self.terminateAndWait(pids: pids)
     }
     state = .stopped
+    Self.clearLaunchedRecord()
   }
 
   /// Kill whatever is listening on the configured port (covers external starts).
@@ -661,6 +664,115 @@ final class SplashProcess: ObservableObject {
       SplashLog.shared.log("stop_external pids=none port=\(config.port) (no listener found)")
     }
     state = .stopped
+    Self.clearLaunchedRecord()
+  }
+
+  /// Quit path: stop everything and WAIT for exit. SIGTERM, then SIGKILL
+  /// after `terminate`'s grace. Unlike `stop()`/`stopExternal()`, this is
+  /// async and returns only once the server is gone.
+  func stopForQuit() async {
+    if let proc = process, proc.isRunning {
+      let pid = proc.processIdentifier
+      process = nil
+      proc.terminate()  // SIGTERM; splash flushes
+      await Self.waitForChildExit(pid)  // bounded wait + reap; SIGKILL only past grace
+    } else {
+      let pids = (Self.listenerPids(port: config.port) ?? []).filter { Self.isSplashProcess($0) }
+      for pid in pids { await Self.terminate(pid: pid) }  // external: SIGTERM + SIGKILL fallback
+    }
+    state = .stopped
+    appendConsole(["(stopped)"])
+    Self.clearLaunchedRecord()
+  }
+
+  // MARK: - Self-healing orphaned app-launched server
+
+  struct LaunchedRecord: Codable {
+    var pid: pid_t
+    var appPid: pid_t
+    var port: Int
+  }
+
+  /// Test seam: override the record location so a test can use a temp file.
+  static var launchedRecordOverrideURL: URL?
+
+  static var launchedRecordURL: URL {
+    launchedRecordOverrideURL ?? ConfigStore.configDir().appendingPathComponent("launched.json")
+  }
+
+  static func recordLaunched(pid: pid_t, port: Int) {
+    let rec = LaunchedRecord(
+      pid: pid, appPid: ProcessInfo.processInfo.processIdentifier, port: port)
+    try? JSONEncoder().encode(rec).write(to: launchedRecordURL, options: .atomic)
+  }
+
+  static func clearLaunchedRecord() { try? FileManager.default.removeItem(at: launchedRecordURL) }
+
+  static func readLaunchedRecord() -> LaunchedRecord? {
+    guard let data = try? Data(contentsOf: launchedRecordURL) else { return nil }
+    return try? JSONDecoder().decode(LaunchedRecord.self, from: data)
+  }
+
+  /// On launch, kill an app-launched splash we orphaned if SplashControl
+  /// died abruptly (SIGKILL/crash/power loss) — not user-run external splash.
+  /// Only pids WE recorded, verified alive + splash + same port, are killed.
+  func healOrphanedLaunchedServer() async {
+    guard let rec = Self.readLaunchedRecord() else { return }
+    defer { Self.clearLaunchedRecord() }
+    // Port change after the crash must not leave our orphan on the old port.
+    guard kill(rec.pid, 0) == 0, Self.isSplashProcess(rec.pid) else { return }
+    SplashLog.shared.log(
+      "heal_orphaned_launched pid=\(rec.pid) port=\(rec.port) (prior app died)")
+    await Self.terminate(pid: rec.pid)
+  }
+
+  /// Wait for an app-launched child to exit and reap it. `kill(pid,0)` on a
+  /// zombie child always succeeds, so use `waitpid(WNOHANG)`. Bounded;
+  /// SIGTERM first, SIGKILL only as last resort past `grace`, then reap.
+  nonisolated static func waitForChildExit(_ pid: pid_t, grace: TimeInterval = 2.5) async {
+    var waited = 0.0
+    var status: Int32 = 0
+    while waited < grace {
+      if waitpid(pid, &status, WNOHANG) == pid { return }
+      if kill(pid, 0) != 0 {
+        _ = waitpid(pid, &status, WNOHANG)
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(100))
+      waited += 0.1
+    }
+    // Reap what exited. If truly still running past the grace, don't orphan
+    // it while the app quits: SIGKILL last resort, then blocking reap.
+    _ = waitpid(pid, &status, WNOHANG)
+    if kill(pid, 0) == 0 {
+      SplashLog.shared.log(
+        "terminate_escalated pid=\(pid) after \(grace)s of SIGTERM (app-launched)")
+      kill(pid, SIGKILL)
+      var waitedKill = 0.0
+      while kill(pid, 0) == 0, waitedKill < 1.0 {
+        try? await Task.sleep(for: .milliseconds(50))
+        waitedKill += 0.05
+      }
+      _ = waitpid(pid, &status, 0)
+    }
+  }
+
+  /// Whether `pid`'s command line is splash (not some other listener on the
+  /// port). `listenerPids` stays unfiltered so `start()` still sees an
+  /// occupied port; filtering happens only at kill sites.
+  nonisolated static func isSplashProcess(_ pid: pid_t) -> Bool {
+    guard let cmd = runTool("/bin/ps", ["-p", String(pid), "-o", "args="]) else { return false }
+    return commandIsSplash(cmd)
+  }
+
+  /// Pure command-line match, separated for testing.
+  nonisolated static func commandIsSplash(_ command: String) -> Bool {
+    let tokens = command.lowercased().split { $0 == " " || $0 == "\t" }.map(String.init)
+    // executable named splash (launcher, native engine, or a Homebrew path to it)
+    if tokens.contains(where: { ($0 as NSString).lastPathComponent == "splash" }) { return true }
+    // python server: `python3 -m server.server …` (module token, not any "splash" in a path)
+    if tokens.contains("server.server") { return true }
+    return false
   }
 
   /// Restarts the server, launching `config.model`.

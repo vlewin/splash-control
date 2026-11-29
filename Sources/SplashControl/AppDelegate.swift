@@ -136,30 +136,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // background here instead of on the first menu open.
     ModelCatalog.refreshLocal()
 
-    if config.config.autoStart {
-      // Issue #59: with an external server on the port, start() would stop it
-      // via SIGTERM inside stop() and spawn immediately — splash refuses a
-      // second serve while the old process is still alive ("already serving",
-      // exit 1), and if lsof still lists the dying pid start() adopts a
-      // server about to vanish. Wait for the listener to exit first; start()
-      // then re-checks the port itself. The synchronous stopExternal() stays
-      // for the quit flow, where nothing spawns after the stop.
-      Task { [weak self] in
-        guard let self else { return }
+    // Self-healing: if SplashControl died abruptly and orphaned an
+    // app-launched splash, kill it. Runs on EVERY launch, not just autoStart.
+    let shouldAutoStart = config.config.autoStart
+    Task { [weak self] in
+      guard let self else { return }
+      await self.process.healOrphanedLaunchedServer()
+      if shouldAutoStart {
+        // Issue #59: with an external server on the port, start() would stop
+        // it via SIGTERM inside stop() and spawn immediately — splash refuses
+        // a second serve while the old process is still alive ("already
+        // serving", exit 1), and if lsof still lists the dying pid start()
+        // adopts a server about to vanish. Wait for the listener to exit
+        // first; start() then re-checks the port itself.
         await self.process.stopExternalAndWait()
         _ = self.process.start()
       }
-    }
+      // Poll only after the heal (and autoStart) finished. Otherwise the
+      // first `reconcile` can adopt the orphan as external before it dies.
+      self.pollTask = Task { [weak self] in
+        while !Task.isCancelled {
+          let interval = self.map { max(0.5, $0.config.config.pollIntervalSec) } ?? 2
+          // Conditions are re-read every tick rather than observed, so a
+          // stats row can never be filed under stale settings.
+          self?.syncHistoryConditions()
+          await self?.pollOnce()
 
-    pollTask = Task { [weak self] in
-      while !Task.isCancelled {
-        let interval = self.map { max(0.5, $0.config.config.pollIntervalSec) } ?? 2
-        // Conditions are re-read every tick rather than observed, so a
-        // stats row can never be filed under stale settings.
-        self?.syncHistoryConditions()
-        await self?.pollOnce()
-
-        try? await Task.sleep(for: .seconds(interval))
+          try? await Task.sleep(for: .seconds(interval))
+        }
       }
     }
 
@@ -223,41 +227,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationWillTerminate(_ notification: Notification) {
     pollTask?.cancel()
-    // Before the guard below: history must survive every quit, including
-    // the "keep the server running" path that returns early.
+    // Server stopping happens earlier, in applicationShouldTerminate; only
+    // history flush remains, on every quit incl. the "keep server" path.
     if ownsHistory { modelStats.flush() }
-    // stopOnQuit off (or the user answering "Keep Running" on quit) keeps
-    // the server alive, whether we launched it or it runs externally.
-    guard config.config.stopOnQuit, !keepServerOnQuit else { return }
-    if process.isExternal {
-      process.stopExternal()
-    } else {
-      process.stop()
+  }
+
+  /// Every quit reaches here (menu, Cmd-Q, Apple-Event `quit`, logout).
+  /// If "stop on quit" is on and not skipped, confirm; if the server is
+  /// live and not Keep Running, stop it and WAIT before terminating.
+  /// Scripted quit is not blocked: skip the dialog with env
+  /// `SPLASH_SKIP_QUIT_CONFIRM=1` or `defaults write` key
+  /// `SPLASH_SKIP_QUIT_CONFIRM -bool true`. Server stopping is independent.
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    pollTask?.cancel()
+    guard let process else { return .terminateNow }
+
+    if config.config.stopOnQuit, !keepServerOnQuit, !Self.skipQuitConfirmation, serverLive {
+      askStopServerOnQuit()
+    }
+
+    guard config.config.stopOnQuit, !keepServerOnQuit else { return .terminateNow }
+    Task { @MainActor in
+      await process.stopForQuit()
+      NSApp.reply(toApplicationShouldTerminate: true)
+    }
+    return .terminateLater
+  }
+
+  /// Whether `stopOnQuit` should skip the confirmation dialog. Read live so
+  /// `defaults write` before quit is honoured. Off by default.
+  private static var skipQuitConfirmation: Bool {
+    if ProcessInfo.processInfo.environment["SPLASH_SKIP_QUIT_CONFIRM"] != nil { return true }
+    UserDefaults.standard.synchronize()
+    return UserDefaults.standard.bool(forKey: "SPLASH_SKIP_QUIT_CONFIRM")
+  }
+
+  private var serverLive: Bool {
+    switch process.state {
+    case .running, .starting, .restarting: return true
+    default: return false
     }
   }
 
-  /// Quit flow: if "stop on quit" is on and the server is live (launched or
-  /// external), confirm first — Stop Server vs Keep Running.
-  private func quit() {
-    let serverLive: Bool
-    switch process.state {
-    case .running, .starting, .restarting: serverLive = true
-    default: serverLive = false
-    }
-    guard config.config.stopOnQuit, serverLive else {
-      NSApp.terminate(nil)
-      return
-    }
+  /// Confirm Stop Server & Quit vs Keep Running. Called only when a live
+  /// server + stopOnQuit + not skipped. Sets `keepServerOnQuit`.
+  private func askStopServerOnQuit() {
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
     alert.messageText = "Stop server on quit?"
     alert.informativeText =
       "The splash server is running. Stopping it will interrupt any in-flight requests. Choose Keep Running to leave it up after Splash Control exits."
-    alert.addButton(withTitle: "Stop Server")
+    alert.addButton(withTitle: "Stop Server & Quit")
     alert.addButton(withTitle: "Keep Running")
     keepServerOnQuit = alert.runModal() == .alertSecondButtonReturn
-    NSApp.terminate(nil)
   }
+
+  /// Menu-driven quit; all sources funnel through `applicationShouldTerminate`.
+  private func quit() { NSApp.terminate(nil) }
 
   // MARK: - Polling
 

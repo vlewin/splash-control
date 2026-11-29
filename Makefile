@@ -53,7 +53,9 @@ pre-pr: ## everything a PR needs: fmt, then verify, then scan
 	make fmt && make verify && make scan
 
 run: app ## quit, rebuild, relaunch from dist, show process path
-	osascript -e 'quit app "Splash"' 2>/dev/null; sleep 1
+	defaults write com.vlewin.splash-control SPLASH_SKIP_QUIT_CONFIRM -bool true 2>/dev/null; \
+	osascript -e 'quit app "Splash"' 2>/dev/null; sleep 2; \
+	defaults delete com.vlewin.splash-control SPLASH_SKIP_QUIT_CONFIRM 2>/dev/null; \
 	open dist/Splash.app && sleep 2 && ps -Ao pid,command | grep "[S]plashControl"
 
 VIEW ?= live
