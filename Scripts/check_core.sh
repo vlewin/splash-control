@@ -94,7 +94,7 @@ lint_check "serverCard never forks: no isPortListening in SettingsView" \
 # 6. Window height follows measured content height (ContentHeightKey), except
 #    Logs, which keeps its fixed console height — a window that grows with
 #    every log line would jump while watched.
-for _view in Sources/SplashControl/DashboardView.swift Sources/SplashControl/StatsView.swift Sources/SplashControl/SettingsView.swift Sources/SplashControl/InfoView.swift; do
+for _view in Sources/SplashControl/DashboardView.swift Sources/SplashControl/StatsView.swift Sources/SplashControl/SettingsView.swift Sources/SplashControl/InfoView.swift Sources/SplashControl/ClientsView.swift; do
     lint_check "$_view reports content height" \
         "grep -q 'reportContentHeight(' '$_view'"
 done
