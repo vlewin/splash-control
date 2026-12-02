@@ -725,6 +725,7 @@ struct DashboardView: View {
   @ObservedObject var modelStats: ModelStats
   @ObservedObject var bench: BenchmarkEngine
   @ObservedObject var navigation: DashboardNavigation
+  @ObservedObject var callers: CallerMonitor
   /// The scrub instant shared by every chart in the Live tab.
   @State private var hoverDate: Date?
   /// True for a beat after a clipboard write, so the buttons confirm.
@@ -737,7 +738,7 @@ struct DashboardView: View {
   init(
     stats: StatsModel, process: SplashProcess, config: ConfigStore,
     modelStats: ModelStats, bench: BenchmarkEngine,
-    navigation: DashboardNavigation = DashboardNavigation()
+    navigation: DashboardNavigation = DashboardNavigation(), callers: CallerMonitor
   ) {
     self.stats = stats
     self.process = process
@@ -745,6 +746,7 @@ struct DashboardView: View {
     self.modelStats = modelStats
     self.bench = bench
     self.navigation = navigation
+    self.callers = callers
   }
 
   var body: some View {
@@ -757,6 +759,8 @@ struct DashboardView: View {
       case 2: StatsView(stats: modelStats, bench: bench)
       case 3: LogsView()
       case 4: SettingsView(config: config, process: process, stats: stats, onClose: nil)
+      case 5: InfoView(config: config, process: process, stats: stats)
+      case 6: ClientsView(monitor: callers, config: config)
       default: InfoView(config: config, process: process, stats: stats)
       }
     }
@@ -791,11 +795,16 @@ struct DashboardView: View {
     }
     .onPreferenceChange(ContentHeightKey.self) { report in
       guard let report else { return }
-      let owner: Int? =
-        if report.source.hasPrefix("live") { 0 } else if report.source.hasPrefix("metrics") {
-          1
-        } else if report.source.hasPrefix("stats") { 2 } else if report.source.hasPrefix("settings")
-        { 4 } else if report.source.hasPrefix("info") { 5 } else { nil }
+      let source = report.source
+      let owner: Int? = {
+        if source.hasPrefix("live") { return 0 }
+        if source.hasPrefix("metrics") { return 1 }
+        if source.hasPrefix("stats") { return 2 }
+        if source.hasPrefix("settings") { return 4 }
+        if source.hasPrefix("info") { return 5 }
+        if source.hasPrefix("clients") { return 6 }
+        return nil
+      }()
       guard owner == navigation.selectedTab else {
         SplashLog.shared.log(
           "content-report dropped stale source=\(report.source) tab=\(navigation.selectedTab)")
@@ -808,12 +817,13 @@ struct DashboardView: View {
     // right of it: the pill sat ~90 pt right of center at 100 % width.)
     .toolbar {
       ToolbarItem(placement: .principal) {
-        // 530, not 440: six segments at the old width gave "Statistics"
-        // ~73 pt, under its ~87 pt natural width, so the widest label is
-        // the one that would have truncated.
+        // 600, not 530: seven segments need room for "Statistics" and
+        // "Settings" without truncation. Clients uses index 6 but is shown
+        // after Logs, so every existing tab index keeps its old value.
         FixedSegmented(
-          width: 530, titles: ["Live", "Metrics", "Statistics", "Logs", "Settings", "Info"],
-          values: [0, 1, 2, 3, 4, 5], selection: $navigation.selectedTab,
+          width: 600,
+          titles: ["Live", "Metrics", "Statistics", "Logs", "Clients", "Settings", "Info"],
+          values: [0, 1, 2, 3, 6, 4, 5], selection: $navigation.selectedTab,
           scale: uiScale
         )
         // The pill rides the zoom step like every other control. `scale:` is
@@ -822,7 +832,7 @@ struct DashboardView: View {
         // representable's own environment reads - that partial leak once let
         // the font grow without the width and truncated "Statistics". With
         // the step explicit, font and pinned width always scale together,
-        // and the window grows with the pill (530·step fits inside 880·step).
+        // and the window grows with the pill (600·step fits inside 880·step).
         // `.id`: the toolbar caches the principal item's fitting size. An
         // in-place width change re-measures the NSView but not the toolbar
         // slot - stepping down left the pill holding the previous step's
@@ -1601,15 +1611,13 @@ struct DashboardView: View {
           (s?.disk?.capacityBytes ?? 0) > 0
           ? {
             AnyView(
-              Button {
+              GhostIconButton(
+                symbol: "arrow.counterclockwise", font: f,
+                help: "Reset the SSD cache: delete the on-disk tier and restart the server",
+                disabled: process.isBusy
+              ) {
                 confirmSSDCacheReset = true
-              } label: {
-                Image(systemName: "arrow.counterclockwise")
-                  .font(f(.caption2))
               }
-              .buttonStyle(.plain)
-              .disabled(process.isBusy)
-              .help("Reset the SSD cache: delete the on-disk tier and restart the server")
               .confirmationDialog("Reset the SSD cache?", isPresented: $confirmSSDCacheReset) {
                 Button("Reset", role: .destructive) {
                   Task { await process.resetDiskCache(serving: stats.latest?.instance?.model) }
@@ -1649,17 +1657,15 @@ struct DashboardView: View {
           isRunning
           ? {
             AnyView(
-              Button {
+              GhostIconButton(
+                symbol: "arrow.counterclockwise", font: f,
+                help:
+                  "Free model memory: unwire weights from RAM without restarting. "
+                  + "Prefix cache is kept; the next prompt restores weights.",
+                disabled: stats.weightsReleased || isPurging || process.isBusy
+              ) {
                 purgeMemory()
-              } label: {
-                Image(systemName: "arrow.counterclockwise")
-                  .font(f(.caption2))
               }
-              .buttonStyle(.plain)
-              .disabled(stats.weightsReleased || isPurging || process.isBusy)
-              .help(
-                "Free model memory: unwire weights from RAM without restarting. "
-                  + "Prefix cache is kept; the next prompt restores weights.")
             )
           }
           : nil

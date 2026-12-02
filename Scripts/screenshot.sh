@@ -2,7 +2,7 @@
 set -euo pipefail
 
 DEST="${1:-/tmp/splash_dashboard.png}"
-TAB="${2:-}"  # optional: 1/live, 2/metrics, 3/stats, 4/logs, 5/settings, 6/info
+TAB="${2:-}"  # optional: 1/live, 2/metrics, 3/stats, 4/logs, 5/clients, 6/settings, 7/info
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -20,8 +20,9 @@ if [ -n "$TAB" ]; then
         2|metric*|Metric*)   TAB_IDX=2 ;;
         3|stat*|Stat*)       TAB_IDX=3 ;;
         4|log*|Log*)         TAB_IDX=4 ;;
-        5|setting*|Setting*) TAB_IDX=5 ;;
-        6|info|Info)          TAB_IDX=6 ;;
+        5|client*|Client*)   TAB_IDX=5 ;;
+        6|setting*|Setting*) TAB_IDX=6 ;;
+        7|info|Info)         TAB_IDX=7 ;;
         *) TAB_IDX=1 ;;
     esac
     osascript << APPLESCRIPT >/dev/null 2>&1
