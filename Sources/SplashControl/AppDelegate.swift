@@ -142,17 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let shouldAutoStart = config.config.autoStart
     Task { [weak self] in
       guard let self else { return }
-      await self.process.healOrphanedLaunchedServer()
-      if shouldAutoStart {
-        // Issue #59: with an external server on the port, start() would stop
-        // it via SIGTERM inside stop() and spawn immediately — splash refuses
-        // a second serve while the old process is still alive ("already
-        // serving", exit 1), and if lsof still lists the dying pid start()
-        // adopts a server about to vanish. Wait for the listener to exit
-        // first; start() then re-checks the port itself.
-        await self.process.stopExternalAndWait()
-        _ = self.process.start()
-      }
+      await self.process.runStartupSequence(autoStart: shouldAutoStart)
       // Poll only after the heal (and autoStart) finished. Otherwise the
       // first `reconcile` can adopt the orphan as external before it dies.
       self.pollTask = Task { [weak self] in
@@ -229,8 +219,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_ notification: Notification) {
     pollTask?.cancel()
     // Server stopping happens earlier, in applicationShouldTerminate; only
-    // history flush remains, on every quit incl. the "keep server" path.
-    if ownsHistory { modelStats.flush() }
+    // primary-instance record cleanup and history flush remain.
+    if ownsHistory {
+      SplashProcess.clearLaunchedRecord()
+      modelStats.flush()
+    }
   }
 
   /// Every quit reaches here (menu, Cmd-Q, Apple-Event `quit`, logout).
@@ -247,7 +240,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       askStopServerOnQuit()
     }
 
-    guard config.config.stopOnQuit, !keepServerOnQuit else { return .terminateNow }
+    guard config.config.stopOnQuit, !keepServerOnQuit else {
+      process.prepareQuitKeepingServer()
+      return .terminateNow
+    }
     Task { @MainActor in
       await process.stopForQuit()
       NSApp.reply(toApplicationShouldTerminate: true)
