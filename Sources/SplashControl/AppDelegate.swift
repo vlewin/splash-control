@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var process: SplashProcess!
   private let client = SplashClient()
   private let stats = StatsModel()
+  private let callers = CallerMonitor()
   /// Long-term per-model history, separate from the rolling live window.
   private let modelStats = ModelStats()
   /// Long-running model benchmark; owns the model switch so the tray survives.
@@ -288,6 +289,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Port probe lives in published state, refreshed here — never from a
     // view getter, where the fork re-entered SwiftUI evaluation (BUG-17).
     await process.refreshPortListening(port: port)
+    if dashboardWindow?.isVisible == true, navigation.selectedTab == 6 {
+      await callers.refresh(port: port)
+    }
     // ONE request per tick. This used to be three sequential round trips
     // (`/health`, then `/ready`, then `/status`), which tripled the socket
     // churn, the JSON work and the actor hops for no extra information:
@@ -380,6 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     3: 740,  // Logs — capped at the Live height; long logs scroll inside
     4: 880,  // Settings
     5: 545,  // Info — the snug About panel
+    6: 520,  // Clients — opening fallback; content height refits after
   ]
 
   /// Resize the dashboard to the active tab's height, pinned by the top edge so
@@ -512,7 +517,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     navigation.selectedTab = targetTab
     let view = DashboardView(
       stats: stats, process: process, config: config,
-      modelStats: modelStats, bench: bench, navigation: navigation)
+      modelStats: modelStats, bench: bench, navigation: navigation, callers: callers)
     let hosting = NSHostingController(rootView: view)
     let window = NSWindow(contentViewController: hosting)
     window.title = "Splash"
