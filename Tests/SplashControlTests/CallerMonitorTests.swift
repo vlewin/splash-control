@@ -26,8 +26,26 @@ func callerLabelIsShort() {
     CallerMonitor.label(
       "/Users/alice/projects/app/.venv/bin/python scratch/judge_bias.py --workers 4"
     ) == "python · judge_bias.py")
+  #expect(CallerMonitor.label("/opt/homebrew/bin/python3 -m my_agent.cli --port 9000") == "python3 · my_agent.cli")
   #expect(CallerMonitor.label("/opt/homebrew/bin/splash serve --api-key secret") == "splash")
   #expect(CallerMonitor.label("") == "unknown")
+}
+
+@Test("ancestorChain walks through shells and skips launchd/login")
+func ancestorChainResolvesParentThroughShell() {
+  let table: [pid_t: (ppid: pid_t, command: String)] = [
+    200: (ppid: 100, command: "/bin/zsh -c python scratch/judge_bias.py"),
+    100: (ppid: 1, command: "/opt/homebrew/bin/opencode serve"),
+    70: (ppid: 60, command: "/bin/zsh -l"),
+    60: (ppid: 50, command: "login -pf alice"),
+    50: (ppid: 1, command: "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"),
+    1: (ppid: 0, command: "/sbin/launchd"),
+  ]
+  #expect(CallerMonitor.ancestorChain(from: 200) { table[$0] } == ["opencode", "zsh"])
+  #expect(CallerMonitor.ancestorChain(from: 100) { table[$0] } == ["opencode"])
+  #expect(CallerMonitor.ancestorChain(from: 70) { table[$0] } == ["Terminal", "zsh"])
+  #expect(CallerMonitor.ancestorChain(from: 1) { table[$0] } == [])
+  #expect(CallerMonitor.ancestorChain(from: 0) { table[$0] } == [])
 }
 
 @Test("canSignal refuses stale, own, and splash pids")

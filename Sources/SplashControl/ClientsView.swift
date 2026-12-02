@@ -37,17 +37,18 @@ struct ClientsView: View {
                   .font(f(.caption2, design: .monospaced))
                   .frame(width: 52, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
-                  Text(caller.process)
+                  let prefix =
+                    caller.lineage.isEmpty ? "" : caller.lineage.joined(separator: " › ") + " › "
+                  Text("\(Text(prefix).foregroundStyle(.secondary))\(caller.process)")
                     .font(f(.caption))
                     .lineLimit(1)
-                  Text(
-                    "\(caller.peer) · parent \(caller.parent) (\(caller.parentPID)) · "
-                      + caller.elapsed
-                  )
-                  .font(f(.caption2, design: .monospaced))
-                  .foregroundStyle(.tertiary)
-                  .lineLimit(1)
-                  .help("Started \(caller.started)")
+                    .truncationMode(.middle)
+                    .help(prefix + caller.process)
+                  Text(subtitle(for: caller))
+                    .font(f(.caption2, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .help("Started \(caller.started)")
                 }
                 Spacer(minLength: 4)
                 Text("\(caller.connections)")
@@ -79,6 +80,9 @@ struct ClientsView: View {
     }
     .frame(minWidth: 760)
     .reportContentHeight("clients")
+    .task(id: config.config.port) {
+      await monitor.refresh(port: config.config.port)
+    }
     .confirmationDialog(
       "Terminate caller?",
       isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -95,6 +99,13 @@ struct ClientsView: View {
           + "The process will exit; this cannot be undone."
       )
     }
+  }
+
+  private func subtitle(for caller: CallerInfo) -> String {
+    var parts = [caller.peer]
+    if caller.parentPID > 0 { parts.append("ppid \(caller.parentPID)") }
+    if !caller.elapsed.isEmpty { parts.append(caller.elapsed) }
+    return parts.joined(separator: " · ")
   }
 
   private func terminate(_ caller: CallerInfo) {

@@ -10,6 +10,7 @@ struct CallerInfo: Identifiable, Equatable {
   let connections: Int
   var parentPID: pid_t = 0
   var parent: String = ""
+  var lineage: [String] = []
   var started: String = ""
   var elapsed: String = ""
 
@@ -53,17 +54,83 @@ final class CallerMonitor: ObservableObject {
         started: details.started,
         elapsed: compactElapsed(details.elapsed))
     }
-    // One lookup per distinct parent, not per caller: four workers under one
-    // shell share the same parent.
-    var parents: [pid_t: String] = [:]
-    for ppid in Set(callers.map(\.parentPID)).filter({ $0 > 0 }) {
-      parents[ppid] = label(run("/bin/ps", ["-p", String(ppid), "-o", "command="]) ?? "")
+    // Cache ancestor `ps` lookups across callers: four workers under one
+    // shell/agent share the same parent chain.
+    var cache: [pid_t: (ppid: pid_t, command: String)?] = [:]
+    func lookup(_ pid: pid_t) -> (ppid: pid_t, command: String)? {
+      if let cached = cache[pid] { return cached }
+      guard let raw = run("/bin/ps", ["-p", String(pid), "-o", "ppid=", "-o", "command="]) else {
+        cache[pid] = .some(nil)
+        return nil
+      }
+      let parsed = parseParentAndCommand(raw)
+      cache[pid] = .some(parsed)
+      return parsed
     }
+
     return callers.map { caller in
       var result = caller
-      result.parent = parents[caller.parentPID] ?? ""
+      let chain = ancestorChain(from: caller.parentPID, lookup: lookup)
+      result.lineage = chain
+      result.parent = chain.last ?? ""
       return result
+    }.sorted { lhs, rhs in
+      let lRoot = lhs.lineage.first ?? lhs.process
+      let rRoot = rhs.lineage.first ?? rhs.process
+      if lRoot != rRoot { return lRoot < rRoot }
+      if lhs.parentPID != rhs.parentPID { return lhs.parentPID < rhs.parentPID }
+      return lhs.pid < rhs.pid
     }
+  }
+
+  private nonisolated static let wrapperExecutables: Set<String> = [
+    "sh", "bash", "zsh", "dash", "fish", "env", "caffeinate", "nice", "nohup", "timeout", "uv",
+    "npx",
+  ]
+
+  /// Walks `ppid` upward past shells/wrappers (bounded, cycle-safe, stopping
+  /// before PID 1 / launchd) so `opencode -> zsh -> python` resolves as
+  /// `["opencode", "zsh"]` rather than hiding the orchestrator behind `zsh`.
+  nonisolated static func ancestorChain(
+    from startPPID: pid_t,
+    maxHops: Int = 5,
+    lookup: (pid_t) -> (ppid: pid_t, command: String)?
+  ) -> [String] {
+    var pid = startPPID
+    var seen: Set<pid_t> = []
+    var reversed: [String] = []
+    var hops = 0
+    while pid > 1, hops < maxHops, !seen.contains(pid) {
+      seen.insert(pid)
+      hops += 1
+      guard let info = lookup(pid) else { break }
+      let base = executableBase(info.command)
+      let lower = base.lowercased()
+      if lower == "login" {
+        pid = info.ppid
+        continue
+      }
+      let isWrapper = wrapperExecutables.contains(lower)
+      reversed.append(isWrapper ? base : label(info.command))
+      if !isWrapper { break }
+      pid = info.ppid
+    }
+    return reversed.reversed()
+  }
+
+  nonisolated static func parseParentAndCommand(_ output: String) -> (
+    ppid: pid_t, command: String
+  )? {
+    let tokens = output.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+    guard tokens.count >= 2, let ppid = pid_t(tokens[0]) else { return nil }
+    return (ppid, tokens.dropFirst().joined(separator: " "))
+  }
+
+  private nonisolated static func executableBase(_ command: String) -> String {
+    guard let executable = command.split(whereSeparator: { $0 == " " || $0 == "\t" }).first else {
+      return ""
+    }
+    return (String(executable) as NSString).lastPathComponent
   }
 
   /// Parse the four `ps` columns. `lstart` is five space-separated tokens,
@@ -159,7 +226,13 @@ final class CallerMonitor: ObservableObject {
     let tokens = command.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
     guard let executable = tokens.first else { return "unknown" }
     let base = (executable as NSString).lastPathComponent
-    let script = tokens.dropFirst().first { token in
+    let tail = Array(tokens.dropFirst())
+    if let modIdx = tail.firstIndex(of: "-m"), modIdx + 1 < tail.count,
+      !tail[modIdx + 1].hasPrefix("-")
+    {
+      return "\(base) · \(tail[modIdx + 1])"
+    }
+    let script = tail.first { token in
       guard !token.hasPrefix("-") else { return false }
       return token.hasSuffix(".py") || token.hasSuffix(".js") || token.hasSuffix(".sh")
         || token.contains("/")

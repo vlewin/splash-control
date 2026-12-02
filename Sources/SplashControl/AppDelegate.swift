@@ -293,7 +293,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Port probe lives in published state, refreshed here — never from a
     // view getter, where the fork re-entered SwiftUI evaluation (BUG-17).
     await process.refreshPortListening(port: port)
-    await callers.refresh(port: port)
+    if dashboardWindow?.isVisible == true, navigation.selectedTab == 6 {
+      await callers.refresh(port: port)
+    }
     // ONE request per tick. This used to be three sequential round trips
     // (`/health`, then `/ready`, then `/status`), which tripled the socket
     // churn, the JSON work and the actor hops for no extra information:
