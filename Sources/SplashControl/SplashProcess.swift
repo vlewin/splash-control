@@ -489,7 +489,11 @@ final class SplashProcess: ObservableObject {
 
   @discardableResult
   func start() -> String? {
-    stop()
+    // Only stop a process we already own; when stopped, adopt any live
+    // listener below instead of killing a kept-running or external server.
+    if process != nil || isExternal {
+      stop()
+    }
     console = []
     if let listeners = Self.listenerPids(port: config.port), !listeners.isEmpty {
       SplashLog.shared.log(
@@ -630,32 +634,11 @@ final class SplashProcess: ObservableObject {
     for pid in pids { await terminate(pid: pid) }
   }
 
-  /// `stopExternal()`, but returns only once each former listener is gone.
-  ///
-  /// Use this whenever something spawns *after* the stop (the autoStart
-  /// launch path): splash refuses a second `serve` while the old process is
-  /// still alive — "Splash is already serving (PID …)", exit 1 — even though
-  /// the SIGTERM was already delivered, so a spawn that does not wait for
-  /// the exit either dies immediately or, if `listenerPids` still sees the
-  /// dying process, adopts a server about to vanish. `start()` re-checks
-  /// `listenerPids` after this returns: free → launch, occupied → adopt.
-  func stopExternalAndWait() async {
-    let pids = Self.listenerPids(port: config.port) ?? []
-    if pids.isEmpty {
-      SplashLog.shared.log("stop_external pids=none port=\(config.port) (no listener found)")
-    } else {
-      SplashLog.shared.log("stop_external_wait pids=\(pids) port=\(config.port)")
-      await Self.terminateAndWait(pids: pids)
-    }
-    state = .stopped
-    Self.clearLaunchedRecord()
-  }
-
   /// Kill whatever is listening on the configured port (covers external starts).
   ///
   /// Fire-and-forget on purpose: its callers (the tray stop, the quit flow)
   /// never spawn afterwards, so nothing can race the shutdown it starts.
-  /// Anything that launches *after* stopping must use `stopExternalAndWait()`.
+  /// Restarts use `terminateAndWait(pids:)` before spawning.
   func stopExternal() {
     if let pids = Self.listenerPids(port: config.port), !pids.isEmpty {
       SplashLog.shared.log("stop_external pids=\(pids) port=\(config.port)")
@@ -713,17 +696,41 @@ final class SplashProcess: ObservableObject {
     return try? JSONDecoder().decode(LaunchedRecord.self, from: data)
   }
 
+  /// Graceful quit while leaving the server running (`stopOnQuit == false`
+  /// or user chose Keep Running): clear the launch record so the next app
+  /// launch does not mistake the preserved server for a crash orphan.
+  func prepareQuitKeepingServer() {
+    Self.clearLaunchedRecord()
+  }
+
+  /// Startup reconciliation: heal any crash-orphaned server first, then
+  /// adopt an existing listener or spawn when `autoStart` is enabled.
+  func runStartupSequence(autoStart: Bool) async {
+    await healOrphanedLaunchedServer()
+    if autoStart {
+      _ = start()
+    }
+  }
+
   /// On launch, kill an app-launched splash we orphaned if SplashControl
   /// died abruptly (SIGKILL/crash/power loss) — not user-run external splash.
-  /// Only pids WE recorded, verified alive + splash + same port, are killed.
+  /// Only pids WE recorded, verified alive + splash + dead appPid, are killed.
   func healOrphanedLaunchedServer() async {
     guard let rec = Self.readLaunchedRecord() else { return }
+    guard !Self.isAppInstanceAlive(rec.appPid) else { return }
     defer { Self.clearLaunchedRecord() }
     // Port change after the crash must not leave our orphan on the old port.
     guard kill(rec.pid, 0) == 0, Self.isSplashProcess(rec.pid) else { return }
     SplashLog.shared.log(
       "heal_orphaned_launched pid=\(rec.pid) port=\(rec.port) (prior app died)")
     await Self.terminate(pid: rec.pid)
+  }
+
+  private nonisolated static func isAppInstanceAlive(_ pid: pid_t) -> Bool {
+    guard pid > 0, kill(pid, 0) == 0 else { return false }
+    if pid == ProcessInfo.processInfo.processIdentifier { return true }
+    guard let cmd = runTool("/bin/ps", ["-p", String(pid), "-o", "args="]) else { return false }
+    return cmd.contains("SplashControl")
   }
 
   /// Wait for an app-launched child to exit and reap it. `kill(pid,0)` on a
