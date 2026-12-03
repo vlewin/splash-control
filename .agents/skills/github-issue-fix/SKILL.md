@@ -32,8 +32,8 @@ only with explicit user approval.
 3. **Reproduce.** Live server first (`curl -s http://127.0.0.1:9000/status` — the
    user's configured port; check the config, do not assume); `Tests/Fixtures/` and
    `Scripts/sample_status.py` when the server is unavailable. Say which source you
-   used in the final report. Wrap CLI/server probes in `rtk`; run existence
-   checks raw (AGENTS.md §5.2). `process.splashVersion` is the installed binary,
+   used in the final report. Run existence checks, tests, and warning-sensitive
+   commands raw (AGENTS.md §5.2). `process.splashVersion` is the installed binary,
    never the adopted server's: a version-range check is sound only for a server
    the app spawned itself; an adopted server exposes no version anywhere
    (`/status`, `/metrics`, `/version`), and `schema_version` can't substitute —

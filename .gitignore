@@ -24,7 +24,6 @@ issues/
 # also writes its own .gitignore; this list covers a rebuild that does not.
 # `.qlty/` stays out on purpose — it holds committed config that its own
 # .gitignore un-ignores by negation, which a directory rule here would break.
-.codegraph/
 .ruff_cache/
 strix_runs/
 
