@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import SplashControlKit
 
 /// A local process connected to the splash port. `connections` counts the
 /// TCP streams that pid holds, so a four-worker job shows as one caller.
@@ -25,13 +26,31 @@ struct CallerInfo: Identifiable, Equatable {
 @MainActor
 final class CallerMonitor: ObservableObject {
   @Published private(set) var callers: [CallerInfo] = []
+  @Published private(set) var openCodeSessions: [OpenCodeSession] = []
 
-  func refresh(port: Int) async {
+  func refresh(port: Int, splashVerified: Bool? = nil) async {
     let ownPid = ProcessInfo.processInfo.processIdentifier
-    let found = await Task.detached(priority: .utility) {
+    async let foundTask = Task.detached(priority: .utility) {
       Self.discover(port: port, excluding: ownPid)
     }.value
-    callers = found
+    async let sessionsTask: [OpenCodeSession] = {
+      let verified: Bool
+      if let splashVerified {
+        verified = splashVerified
+      } else {
+        verified = (try? await SplashClient().status(port: port)) != nil
+      }
+      return await OpenCodeSessionAdapter.fetchActiveSessions(
+        splashPort: port, splashVerified: verified)
+    }()
+    callers = await foundTask
+    openCodeSessions = await sessionsTask
+  }
+
+  func interruptOpenCodeSession(_ session: OpenCodeSession, port: Int) async -> Bool {
+    let sent = await OpenCodeSessionAdapter.interruptSession(session.id)
+    if sent { await refresh(port: port, splashVerified: true) }
+    return sent
   }
 
   nonisolated static func discover(port: Int, excluding ownPid: pid_t) -> [CallerInfo] {
@@ -145,6 +164,20 @@ final class CallerMonitor: ObservableObject {
     let elapsed = tokens[6]
     let command = tokens.dropFirst(7).joined(separator: " ")
     return (ppid, started, elapsed, command)
+  }
+
+  nonisolated static func compactElapsed(sinceEpochMs: Int64?, now: Date = Date()) -> String {
+    guard let sinceEpochMs, sinceEpochMs > 0 else { return "" }
+    let totalSeconds = max(
+      0, Int((now.timeIntervalSince1970 * 1000.0 - Double(sinceEpochMs)) / 1000.0))
+    let days = totalSeconds / 86_400
+    let hours = (totalSeconds % 86_400) / 3600
+    let minutes = (totalSeconds % 3600) / 60
+    let seconds = totalSeconds % 60
+    if days > 0 { return "\(days)d \(hours)h" }
+    if hours > 0 { return "\(hours)h \(minutes)m" }
+    if minutes > 0 { return "\(minutes)m" }
+    return "\(seconds)s"
   }
 
   /// `ps` elapsed form (`DD-HH:MM:SS` or `HH:MM:SS`) to a short status token.

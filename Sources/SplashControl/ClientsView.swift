@@ -12,7 +12,9 @@ struct ClientsView: View {
   private static let shown = 8
 
   @State private var pending: CallerInfo?
+  @State private var pendingSession: OpenCodeSession?
   @State private var feedback: String?
+  @State private var sessionFeedback: String?
 
   var body: some View {
     ScrollView {
@@ -75,6 +77,8 @@ struct ClientsView: View {
               .foregroundStyle(.secondary)
           }
         }
+
+        openCodeSessionsCard
       }
       .padding(16)
     }
@@ -98,6 +102,147 @@ struct ClientsView: View {
         "Send SIGTERM to PID \(caller.pid) (\(caller.process))? "
           + "The process will exit; this cannot be undone."
       )
+    }
+    .confirmationDialog(
+      "Interrupt OpenCode session?",
+      isPresented: Binding(
+        get: { pendingSession != nil }, set: { if !$0 { pendingSession = nil } }),
+      presenting: pendingSession
+    ) { session in
+      Button("Interrupt", role: .destructive) {
+        pendingSession = nil
+        interrupt(session)
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { session in
+      Text(
+        "Interrupt \"\(sessionTitle(session))\"? Only this session stops its current turn; "
+          + "the OpenCode daemon stays running."
+      )
+    }
+  }
+
+  @ViewBuilder
+  private var openCodeSessionsCard: some View {
+    card("OpenCode sessions") {
+      Text(
+        "Active OpenCode sessions targeting Splash on port \(String(config.config.port))."
+      )
+      .font(f(.caption))
+      .foregroundStyle(.secondary)
+
+      if monitor.openCodeSessions.isEmpty {
+        Text("No active OpenCode sessions targeting port \(String(config.config.port))")
+          .font(f(.caption))
+          .foregroundStyle(.tertiary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      } else {
+        ForEach(Array(monitor.openCodeSessions.prefix(Self.shown))) { session in
+          HStack(spacing: 8) {
+            stateChip(for: session.state)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(sessionTitle(session))
+                .font(f(.caption))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(session.id)
+              Text(sessionSubtitle(for: session))
+                .font(f(.caption2, design: .monospaced))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(session.directory)
+            }
+            Spacer(minLength: 4)
+            GhostIconButton(
+              symbol: "stop.fill", font: f,
+              help: "Interrupt session \(sessionTitle(session))"
+            ) {
+              pendingSession = session
+            }
+          }
+        }
+        if monitor.openCodeSessions.count > Self.shown {
+          Text("+\(monitor.openCodeSessions.count - Self.shown) more")
+            .font(f(.caption2))
+            .foregroundStyle(.tertiary)
+        }
+      }
+      if let sessionFeedback {
+        Text(sessionFeedback)
+          .font(f(.caption2))
+          .foregroundStyle(.secondary)
+      }
+    }
+  }
+
+  private func stateChip(for state: OpenCodeSession.ActivityState) -> some View {
+    let label: String
+    let tint: Color
+    let helpText: String
+    switch state {
+    case .activeTurn:
+      label = "turn"
+      tint = .blue
+      helpText = "Active inference turn"
+    case .waitingOnTool(let name):
+      label = "tool"
+      tint = .secondary
+      helpText = name.map { "Waiting on tool: \($0)" } ?? "Waiting on local tool"
+    }
+    return Text(label)
+      .font(f(.caption2, design: .monospaced))
+      .foregroundStyle(tint)
+      .lineLimit(1)
+      .padding(.horizontal, 6)
+      .padding(.vertical, 2)
+      .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
+      .fixedSize()
+      .frame(width: 52, alignment: .leading)
+      .help(helpText)
+  }
+
+  private func sessionTitle(_ session: OpenCodeSession) -> String {
+    session.title.isEmpty ? session.id : session.title
+  }
+
+  private func sessionSubtitle(for session: OpenCodeSession) -> String {
+    var parts: [String] = []
+    if !session.directory.isEmpty {
+      parts.append(compactDirectory(session.directory))
+    }
+    var model = "\(session.providerID)/\(session.modelID)"
+    if let variant = session.variant, !variant.isEmpty {
+      model += " (\(variant))"
+    }
+    parts.append(model)
+    if case .waitingOnTool(let name) = session.state, let name, !name.isEmpty {
+      parts.append("tool: \(name)")
+    }
+    let elapsed = CallerMonitor.compactElapsed(sinceEpochMs: session.updatedMs ?? session.busyMs)
+    if !elapsed.isEmpty { parts.append(elapsed) }
+    return parts.joined(separator: " · ")
+  }
+
+  private func compactDirectory(_ path: String) -> String {
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    if path == home { return "~" }
+    if path.hasPrefix(home + "/") {
+      return "~" + String(path.dropFirst(home.count))
+    }
+    return path
+  }
+
+  private func interrupt(_ session: OpenCodeSession) {
+    Task { @MainActor in
+      let sent = await monitor.interruptOpenCodeSession(session, port: config.config.port)
+      let message =
+        sent
+        ? "Interrupted \"\(sessionTitle(session))\""
+        : "Session unavailable or already idle"
+      sessionFeedback = message
+      try? await Task.sleep(for: .seconds(3))
+      if sessionFeedback == message { sessionFeedback = nil }
     }
   }
 
