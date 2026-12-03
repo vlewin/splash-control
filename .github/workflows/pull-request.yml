@@ -43,7 +43,7 @@ jobs:
 
   lint:
     name: Formatter (strict)
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         # Pinned to a commit: a mutable tag can be repointed at new code.
@@ -51,11 +51,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # Exactly the developer's gate: Xcode's swift-format. The Linux Swift
-      # toolchain is the other option, but then the formatter that fails CI is
-      # not the one `make fmt` rewrites with locally.
+      # Run Swift 6.4.3's bundled `swift format` on Ubuntu instead of waiting
+      # on scarce macos-26 arm64 runners; matches the 6.4.x release line used
+      # locally while keeping `make lint` / `make fmt` untouched on macOS.
+      - name: Install Swift toolchain
+        uses: SwiftyLab/setup-swift@9014d4136569075c696d4151c7810ecde8712907 # v1.14.1
+        with:
+          swift-version: "6.4.3"
+
       - name: Check formatting
-        run: make lint
+        run: swift format lint --strict --recursive Sources
 
   scan:
     name: Security Scan

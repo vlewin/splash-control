@@ -9,6 +9,32 @@ useDefault = true
 [allowlist]
 paths = [
   '''\.build/.*''',
+  '''\.ruff_cache/.*''',
   '''dist/.*''',
   '''strix_runs/.*''',
+]
+
+[[rules]]
+id = "local-home-path"
+description = "Machine-specific user home directory path"
+regex = '''/(?:Users|home)/[A-Za-z0-9._-]+'''
+tags = ["pii", "path"]
+[[rules.allowlists]]
+commits = [
+  "fe09197142c3b538fd2ea97aea242cfac7355953",
+]
+regexes = [
+  '''/(?:Users|home)/(?:alice|bob|user|username|runner|example)$''',
+]
+
+[[rules]]
+id = "email-address"
+description = "Personal email address or user@host target"
+regex = '''[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'''
+tags = ["pii", "email"]
+[[rules.allowlists]]
+regexes = [
+  '''@(?:2x|3x)\.png$''',
+  '''@users\.noreply\.github\.com$''',
+  '''@example\.(?:com|org|net)$''',
 ]

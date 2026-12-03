@@ -24,7 +24,7 @@ These rules override everything else in this file when in conflict:
 **Goal: understand the problem and the codebase before producing a diff.**
 
 - State your plan in one or two sentences before editing. For anything non-trivial, produce a numbered list of steps with a verification check for each.
-- Read the files you will touch. Read the files that call the files you will touch. Use CodeGraph (§5.1) or subagents for exploration so the main context stays clean.
+- Read the files you will touch. Read the files that call the files you will touch. Use `rg` (§5.1) or subagents for exploration so the main context stays clean.
 - Match existing patterns in the codebase. If the project uses pattern X, use pattern X, even if you'd do it differently in a greenfield repo.
 - Surface assumptions out loud: "I'm assuming you want X, Y, Z. If that's wrong, say so." Do not bury assumptions inside the implementation.
 - If two approaches exist, present both with tradeoffs. Do not pick one silently. Exception: trivial tasks (typo, rename, log line) where the diff fits in one sentence.
@@ -65,26 +65,21 @@ For every task:
 3. Run the verification. Read the output. Do not claim success without checking.
 4. If the verification fails, fix the cause, not the test — within §6's stop bound (two failed corrections, then stop and report).
 
-## 5. Tool use, CodeGraph, and verification
+## 5. Tool use and verification
 
-### 5.1 Codebase discovery with CodeGraph
-Local: same as global §7; project index is `.codegraph/` (refresh with `codegraph sync`, rebuild with `codegraph index`).
+### 5.1 Codebase discovery
+Discover symbols and call sites with raw `rg` + targeted line-range reads, or a read-only `research` subagent for broad exploration.
 
 ### 5.2 Rust Token Killer (`rtk`) usage and exceptions
-When running CLI commands via bash/zsh, use **Rust Token Killer (`rtk`)** to minimize token usage across outputs.
-
-#### `rtk` output is compressed — never use it for existence checks
-`rtk` summarises output to save tokens. For search that means a **no-match query can still return output** — adjacent lines, or the nearest symbol — reading as "found something related" instead of "not found". A query matching nothing is *not* safe to interpret as "that does not exist".
-
-- **"Does X exist?" → exact-match Grep tool, or `rg` WITHOUT the `rtk` wrapper.** Never conclude absence from `rtk rg` output.
-- `rtk rg` is fine for *finding candidate sites*, where you verify each hit.
-- Precedence: the existence-check rule beats both the use-`rtk` rule and the §5.1 graph-tools rule — symbol-existence questions go to exact-match Grep (raw `rg`), never CodeGraph or `rtk`. `gh`/`brew` existence and small-listing output always runs raw.
+`rtk` is optional for trimming noisy read-only listings, except where direct invocation is required:
+- **Existence checks & small listings:** run `rg`, `gh`, `brew`, and file listings directly without `rtk` (`rtk` summarises empty searches into adjacent lines, so never conclude absence from `rtk` output).
+- **Tests, builds, scans, and warnings:** run `make`, `swift test`, `git`, and diagnostic commands directly so every error, warning, and assertion count stays verbatim (§ 5.3) and command-prefix approvals work cleanly.
 
 ### 5.3 Verification principles
 - Prefer running the code to guessing about the code. If a test suite exists, run it. If a linter exists, run it.
 - Never report "done" based on a plausible-looking diff alone. **Plausibility is not correctness.**
 - When debugging, address root causes, not symptoms. Suppressing the error is not fixing the error.
-- For UI changes, verify visually: screenshot before, screenshot after, describe the diff.
+- For UI changes, verify visually: screenshot before, screenshot after, describe the diff. When quitting the running tray mid-session would stop an active `splash` server (§ 9), rebuild `dist/Splash.app` first and announce the relaunch/screenshot step for user-confirmed restart (or report visual verification as ⚠️ when Accessibility blocks unattended `make screenshot`).
 - When reading logs, errors, or stack traces, read the whole thing. Half-read traces produce wrong fixes. Every error or warning in tool output is explained in the report or filed under Open questions — never silently dropped.
 
 ## 6. Session hygiene
@@ -203,7 +198,9 @@ binary proves the code compiles; a stale bundle is worse than no build.
 
 After any change to behaviour, UI or Settings:
 
-Only **UI-visible** changes need the full relaunch-and-inspect loop below.
+Only **UI-visible** changes need the full relaunch-and-inspect loop below (when
+an active `splash` server cannot be stopped mid-session per § 9, rebuild
+`dist/Splash.app` and announce the relaunch for user-confirmed restart).
 For pure logic/behaviour changes, `make app` plus the gates is enough — a
 relaunch stops the `splash` server through the tray's quit flow (§ 9
 learning) and buys nothing a test run does not already prove.
@@ -326,7 +323,7 @@ Reply with these eight sections, in this order. Do not reorder or omit:
 - Do not conflate the **service** and **agent** axes; `trayLook` is the only place they meet.
 - Do not render an empty ring for "no data yet" — only for a down service.
 - Do not make two dot states differ only by blinking.
-- Do not put machine-specific paths, usernames or hardware in this file or any other reference doc.
+- Do not put secrets, PII (emails, phones, physical addresses, private hosts/logs), machine-specific paths, usernames, or hardware in docs, commits, PRs, or issues.
 - Do not commit a release version into `Resources/Info.plist`; the tag owns it, `make-app.sh` stamps it.
 - Do not write `CFBundleShortVersionString` from anything except the tag (CI) or `git describe` (local).
 
