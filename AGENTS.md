@@ -326,7 +326,7 @@ Reply with these eight sections, in this order. Do not reorder or omit:
 - Do not conflate the **service** and **agent** axes; `trayLook` is the only place they meet.
 - Do not render an empty ring for "no data yet" — only for a down service.
 - Do not make two dot states differ only by blinking.
-- Do not put machine-specific paths, usernames or hardware in this file or any other reference doc.
+- Do not put secrets, PII (emails, phones, physical addresses, private hosts/logs), machine-specific paths, usernames, or hardware in docs, commits, PRs, or issues.
 - Do not commit a release version into `Resources/Info.plist`; the tag owns it, `make-app.sh` stamps it.
 - Do not write `CFBundleShortVersionString` from anything except the tag (CI) or `git describe` (local).
 

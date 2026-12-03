@@ -111,6 +111,6 @@ releases a week become real noise.
   version into the bundle. No PR edits a version number.
 - A changed `dist/Splash.app` is the only truth for UI claims: unrelaunched = unverified.
 - Uncommitted changes at task end are a trap for the next session — commit or ask.
-- No secrets, no tokens, no machine-specific paths in commits, PRs, or issue comments
-  (public repo; everything you post is public).
+- No secrets, tokens, PII (emails, phones, addresses, private hosts/logs), or
+  machine-specific paths in commits, PRs, or issue comments (public repo; everything you post is public).
 - Never push `main`; never merge; the merge is the human's call.

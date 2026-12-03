@@ -6,8 +6,8 @@ description: Workflow for filing a GitHub issue in THIS repo (splash-control) th
 # GitHub Issue Create Workflow
 
 Project: Splash Control — public GitHub repo. Everything posted is public:
-no secrets, tokens, machine-specific paths, or local usernames in titles,
-bodies, or comments.
+no secrets, tokens, PII (emails, phones, addresses, private hosts/logs),
+machine-specific paths, or local usernames in titles, bodies, or comments.
 
 ## Why this skill exists
 

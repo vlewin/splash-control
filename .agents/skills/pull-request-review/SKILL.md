@@ -68,8 +68,9 @@ Hygiene (public repo):
   issue comments, `gh api repos/{owner}/{repo}/pulls/N/comments` inline review
   comments, `pulls/N/reviews` the review bodies.
 - Review the full diff and PR text; sampling is not sufficient. No secrets,
-  tokens, signing identities, machine-specific paths, usernames, or private
-  URLs in commits, diffs, PR text, or comments. Here, “usernames” means a
+  tokens, PII (emails, phones, addresses, private hosts/logs), signing
+  identities, machine-specific paths, usernames, or private URLs in commits,
+  diffs, PR text, or comments. Here, “usernames” means a
   personal name in file content, a path, credential, or account identifier.
   Ordinary Git authorship metadata, and an upstream handle cited as issue/PR
   ownership, are not violations.
