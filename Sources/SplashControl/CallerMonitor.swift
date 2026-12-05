@@ -14,6 +14,8 @@ struct CallerInfo: Identifiable, Equatable {
   var lineage: [String] = []
   var started: String = ""
   var elapsed: String = ""
+  /// OpenCode session whose tool shell owns this caller, when known.
+  var sessionID: String?
 
   var id: pid_t { pid }
 }
@@ -45,6 +47,24 @@ final class CallerMonitor: ObservableObject {
     }()
     callers = await foundTask
     openCodeSessions = await sessionsTask
+    let sessions = openCodeSessions
+    callers = callers.map { caller in
+      var result = caller
+      result.sessionID = Self.sessionID(for: result, sessions: sessions)
+      return result
+    }
+  }
+
+  /// Match a caller to the session whose tool shell owns it.
+  /// `shortcut:` one ancestor hop only; deeper chains (orphaned shells whose
+  /// parent is launchd) cannot be resolved from the shell registry.
+  nonisolated static func sessionID(
+    for caller: CallerInfo, sessions: [OpenCodeSession]
+  ) -> String? {
+    sessions.first { session in
+      guard let shellPID = session.shellPID else { return false }
+      return shellPID == caller.pid || shellPID == caller.parentPID
+    }?.id
   }
 
   func interruptOpenCodeSession(_ session: OpenCodeSession, port: Int) async -> Bool {

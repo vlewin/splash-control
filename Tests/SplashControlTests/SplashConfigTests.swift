@@ -313,3 +313,33 @@ func budgetPauseNeedsConsecutivePolls() {
   #expect(!StatsModel.budgetPauseSustained(in: flapping))
   #expect(!StatsModel.budgetPauseSustained(in: []))
 }
+
+@Test("a running shell tool yields its shellID, a completed one does not")
+func shellIDFromRunningShellTool() throws {
+  let running = #"{"data":[{"time":{"created":1},"content":[{"type":"tool","state":{"status":"running","metadata":{"shellID":"sh_1"}}}]}]}"#
+  #expect(OpenCodeSessionAdapter.shellID(fromMessagesData: Data(running.utf8)) == "sh_1")
+  let done = #"{"data":[{"time":{"created":1},"content":[{"type":"tool","state":{"status":"completed","metadata":{"exit":0,"truncated":false}}}]}]}"#
+  #expect(OpenCodeSessionAdapter.shellID(fromMessagesData: Data(done.utf8)) == nil)
+}
+
+@Test("the shell registry maps a running shell id to its pid")
+func shellPIDsFromRegistry() throws {
+  let json = #"{"data":[{"id":"sh_1","pid":42,"status":"running"},{"id":"sh_2","pid":1,"status":"running"}]}"#
+  let map = OpenCodeSessionAdapter.shellPIDs(fromShellsData: Data(json.utf8))
+  #expect(map["sh_1"] == 42)
+  #expect(map["sh_2"] == nil)
+}
+
+@Test("a caller inherits the session of its owning shell only")
+func callerSessionLink() {
+  let session = OpenCodeSession(
+    id: "ses_1", title: "", directory: "", providerID: "p", modelID: "m",
+    variant: nil, busyMs: nil, updatedMs: nil, state: .activeTurn,
+    shellID: "sh_1", shellPID: 42)
+  let child = CallerInfo(
+    pid: 43, process: "", peer: "", connections: 1, parentPID: 42)
+  #expect(CallerMonitor.sessionID(for: child, sessions: [session]) == "ses_1")
+  let orphan = CallerInfo(
+    pid: 99, process: "", peer: "", connections: 1, parentPID: 1)
+  #expect(CallerMonitor.sessionID(for: orphan, sessions: [session]) == nil)
+}

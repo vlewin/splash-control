@@ -17,6 +17,10 @@ struct OpenCodeSession: Identifiable, Equatable, Sendable {
   let busyMs: Int64?
   let updatedMs: Int64?
   let state: ActivityState
+  /// Shell tool this session is currently waiting on, resolved to its OS pid
+  /// through /api/shell. Nil when idle or when the shell registry is unavailable.
+  let shellID: String?
+  let shellPID: pid_t?
 }
 
 /// Optional, best-effort adapter for OpenCode v2's local service API.
@@ -99,6 +103,24 @@ enum OpenCodeSessionAdapter {
       struct Part: Decodable {
         struct ToolState: Decodable {
           let status: String?
+          let shellID: String?
+          enum CodingKeys: String, CodingKey { case status, metadata }
+          private enum MetadataKeys: String, CodingKey { case shellID }
+          init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            status = try values.decodeIfPresent(String.self, forKey: .status)
+            // Other tool metadata mixes bools and numbers; read only the key
+            // we need and ignore the rest instead of failing the whole decode.
+            let decodedShellID: String?
+            if let meta = try? values.nestedContainer(
+              keyedBy: MetadataKeys.self, forKey: .metadata)
+            {
+              decodedShellID = try? meta.decodeIfPresent(String.self, forKey: .shellID)
+            } else {
+              decodedShellID = nil
+            }
+            shellID = decodedShellID
+          }
         }
         let type: String?
         let name: String?
@@ -218,6 +240,49 @@ enum OpenCodeSessionAdapter {
     return .activeTurn
   }
 
+  /// The shellID pinned by the newest running shell tool, if any. Decoded
+  /// separately from `activityState` so an idle session yields nil.
+  nonisolated static func shellID(fromMessagesData data: Data) -> String? {
+    guard let decoded = try? JSONDecoder().decode(MessagesResponse.self, from: data),
+      let messages = decoded.data, !messages.isEmpty
+    else { return nil }
+    let latest =
+      messages.contains(where: { $0.time?.created != nil })
+      ? messages.max(by: { ($0.time?.created ?? Int64.min) < ($1.time?.created ?? Int64.min) })
+      : messages.first
+    guard let parts = latest?.content else { return nil }
+    for part in parts where part.type == "tool" {
+      let status = part.state?.status?.lowercased()
+      guard status == "running" || status == "pending" else { continue }
+      if let id = part.state?.shellID, !id.isEmpty { return id }
+    }
+    return nil
+  }
+
+  private struct ShellsResponse: Decodable {
+    struct Entry: Decodable {
+      let id: String?
+      let pid: pid_t?
+      let status: String?
+    }
+    let data: [Entry]?
+  }
+
+  nonisolated static func shellPIDs(fromShellsData data: Data) -> [String: pid_t] {
+    guard let decoded = try? JSONDecoder().decode(ShellsResponse.self, from: data) else {
+      return [:]
+    }
+    var map: [String: pid_t] = [:]
+    for entry in decoded.data ?? [] {
+      let status = entry.status?.lowercased()
+      guard status == nil || status == "running",
+        let id = entry.id, let pid = entry.pid, pid > 1
+      else { continue }
+      map[id] = pid
+    }
+    return map
+  }
+
   nonisolated static func fetchActiveSessions(
     splashPort: Int,
     splashVerified: Bool,
@@ -275,6 +340,20 @@ enum OpenCodeSessionAdapter {
         service: service,
         auth: authHeader)
       let state = msgData.map(activityState(fromMessagesData:)) ?? .activeTurn
+      let toolShellID = msgData.flatMap(shellID(fromMessagesData:))
+
+      var shellPID: pid_t?
+      if let toolShellID {
+        var query: [URLQueryItem] = []
+        if !directory.isEmpty {
+          query.append(URLQueryItem(name: "location[directory]", value: directory))
+        }
+        if let shellsData = await get(
+          path: "/api/shell", queryItems: query, service: service, auth: authHeader)
+        {
+          shellPID = shellPIDs(fromShellsData: shellsData)[toolShellID]
+        }
+      }
 
       sessions.append(
         OpenCodeSession(
@@ -286,7 +365,9 @@ enum OpenCodeSessionAdapter {
           variant: payload.model?.variant,
           busyMs: payload.time?.busy,
           updatedMs: payload.time?.updated,
-          state: state
+          state: state,
+          shellID: toolShellID,
+          shellPID: shellPID
         ))
     }
 
