@@ -23,11 +23,11 @@ These rules override everything else in this file when in conflict:
 ## 1. Before writing code
 **Goal: understand the problem and the codebase before producing a diff.**
 
-- State your plan in one or two sentences before editing. For anything non-trivial, produce a numbered list of steps with a verification check for each.
-- Read the files you will touch. Read the files that call the files you will touch. Use `rg` (§5.1) or subagents for exploration so the main context stays clean.
-- Match existing patterns in the codebase. If the project uses pattern X, use pattern X, even if you'd do it differently in a greenfield repo.
-- Surface assumptions out loud: "I'm assuming you want X, Y, Z. If that's wrong, say so." Do not bury assumptions inside the implementation.
-- If two approaches exist, present both with tradeoffs. Do not pick one silently. Exception: trivial tasks (typo, rename, log line) where the diff fits in one sentence.
+- State the plan before editing; non-trivial work gets numbered steps with a verification check each.
+- Read touched files and their callers; use `rg`/subagents (§5.1) to keep context clean.
+- Match existing patterns even when you'd do it differently greenfield.
+- Surface assumptions out loud; do not bury them in the implementation.
+- Present tradeoffs for competing approaches; trivial one-line diffs are exempt.
 
 ## 2. Writing code: simplicity first
 **Goal: the minimum code that solves the stated problem. Nothing speculative.**
@@ -36,7 +36,7 @@ These rules override everything else in this file when in conflict:
 - No abstractions for single-use code. No configurability, flexibility, or hooks that were not requested.
 - No error handling for impossible scenarios. Handle the failures that can actually happen.
 - If the solution runs 200 lines and could be 50, rewrite it before showing it.
-- If you find yourself adding "for future extensibility", stop. Future extensibility is a future decision.
+- If you add "for future extensibility", stop — that is a future decision.
 - Bias toward deleting code over adding code. Shipping less is almost always better.
 - The test: would a senior engineer reading the diff call this overcomplicated? If yes, simplify.
 
@@ -53,11 +53,9 @@ These rules override everything else in this file when in conflict:
 ## 4. Goal-driven execution
 **Goal: define success as something you can verify, then loop until verified.**
 
-Rewrite vague asks into verifiable goals before starting:
-- "Add validation" becomes "Write tests for invalid inputs (empty, malformed, oversized), then make them pass."
-- "Fix the bug" becomes "Write a failing test that reproduces the reported symptom, then make it pass."
-- "Refactor X" becomes "Ensure the existing test suite passes before and after, and no public API changes."
-- "Make it faster" becomes "Benchmark the current hot path, identify the bottleneck with profiling, change it, show the benchmark is faster."
+Rewrite vague asks as verifiable goals: invalid-input tests for "validation"; a
+failing repro for "fix the bug"; before/after suite + no API change for
+"refactor"; a benchmark showing improvement for "faster".
 
 For every task:
 1. State the success criteria before writing code.
@@ -68,18 +66,19 @@ For every task:
 ## 5. Tool use and verification
 
 ### 5.1 Codebase discovery
-Discover symbols and call sites with raw `rg` + targeted line-range reads, or a read-only `research` subagent for broad exploration.
+Discover symbols/call sites with raw `rg` + targeted reads, or a read-only `research` subagent.
 
-### 5.2 Rust Token Killer (`rtk`) usage and exceptions
-`rtk` is optional for trimming noisy read-only listings, except where direct invocation is required:
-- **Existence checks & small listings:** run `rg`, `gh`, `brew`, and file listings directly without `rtk` (`rtk` summarises empty searches into adjacent lines, so never conclude absence from `rtk` output).
-- **Tests, builds, scans, and warnings:** run `make`, `swift test`, `git`, and diagnostic commands directly so every error, warning, and assertion count stays verbatim (§ 5.3) and command-prefix approvals work cleanly.
+### 5.2 Rust Token Killer (`rtk`)
+Optional for noisy read-only listings. Run `rg`/`gh`/`brew`/file listings directly
+for existence checks and small listings (`rtk` hides empty searches), and run
+`make`/`swift test`/`git`/diagnostics directly so errors and warning counts stay
+verbatim (§ 5.3).
 
 ### 5.3 Verification principles
 - Prefer running the code to guessing about the code. If a test suite exists, run it. If a linter exists, run it.
 - Never report "done" based on a plausible-looking diff alone. **Plausibility is not correctness.**
 - When debugging, address root causes, not symptoms. Suppressing the error is not fixing the error.
-- For UI changes, verify visually: screenshot before, screenshot after, describe the diff. When quitting the running tray mid-session would stop an active `splash` server (§ 9), rebuild `dist/Splash.app` first and announce the relaunch/screenshot step for user-confirmed restart (or report visual verification as ⚠️ when Accessibility blocks unattended `make screenshot`).
+- For UI changes, verify visually: screenshot before, screenshot after, describe the diff. Rebuild `dist/Splash.app`, trigger **Restart Splash Control** to load it (§ 11), then capture. If Accessibility blocks the unattended menu click, ask the user to click it and report visual verification as ⚠️ until it is observed.
 - When reading logs, errors, or stack traces, read the whole thing. Half-read traces produce wrong fixes. Every error or warning in tool output is explained in the report or filed under Open questions — never silently dropped.
 
 ## 6. Session hygiene
@@ -105,31 +104,39 @@ Discover symbols and call sites with raw `rg` + targeted line-range reads, or a 
 - The user has already answered the question once in this session.
 
 ## 9. Project Learnings & Self-improvement loop
-This section accumulates concrete corrections. When corrected on your approach, append a concrete one-line rule below ("Always use X for Y", not "be careful with Y"). If an existing rule covers it, tighten it.
+Record corrections here as one-line rules ("Always use X for Y"), not vague advice; tighten an existing rule instead of duplicating it.
 
 - *Learnings log*:
   - Never commit or push without explicit user approval — stage, show the diff and proposed message, wait for confirmation.
   - Never start a shell-command line with `=` (`===` separators) — zsh expands a leading `=` to a command path; use `---` instead.
   - Never evaluate O(N) bucketing or geometry inside Chart/ForEach mark closures — hoist once before the builder.
   - Never run an interactive git command (`rebase --continue`, `commit`, `rebase -i`) in the background: with no TTY it blocks forever on the editor. Run it in the foreground with `GIT_EDITOR=true`.
- - Never stop the `splash` server during a session — the agent session runs on it. Quitting the tray quits splash too (quit flow stops the server unless stop-on-quit is off): relaunching the tray kills the session. Only a UI-visible change (§ 11) justifies a relaunch — and even then announce it first, the user restarts splash for the agent to return.
+  - Never stop the `splash` server during a session — the agent runs on it. To
+    load a rebuilt UI use **Restart Splash Control** (Developer Tools): it sets
+    `keepServerOnQuit`, so the app pid changes but the splash pid does not. If the
+    running copy predates that item, announce a restart and choose **Keep Running**.
   - Always `git fetch` and merge `origin/main` into the PR branch immediately before creating a PR, and report the behind/ahead count so the base is checkable, not assumed.
-- *Rotation / prune test*: keep this log to ≤ 10 entries (fold durable rules into their section when it exceeds); every few weeks, delete any line whose removal would cause no mistake.
-- *Size budget*: ≤ ~320 lines / ≤ 20 KB — 2026 guidance (vLLM caps at 200/300 lines, Codex truncates at 32 KiB). New detail goes to a reference doc, not here.
+- *Rotation*: ≤ 10 entries; fold durable rules into their section; periodically delete lines whose removal causes no mistake.
+- *Size budget*: ≤ ~320 lines / ≤ 20 KB (2026 guidance; Codex truncates at 32 KiB). New detail goes to a reference doc.
 
 ## 10. Project context & Invariant constraints
 
 ### System boundary
-Splash Control (`SplashControl`) is a macOS menu-bar app that starts, monitors, and controls a running `splash` LLM server. It polls `GET /status` on `127.0.0.1:8000` and renders six tabs (**Live, Metrics, Statistics, Logs, Settings, Info**).
-
-There is **no backend of our own.** The runtime lives in a separate repository (`incoai/splash`) — never edit it from here. Upstream findings go in the report, tagged *upstream*.
+Splash Control is a macOS menu-bar app that starts/monitors/controls a local
+`splash` server (`GET /status` on 127.0.0.1) and renders seven tabs (Live,
+Metrics, Statistics, Logs, Clients, Settings, Info). **No backend of our own:**
+the runtime lives in `incoai/splash` — never edit it here. Tag upstream findings.
 
 ### Locked stack
-- **Language**: Swift, `swift-tools-version:5.10`, app target `SplashControl` + `SplashControlKit` DTO library (hosts the test target; SPM 5.5+ allows test→executable deps, so the kit exists to keep tests cross-platform while the app stays macOS-gated).
-- **Platform floor**: `Package.swift` declares `.macOS("26.4")`, mirroring the runtime's floor (splash requires **Apple M3+ / macOS 26.4+** — installed release 1.3.0, verified 2026-10-09). Keep `Resources/Info.plist`'s `LSMinimumSystemVersion` in agreement.
-- **UI**: SwiftUI + AppKit menu-bar integration (`TrayController`).
-- **Zero external SPM dependencies.** `Package.swift` has none; adding one needs a tradeoff analysis and explicit approval (see §15).
-- **Build**: `make build` (inner loop) · `make verify` (all hard gates) · `make app` (assembles `dist/Splash.app`, ad-hoc signed) · `make check` (script suites) · `make test` (DTO mirror + app logic). Targets delegate to `Scripts/`; the Makefile holds no logic.
+- **Language**: Swift 5.10; `SplashControl` app + `SplashControlKit` DTO library
+  (test target; SPM 5.5+ allows test→executable deps, keeping tests cross-platform).
+- **Platform floor**: `Package.swift` declares `.macOS("26.4")`, mirroring the
+  runtime's Apple M3+ / macOS 26.4+ floor; keep Info.plist's
+  `LSMinimumSystemVersion` in sync.
+- **UI**: SwiftUI + AppKit menu bar (`TrayController`). **Zero external SPM
+  dependencies** — adding one needs tradeoff analysis + explicit approval (§15).
+- **Build**: `make build` / `verify` / `app` / `check` / `test`; targets delegate
+  to `Scripts/`, the Makefile holds no logic.
 
 ### Core invariants & house rules
 - `StatusDTO` is a **mirror of the server schema**, not our domain model. Conversions happen in `StatsModel`/views.
@@ -144,15 +151,13 @@ No transient checklist file is kept in this repo. Session state lives in git his
 
 ## 11. Verifying your work
 
-The **DTO mirror** (`StatusDTO`, `SplashClient` completion types) is covered
-by a Swift Testing target (`make test`), as is the **app logic**
-(`SplashConfig` and friends, via the macOS-gated `SplashControlTests`
-target — SPM 5.5+ lets test targets depend on executable targets). Both need
-a toolchain with the `Testing` module: CLT ships none, so the Makefile
-defaults to Homebrew Swift (`SWIFT_TOOLCHAIN=…` overrides). The **rendering
-layer** still has no runner (CLT has no `xctest`, `XCUITest` needs Xcode,
-zero SPM deps is a hard rule) and is defended by **construction plus static
-lints**.
+The **DTO mirror** (`StatusDTO`, `SplashClient` completion types) and **app
+logic** (`SplashConfig` etc.) are covered by Swift Testing (`make test`,
+macOS-gated target; SPM 5.5+ allows test→executable deps). CLT has no
+`Testing` module, so the Makefile defaults to Homebrew Swift
+(`SWIFT_TOOLCHAIN=…` overrides). The **rendering layer** has no runner
+(CLT has no `xctest`; Xcode-based XCUITest would break zero-SPM-deps); it is
+defended by construction plus static lints.
 
 ### Checks
 
@@ -169,47 +174,35 @@ make pre-pr   # fmt, then verify, then scan — the PR gate in one command
 make app      # assemble dist/Splash.app
 ```
 
-`make pre-pr` is the gate in one command (`fmt` first, because it rewrites what
-`lint` then checks). `make scan` is **mandatory before opening a pull request** (and before marking
-one ready). `Scripts/scan.sh` runs `semgrep`, `qlty check --all`,
-`shellcheck Scripts/*.sh` and `gitleaks` over both history and working tree; the
-PR workflow runs that same script, plus `make lint`, on every pull request with
-the scanner versions pinned in the workflow. Locally it needs `semgrep`, `qlty`
-and `gitleaks` on `PATH` (`brew install semgrep qlty gitleaks`; qlty reads the
-committed `.qlty/qlty.toml`), and takes about a minute. A finding is new drift:
-fix it, or suppress that one line with a reason (`# nosemgrep` for semgrep) —
-never by widening the config or deleting a plugin.
+`make pre-pr` = `fmt` then `verify` then `scan` (fmt rewrites what lint checks).
+`make scan` is **mandatory before a PR** and before marking one ready: it runs
+`semgrep`, `qlty check --all`, `shellcheck Scripts/*.sh` and `gitleaks` over
+history and tree; CI runs the same script with pinned versions. Locally install
+`semgrep qlty gitleaks` (qlty reads committed `.qlty/qlty.toml`); ~1 min. A
+finding is new drift: fix it or suppress that line with a reason
+(`# nosemgrep`), never by widening config or deleting a plugin.
 
-The semgrep ruleset is not vendored: the Semgrep Rules License forbids
-redistributing the rules. `Scripts/scan.sh` downloads it and checks the sha256
-pinned at the top of that file, so a green run cannot turn red because a rule
-changed upstream. When upstream does change, the scan stops with the new hash:
-read the new rules, run `make scan-rules`, commit the pin.
-
-`make lint` is expected to be clean: the DTOs carry the server's snake_case JSON keys in explicit `CodingKeys` rather than in property names, so the formatter never fights the wire schema. Any warning it emits is new drift to fix, not a baseline to tolerate.
-
-Both check scripts compile the sources with `swiftc` and run assertions; fixtures live in `Tests/Fixtures/`.
+The semgrep ruleset is not vendored (license forbids redistribution):
+`Scripts/scan.sh` downloads it and checks the sha256 pinned at its top, so
+upstream rule drift stops the scan. Read the new rules, run `make scan-rules`,
+commit the pin. `make lint` must be clean (DTOs use explicit `CodingKeys` for
+snake_case, so the formatter never fights the wire schema). Check scripts
+compile with `swiftc`; fixtures live in `Tests/Fixtures/`.
 
 ### `dist/Splash.app` is the app; `.build/` is not
 
-`swift build` writes `.build/`. The bundle a person actually runs is
-`dist/Splash.app`, and **only** `Scripts/make-app.sh` produces it. A debug
-binary proves the code compiles; a stale bundle is worse than no build.
-
-After any change to behaviour, UI or Settings:
-
-Only **UI-visible** changes need the full relaunch-and-inspect loop below (when
-an active `splash` server cannot be stopped mid-session per § 9, rebuild
-`dist/Splash.app` and announce the relaunch for user-confirmed restart).
-For pure logic/behaviour changes, `make app` plus the gates is enough — a
-relaunch stops the `splash` server through the tray's quit flow (§ 9
-learning) and buys nothing a test run does not already prove.
+`swift build` writes `.build/`; only `Scripts/make-app.sh` produces the runnable
+`dist/Splash.app`. A stale bundle is worse than no build. After behaviour/UI/
+Settings changes run `make app`; only UI-visible changes need relaunch+inspect
+(§ 9: use the UI-only restart, never quit the tray). Logic changes need gates only.
 
 1. `make app` — not `make build` alone.
-2. Quit the running copy, then `open dist/Splash.app`.
-3. Confirm the live process path (`ps -Ao pid,command`) really is
-   `dist/Splash.app/Contents/MacOS/SplashControl`, not a `.build/` path.
-4. Only then report it done, and state the bundle path so a mismatch is obvious.
+2. Trigger **Restart Splash Control** (Developer Tools; System Events or user
+   click if Accessibility is denied). Never quit the tray: it stops the server.
+3. `ps -Ao pid,command`: path must be `dist/Splash.app/Contents/MacOS/SplashControl`,
+   app pid changed, splash pid unchanged; log shows `restart_ui` → `app_launch` /
+   `adopted_external`, never `stop_external`.
+4. Report done with the bundle path.
 
 ### Screenshots
 
@@ -217,12 +210,10 @@ learning) and buys nothing a test run does not already prove.
 make screenshot VIEW=settings   # live|metrics|stats|logs|settings|info (default: live)
 ```
 
-Window-targeted; inspect the PNG with your image-viewing tool. A capture
-settles **appearance** only (layout, clipping, spacing). **State** — a
-field's text, what reached the config file, whether a key equivalent routes
-to the editor — is proved through System Events against the live bundle.
-Do not parse pixels or blind-click by coordinate; the protocol and its traps
-are in [DESIGN.md](DESIGN.md) § 4.
+Window-targeted; inspect the PNG. A capture settles **appearance** only
+(layout, clipping, spacing); prove **state** (field text, config file, key
+routing) through System Events against the live bundle. No pixel parsing or
+coordinate clicks — see [DESIGN.md](DESIGN.md) § 4.
 
 ### Layout safety rules
 
@@ -234,11 +225,10 @@ Local override: task is not complete until make verify green, dist/Splash.app re
 
 ### Commit on completion
 
-A task is not complete until `make verify` is green, `make-app.sh` has assembled the
-bundle, the running app has been relaunched and inspected, and every modified
-or new implementation file is committed. A verified change that lives only in
-the working tree is one `git checkout` away from gone — the next session
-inherits a diff it cannot date.
+A task is not complete until `make verify` is green, `make-app.sh` assembled the
+bundle, the app was relaunched and inspected for UI changes, and every
+implementation file is committed. Working-tree-only changes die at the next
+checkout.
 
 ### Commit format and versioning
 
@@ -247,47 +237,38 @@ inherits a diff it cannot date.
   One concern per commit.
 
 ### The version comes from the tag, never from a PR
-- `CFBundleShortVersionString` is **not stored in the repository**. `Resources/Info.plist`
-  carries the placeholder `0.0.0-dev`; `Scripts/make-app.sh` is the only writer — CI
-  passes the minted tag, a local build stamps `git describe --tags --always`.
-- Never edit a version number in a PR, and never add a bump commit. `release.yml`
-  derives the tag from the merged commits' conventional prefixes (`fix:` patch,
+- `CFBundleShortVersionString` is **not stored**: `Resources/Info.plist` has
+  `0.0.0-dev`; `Scripts/make-app.sh` stamps CI's minted tag or local
+  `git describe --tags --always`. Never edit a version in a PR or add a bump
+  commit. `release.yml` mints the tag from conventional prefixes (`fix:` patch,
   `feat:` minor, `!` major; anything else mints nothing).
-- `CFBundleVersion` is stamped by `make-app.sh` too, so neither number is committed.
-- `Resources/Info.plist` changes only for a key that is not a version (e.g.
-  `LSMinimumSystemVersion`, `NSSomethingUsageDescription`).
+- `CFBundleVersion` is stamped too; Info.plist changes only for non-version keys
+  (e.g. `LSMinimumSystemVersion`).
 
 ## 12. Sources of truth
 
 Local override: sources-of-truth ranking (§12 1–5) outranks global tool defaults for schema/behavior facts; live server probe wins.
 
-In priority order. If a lower source contradicts a higher one, flag it — do not
-copy the mistake forward.
+In priority order. Flag contradictions; do not copy them forward.
 
-1. **This file & [ARCHITECTURE.md](ARCHITECTURE.md)** — process, conventions, and runtime contract.
-2. **[DESIGN.md](DESIGN.md)** — design system tokens, colors, typography, and optical alignment.
-3. **The live server** — for anything about schema or behaviour, probe it:
-   `curl -s http://127.0.0.1:8000/status`. For schema facts this outranks what
-   any file says, including ARCHITECTURE.md § 4: docs go stale, the server does not.
-4. **`incoai/splash` source** — read the code, don't guess. A local checkout is
-   a moving target; pin it against the installed release before trusting it.
-5. **Existing code** — for style consistency only.
+1. **This file & [ARCHITECTURE.md](ARCHITECTURE.md)** — process, conventions, runtime contract.
+2. **[DESIGN.md](DESIGN.md)** — tokens, colors, typography, alignment.
+3. **Live server** — probe `curl -s http://127.0.0.1:8000/status`; outranks any doc
+   on schema/behaviour (docs go stale, the server does not).
+4. **`incoai/splash` source** — read code; pin a local checkout to the installed release.
+5. **Existing code** — style consistency only.
 
 ### Do not answer from memory
 
-For anything that may have moved since your training data — upstream changes,
-the current macOS/SwiftUI API surface:
-
-1. `context7` MCP first (`resolve-library-id`, then `query-docs`).
-2. Then web search against official sources.
-3. If both come up empty, say so and mark the claim unverified. Never present a
-   remembered fact as if it had been checked. For CLI surface (`gh`, `brew`),
-   check `gh <cmd> --help` before assuming a subcommand exists.
+For anything that may have moved (upstream APIs, macOS/SwiftUI): `context7`
+(`resolve-library-id` → `query-docs`), then official web search. If both fail,
+say so and mark the claim unverified — never present memory as checked. Check
+CLI surface with `<cmd> --help`.
 
 ## 13. Reference docs — when to read them
 
-- **[ARCHITECTURE.md](ARCHITECTURE.md)** — read when touching the runtime schema, model gates, the dot, or the process layer. **§ 2**: locked stack & invariants (incl. subprocess isolation). **§ 3**: dot state machine. **§ 4**: splash runtime contract.
-- **[DESIGN.md](DESIGN.md)** — read before touching any SwiftUI view or verifying a UI change. Design tokens (§ 1–2), layout safety (§ 2.11), heights (§ 2.9), bar charts (§ 2.7), screenshots (§ 4).
+- **[ARCHITECTURE.md](ARCHITECTURE.md)** — runtime schema, model gates, dot, process layer: § 2 locked stack + subprocess isolation, § 3 dot states, § 4 runtime contract.
+- **[DESIGN.md](DESIGN.md)** — read before touching/verifying SwiftUI: § 1–2 tokens, § 2.11 layout, § 2.9 heights, § 2.7 bars, § 4 screenshots.
 
 ## 14. Report format
 
@@ -298,7 +279,11 @@ Reply with these eight sections, in this order. Do not reorder or omit:
 1. **Files read** — each file touched + one line of its pre-edit state.
 2. **Plan** — the plan written before implementing.
 3. **Changes** — file-by-file: what changed and why.
-4. **Verification** — `swift build`; check scripts; runtime probe (live `:8000` server, or `Scripts/sample_status.py` if unavailable — say which); UI check with the `dist/Splash.app` bundle path; stale/nil handling only if touching `StatusDTO`/polling. Cite evidence per claim; for behaviour, state the observation method — unobserved behaviour is ⚠️ with the reason stated. Source-only confirmation is inference, not verification.
+4. **Verification** — build; check scripts; runtime probe (live `:8000` or
+   `Scripts/sample_status.py`, say which); UI check with the `dist/Splash.app`
+   path; stale/nil handling if touching `StatusDTO`/polling. Cite evidence and
+   observation method — unobserved behaviour is ⚠️ with reason; source-only
+   confirmation is inference, not verification.
 5. **Acceptance criteria** — each: ✅ (machine-checked) / ⚠️ (reasoned but unobserved) / ❌, with evidence.
 6. **Deviations from AGENTS.md** — anything done differently and why. "None" is valid. A skipped required step counts as a deviation — declare it here, never as "not needed" elsewhere.
 7. **New issues / incidental cleanups** — unrelated touch-ups with file paths, never silent.
@@ -332,4 +317,4 @@ Reply with these eight sections, in this order. Do not reorder or omit:
 
 ## 16. Provenance
 
-Shape follows the FerroxLabs template: Karpathy's four principles (think-first, simplicity, surgical, goal-driven), Cherny's pruning discipline, Anthropic's verification loops, and the [AGENTS.md](https://agents.md) open standard.
+Shape follows the FerroxLabs template (Karpathy's four principles, Cherny's pruning, Anthropic's verification loops, [AGENTS.md](https://agents.md) open standard).
