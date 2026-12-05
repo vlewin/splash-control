@@ -344,7 +344,7 @@ final class SplashProcess: ObservableObject {
       args += ["--max-cache-disk", d]
     }
     if let h = cfg.allowedHost, !h.isEmpty {
-      for host in h.split(whereSeparator: { $0 == " " || $0 == "\t" }) {
+      for host in h.split(whereSeparator: \.isWhitespace) {
         args += ["--allowed-host", String(host)]
       }
     }

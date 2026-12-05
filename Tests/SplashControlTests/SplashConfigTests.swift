@@ -290,3 +290,12 @@ func splash175LaunchFlagsGate() throws {
   let back = try JSONDecoder().decode(SplashConfig.self, from: try JSONEncoder().encode(saved))
   #expect(back == saved)
 }
+
+@Test("allowedHost splits spaces, tabs, and newlines cleanly")
+func allowedHostMultilineWhitespaceSplit() {
+  var cfg = SplashConfig()
+  cfg.allowedHost = "localhost  host.docker.internal\nMacbook.local\t"
+  let args = SplashProcess.buildLaunchArgs(cfg)
+  let pairs = zip(args, args.dropFirst()).filter { $0.0 == "--allowed-host" }.map(\.1)
+  #expect(pairs == ["localhost", "host.docker.internal", "Macbook.local"])
+}

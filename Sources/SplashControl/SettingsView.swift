@@ -192,6 +192,27 @@ struct SettingsView: View {
     }
   }
 
+  private func literalEditorBox(
+    _ field: Binding<String?>, minHeight: CGFloat = 56, maxHeight: CGFloat = 84
+  ) -> some View {
+    LiteralTextEditor(
+      text: Binding(
+        get: { field.wrappedValue ?? "" },
+        set: { val in
+          // Kept verbatim: trimming per keystroke deletes the space the
+          // user just typed, so a second token can never be entered. The
+          // launcher splits on whitespace, so stray edges are harmless.
+          field.wrappedValue = val.isEmpty ? nil : val
+        }
+      )
+    )
+    .frame(minHeight: minHeight, maxHeight: maxHeight)
+    .padding(4)
+    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
+    .overlay(
+      RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
+  }
+
   // MARK: - Sub-Tab 1: Hardware Presets
 
   private var presetsCard: some View {
@@ -774,12 +795,6 @@ struct SettingsView: View {
         )
 
         optionalTextRow(
-          "Allowed Hosts", "Space-separated extra Host headers accepted · blank = none",
-          placeholder: "Optional", field: $config.config.allowedHost,
-          help: "Extra Host header values the server answers to. Repeatable via --allowed-host."
-        )
-
-        optionalTextRow(
           "Max Request Size",
           "Largest accepted HTTP request body · blank = \(defMaxRequestSize)",
           placeholder: "\(defMaxRequestSize) (Default)", field: $config.config.maxRequestSize,
@@ -789,6 +804,22 @@ struct SettingsView: View {
         toggleRow(
           "Disable Web UI", "Disable the browser chat interface (--no-webui)",
           isOn: $config.config.noWebUI)
+
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Allowed Hosts")
+            .font(f(.subheadline, .medium))
+            .lineLimit(1)
+          Text("Whitespace-separated extra Host headers accepted · blank = none")
+            .font(f(.caption))
+            .foregroundStyle(.tertiary)
+            .lineLimit(1)
+          literalEditorBox($config.config.allowedHost, minHeight: 48, maxHeight: 72)
+        }
+        .modifier(
+          OptionalHelp(
+            text:
+              "Extra Host header values the server answers to. Repeatable via --allowed-host."
+          ))
       }
     }
   }
@@ -921,22 +952,7 @@ struct SettingsView: View {
             .font(f(.caption))
             .foregroundStyle(.tertiary)
             .lineLimit(1)
-          LiteralTextEditor(
-            text: Binding(
-              get: { config.config.extraArgs ?? "" },
-              set: { val in
-                // Kept verbatim: trimming per keystroke deletes the space the
-                // user just typed, so a second flag can never be entered. The
-                // launcher splits on whitespace, so stray edges are harmless.
-                config.config.extraArgs = val.isEmpty ? nil : val
-              }
-            )
-          )
-          .frame(minHeight: 56, maxHeight: 84)
-          .padding(4)
-          .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
-          .overlay(
-            RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
+          literalEditorBox($config.config.extraArgs)
         }
         .modifier(
           OptionalHelp(
