@@ -20,6 +20,15 @@ struct SplashConfig: Codable, Equatable {
   var kvFormat: String? = nil
   /// "fp32" or "bf16" — `splash serve --state-format`; nil = fp32 (server default)
   var stateFormat: String? = nil
+  /// "int8" or "exact" — `splash serve --cached-states` (splash 1.7.0+);
+  /// nil = int8 (server default).
+  var cachedStates: String? = nil
+  /// "original" or "auto" — `splash serve --weights` (splash 1.7.4+);
+  /// nil = original (server default); "auto" loads BF16/F16 tensors quantized to Q8_0.
+  var weights: String? = nil
+  /// 1...8 — `splash serve --max-concurrent-requests` (splash 1.7.1+);
+  /// nil = 4 (server default).
+  var maxConcurrentRequests: Int? = nil
   /// e.g. "5G", "auto", or "0" — `splash serve --max-cache-disk` SSD tier; nil/auto = auto.
   /// A fresh install takes the host's recommended tier.
   var maxCacheDisk: String? =
@@ -121,6 +130,15 @@ struct SplashConfig: Codable, Equatable {
   /// Closed value set for `--activations`, from `serve --help`.
   static let activationsValues = ["auto", "bf16"]
 
+  /// Closed value set for `--weights` (splash 1.7.4+), from `serve --help`.
+  static let weightsValues = ["original", "auto"]
+
+  /// Closed value set for `--cached-states` (splash 1.7.0+), from `serve --help`.
+  static let cachedStatesValues = ["int8", "exact"]
+
+  /// Bounds for `--max-concurrent-requests` (splash 1.7.1+), from `serve --help`.
+  static let maxConcurrentRequestsRange = 1...8
+
   /// Closed value set for `dashboardScale`, in percent. Ordered for the menu.
   static let dashboardScaleValues = [100, 125, 150, 175, 200]
 
@@ -185,7 +203,8 @@ struct SplashConfig: Codable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case model, modelDir, port, maxMemory, maxContext, kvFormat, stateFormat, maxCacheDisk, noWebUI,
+    case model, modelDir, port, maxMemory, maxContext, kvFormat, stateFormat, cachedStates, weights,
+      maxConcurrentRequests, maxCacheDisk, noWebUI,
       languageOnly,
       disableAne, allowIdleSleep,
       allowedHost,
@@ -210,6 +229,10 @@ struct SplashConfig: Codable, Equatable {
     maxContext = try c.decodeIfPresent(String.self, forKey: .maxContext) ?? d.maxContext
     kvFormat = try c.decodeIfPresent(String.self, forKey: .kvFormat) ?? d.kvFormat
     stateFormat = try c.decodeIfPresent(String.self, forKey: .stateFormat) ?? d.stateFormat
+    cachedStates = try c.decodeIfPresent(String.self, forKey: .cachedStates) ?? d.cachedStates
+    weights = try c.decodeIfPresent(String.self, forKey: .weights) ?? d.weights
+    maxConcurrentRequests =
+      try c.decodeIfPresent(Int.self, forKey: .maxConcurrentRequests) ?? d.maxConcurrentRequests
     // No fallback to the default: nil (auto) is encoded as an absent key, so a
     // saved auto tier must not turn into the fresh-install tier on decode.
     maxCacheDisk = try c.decodeIfPresent(String.self, forKey: .maxCacheDisk)

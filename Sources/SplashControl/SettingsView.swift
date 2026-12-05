@@ -2,12 +2,17 @@ import AppKit
 import SplashControlKit
 import SwiftUI
 
-/// Settings, organized by domain into three focused sub-tabs conforming to DESIGN.md § 2.1:
-/// - Server Limits: Hardware sizing presets and runtime memory/cache limits.
-/// - App Behavior: Launch, quit, menu bar, and polling telemetry preferences.
-/// - Advanced: Executable binary overrides, security, and low-level engine CLI flags.
+/// Settings, organized across seven compact single-purpose sub-tabs so every
+/// tab fits on laptop displays without vertical scrolling:
+/// - Memory: Hardware presets and RAM/concurrency sizing.
+/// - Compute: Precision, activations, verification, and Neural Engine split.
+/// - Storage: Streaming RAM caches and persistent SSD prefix tier.
+/// - Network: HTTP endpoint, port, auth, allowed hosts, body limits, WebUI.
+/// - Model: Alias, reasoning effort, image pixel limit, language-only toggle.
+/// - App: Login/launch/quit/sleep lifecycle and menu bar / polling preferences.
+/// - CLI: Splash executable override, raw Extra Serve Args, and live command.
 ///
-/// Every row across all sub-tabs adheres to the consistent macOS form pattern:
+/// Every row adheres to the consistent macOS form pattern:
 /// Title and human-readable explanation on the left, right-aligned control on the right.
 struct SettingsView: View {
   @Environment(\.uiScale) private var uiScale
@@ -18,15 +23,18 @@ struct SettingsView: View {
   var onClose: (() -> Void)? = nil
 
   enum SettingsSubTab: String, CaseIterable, Identifiable {
-    case server = "Server Limits"
-    case streaming = "Streaming Stores"
-    case behavior = "App Behavior"
-    case advanced = "Advanced"
+    case memory = "Memory"
+    case compute = "Compute"
+    case storage = "Storage"
+    case network = "Network"
+    case model = "Model"
+    case app = "App"
+    case cli = "CLI"
 
     var id: String { rawValue }
   }
 
-  @AppStorage("settings_subtab") private var subTab: SettingsSubTab = .server
+  @AppStorage("settings_subtab_v2") private var subTab: SettingsSubTab = .memory
   @State private var copiedEndpoint = false
 
   // Effective server defaults, shown in inline placeholders.
@@ -38,22 +46,29 @@ struct SettingsView: View {
       VStack(spacing: 12) {
         // Nested Sub-Navigation (DESIGN.md § 2.1)
         FixedSegmented(
-          width: 460, titles: SettingsSubTab.allCases.map(\.rawValue),
+          width: 580, titles: SettingsSubTab.allCases.map(\.rawValue),
           values: SettingsSubTab.allCases, selection: $subTab
         )
         .fixedSize()
         .padding(.top, 4)
 
         switch subTab {
-        case .server:
+        case .memory:
           presetsCard
-          serverCard
-        case .streaming:
+          memoryCard
+        case .compute:
+          computeCard
+        case .storage:
           streamingCard
-        case .behavior:
+          ssdCacheCard
+        case .network:
+          networkCard
+        case .model:
+          modelCard
+        case .app:
           lifecycleCard
-        case .advanced:
-          advancedFlagsCard
+        case .cli:
+          cliCard
         }
 
         HStack {
@@ -153,6 +168,51 @@ struct SettingsView: View {
     }
   }
 
+  private func optionalTextRow(
+    _ title: String,
+    _ subtitle: String,
+    placeholder: String,
+    field: Binding<String?>,
+    warning: String? = nil,
+    help: String? = nil
+  ) -> some View {
+    formRow(title, subtitle, warning: warning, help: help) {
+      TextField(
+        placeholder,
+        text: Binding(
+          get: { field.wrappedValue ?? "" },
+          set: { val in
+            let trimmed = val.trimmingCharacters(in: .whitespaces)
+            field.wrappedValue = trimmed.isEmpty ? nil : trimmed
+          }
+        )
+      )
+      .zoomField()
+      .frame(width: 240 * uiScale, alignment: .trailing)
+    }
+  }
+
+  private func literalEditorBox(
+    _ field: Binding<String?>, minHeight: CGFloat = 56, maxHeight: CGFloat = 84
+  ) -> some View {
+    LiteralTextEditor(
+      text: Binding(
+        get: { field.wrappedValue ?? "" },
+        set: { val in
+          // Kept verbatim: trimming per keystroke deletes the space the
+          // user just typed, so a second token can never be entered. The
+          // launcher splits on whitespace, so stray edges are harmless.
+          field.wrappedValue = val.isEmpty ? nil : val
+        }
+      )
+    )
+    .frame(minHeight: minHeight, maxHeight: maxHeight)
+    .padding(4)
+    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
+    .overlay(
+      RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
+  }
+
   // MARK: - Sub-Tab 1: Hardware Presets
 
   private var presetsCard: some View {
@@ -247,98 +307,23 @@ struct SettingsView: View {
       : "Presets set max memory, context and the disk tier. Applied on next server start."
   }
 
-  // MARK: - Sub-Tab 1: Server & Runtime Limits
+  // MARK: - Sub-Tab 1: Memory & Concurrency
 
-  private var serverCard: some View {
-    card("Server & runtime limits") {
+  private var memoryCard: some View {
+    card("Memory & concurrency") {
       VStack(alignment: .leading, spacing: 10) {
-        // API Endpoint
-        formRow(
-          "API Endpoint", "Base URL for OpenAI and Anthropic client connections",
-          help:
-            "Base URL for OpenAI- and Anthropic-shaped clients: append /chat/completions, /responses or /messages."
-        ) {
-          HStack(spacing: 6) {
-            Text("http://127.0.0.1:\(String(config.config.port))/v1")
-              .font(f(.callout, nil, design: .monospaced))
-              .foregroundStyle(Color.accentColor)
-              .lineLimit(1)
-              .textSelection(.enabled)
-            Button {
-              let pb = NSPasteboard.general
-              pb.clearContents()
-              pb.setString("http://127.0.0.1:\(String(config.config.port))/v1", forType: .string)
-              copiedEndpoint = true
-              DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                copiedEndpoint = false
-              }
-            } label: {
-              HStack(spacing: 3) {
-                Image(systemName: copiedEndpoint ? "checkmark" : "doc.on.doc")
-                Text(copiedEndpoint ? "Copied" : "Copy")
-              }
-              .font(f(.caption2, .medium))
-              .foregroundStyle(copiedEndpoint ? Color.green : Color.primary)
-              .padding(.horizontal, 6)
-              .padding(.vertical, 2)
-              .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
-            }
-            .buttonStyle(.plain)
-            .help("Copy http://127.0.0.1:\(String(config.config.port))/v1")
-          }
-          .padding(.horizontal, 8)
-          .frame(height: 24 * uiScale)  // pill wraps the mono endpoint text — must grow with it
-          .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
-          .overlay(
-            RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
-        }
-
-        // Port
-        let portVerdict = SettingsValidator.port(
-          config.config.port,
-          inUse: process.portListening,
-          external: process.isExternal,
-          running: process.isActivelyServing(on: config.config.port)
-        )
-        let portWarning = portVerdict?.ok == false ? portVerdict?.text : nil
-        let portSubtitle =
-          portWarning == nil ? (portVerdict?.text ?? "HTTP port splash listens on") : ""
-        formRow(
-          "Port", portSubtitle, warning: portWarning,
-          help:
-            "The port splash serve listens on. It is also this app's base URL, and the port the tray polls."
-        ) {
-          TextField("8000", value: $config.config.port, format: .number.grouping(.never))
-            .zoomField()
-            .frame(width: 240 * uiScale, alignment: .trailing)
-        }
-
-        Divider().opacity(0.4)
-
         // Max Memory
         let memVerdict = SettingsValidator.memory(config.config.maxMemory, physical: physicalGiB)
         let memWarning = memVerdict?.ok == false ? memVerdict?.text : nil
         let memSubtitle =
           memWarning == nil
           ? (memVerdict?.text ?? "Unified RAM budget · blank = auto (\(defMaxMemory))") : ""
-        formRow(
-          "Max Memory", memSubtitle, warning: memWarning,
+        optionalTextRow(
+          "Max Memory", memSubtitle, placeholder: "Auto (\(defMaxMemory))",
+          field: $config.config.maxMemory, warning: memWarning,
           help:
             "Unified-memory budget for the engine. \(defMaxMemory) is auto on this host; leaving host headroom keeps macOS from paging the model out."
-        ) {
-          TextField(
-            "Auto (\(defMaxMemory))",
-            text: Binding(
-              get: { config.config.maxMemory ?? "" },
-              set: { val in
-                let trimmed = val.trimmingCharacters(in: .whitespaces)
-                config.config.maxMemory = trimmed.isEmpty ? nil : trimmed
-              }
-            )
-          )
-          .zoomField()
-          .frame(width: 240 * uiScale, alignment: .trailing)
-        }
+        )
 
         // Context Window
         let ctxVerdict = SettingsValidator.context(config.config.maxContext)
@@ -363,6 +348,73 @@ struct SettingsView: View {
             ForEach(contextWindowRows, id: \.self) { row in
               Text(row == contextRecommendedTier ? "\(row) (Recommended)" : row).tag(row)
             }
+          }
+          .pickerStyle(.menu)
+          .controlSize(uiScale.zoomedControlSize(base: .regular))
+          .font(f(size: 13))
+          .labelsHidden()
+          .frame(width: 190 * uiScale, alignment: .trailing)
+        }
+
+        // Concurrent Requests (splash 1.7.1+)
+        formRow(
+          "Concurrent Requests",
+          "Parallel engine lanes (--max-concurrent-requests) · default 4",
+          help:
+            "Maximum requests the engine runs at once (--max-concurrent-requests, 1 to 8). More lanes serve more clients together at slightly higher per-lane state memory. splash 1.7.1+."
+        ) {
+          Picker(
+            "",
+            selection: Binding(
+              get: { config.config.maxConcurrentRequests ?? 0 },
+              set: { config.config.maxConcurrentRequests = $0 == 0 ? nil : $0 }
+            )
+          ) {
+            Text("Default (4)").tag(0)
+            ForEach(Array(SplashConfig.maxConcurrentRequestsRange), id: \.self) { n in
+              Text("\(n) \(n == 1 ? "lane" : "lanes")").tag(n)
+            }
+          }
+          .pickerStyle(.menu)
+          .controlSize(uiScale.zoomedControlSize(base: .regular))
+          .font(f(size: 13))
+          .labelsHidden()
+          .frame(width: 190 * uiScale, alignment: .trailing)
+        }
+
+        // Idle Release
+        let (idleSub, idleWarn) = idleReleaseSubtitle()
+        optionalTextRow(
+          "Idle Release", idleSub, placeholder: "10m (Default)",
+          field: $config.config.idleRelease, warning: idleWarn,
+          help:
+            "How long the engine keeps weights in memory without a request. A longer interval keeps the model ready and the memory figure honest; off keeps weights allocated between requests."
+        )
+      }
+    }
+  }
+
+  // MARK: - Sub-Tab 2: Compute & Precision
+
+  private var computeCard: some View {
+    card("Precision & compute") {
+      VStack(alignment: .leading, spacing: 10) {
+        // Weights Format (splash 1.7.4+)
+        formRow(
+          "Weights Format",
+          "Original preserves checkpoint precision · Auto quantizes BF16/F16 to Q8_0",
+          help:
+            "How a model's weights load (--weights). original keeps tensors as stored; auto loads BF16 and F16 projections, experts and output head in Q8_0 at roughly half memory. splash 1.7.4+."
+        ) {
+          Picker(
+            "",
+            selection: Binding(
+              get: { config.config.weights ?? "original" },
+              set: { config.config.weights = $0 == "original" ? nil : $0 }
+            )
+          ) {
+            Text("Original (Default)").tag("original")
+            Text("Auto (Q8_0 on BF16/F16)").tag("auto")
           }
           .pickerStyle(.menu)
           .controlSize(uiScale.zoomedControlSize(base: .regular))
@@ -399,7 +451,7 @@ struct SettingsView: View {
           "Recurrent State Format",
           "FP32 default · BF16 halves running-request state RAM",
           help:
-            "Format for running requests' recurrent state (--state-format). bf16 halves each state's size, doubling how many fit in RAM. From splash 1.7.0 cached states store INT8 codes in either format unless --cached-states exact is passed."
+            "Format for running requests' recurrent state (--state-format). bf16 halves each state's size, doubling how many fit in RAM."
         ) {
           Picker(
             "",
@@ -418,30 +470,122 @@ struct SettingsView: View {
           .frame(width: 190 * uiScale, alignment: .trailing)
         }
 
-        // Idle Release
-        let (idleSub, idleWarn) = idleReleaseSubtitle()
+        // Cached States (splash 1.7.0+)
         formRow(
-          "Idle Release", idleSub, warning: idleWarn,
+          "Cached States",
+          "INT8 default · Exact preserves full recurrent state on reuse",
           help:
-            "How long the engine keeps weights in memory without a request. A longer interval keeps the model ready and the memory figure honest; off keeps weights allocated between requests."
+            "Storage format for cached recurrent states (--cached-states). int8 keeps compact INT8 codes; exact retains --state-format precision for exact restores. splash 1.7.0+."
         ) {
-          TextField(
-            "10m (Default)",
-            text: Binding(
-              get: { config.config.idleRelease ?? "" },
-              set: { val in
-                let trimmed = val.trimmingCharacters(in: .whitespaces)
-                config.config.idleRelease = trimmed.isEmpty ? nil : trimmed
-              }
+          Picker(
+            "",
+            selection: Binding(
+              get: { config.config.cachedStates ?? "int8" },
+              set: { config.config.cachedStates = $0 == "int8" ? nil : $0 }
             )
-          )
-          .zoomField()
-          .frame(width: 240 * uiScale, alignment: .trailing)
+          ) {
+            Text("INT8 (Compact, Default)").tag("int8")
+            Text("Exact (Full Precision)").tag("exact")
+          }
+          .pickerStyle(.menu)
+          .controlSize(uiScale.zoomedControlSize(base: .regular))
+          .font(f(size: 13))
+          .labelsHidden()
+          .frame(width: 190 * uiScale, alignment: .trailing)
+        }
+
+        // Activations (splash 1.6.1+; model-dependent default in 1.7.4+)
+        formRow(
+          "Activations", "GPU activation precision · Server default chooses per model",
+          help:
+            "Passed as --activations. Server default chooses BF16 for Inkling-2 and auto (INT8 on M5+ where faster) for other models; choose bf16 for parity runs. splash 1.6.1+."
+        ) {
+          Picker(
+            "",
+            selection: Binding(
+              get: { config.config.activations ?? "" },
+              set: { config.config.activations = $0.isEmpty ? nil : $0 }
+            )
+          ) {
+            Text("Default (Server)").tag("")
+            Text("Auto (Prefer INT8)").tag("auto")
+            Text("bf16 (Parity)").tag("bf16")
+          }
+          .pickerStyle(.menu)
+          .controlSize(uiScale.zoomedControlSize(base: .regular))
+          .font(f(size: 13))
+          .labelsHidden()
+          .frame(width: 190 * uiScale, alignment: .trailing)
+        }
+
+        // Draft Verification
+        formRow(
+          "Draft Verification",
+          config.config.verifyRows == "all"
+            ? "All rows — reproducible output"
+            : "Auto — a learned budget, faster",
+          help:
+            "Rows of each draft block the engine decodes verifies (--verify-rows). auto is faster but greedy output then differs run to run; all repeats. splash 1.4.0+; from 1.7.0 it applies to every model, not only ones whose experts stream."
+        ) {
+          Picker(
+            "",
+            selection: Binding(
+              get: { config.config.verifyRows ?? "auto" },
+              set: { config.config.verifyRows = $0 == "auto" ? nil : $0 }
+            )
+          ) {
+            Text("Auto (Default)").tag("auto")
+            Text("All (Reproducible)").tag("all")
+          }
+          .pickerStyle(.menu)
+          .controlSize(uiScale.zoomedControlSize(base: .regular))
+          .font(f(size: 13))
+          .labelsHidden()
+          .frame(width: 190 * uiScale, alignment: .trailing)
         }
 
         Divider().opacity(0.4)
 
-        // Disk Cache Tier
+        toggleRow(
+          "Disable Neural Engine", "GPU-only prefill FFN (--disable-ane)",
+          warning: config.config.disableAne && !process.launchArgs.contains("--disable-ane")
+            ? "On but not passed — the resolved splash binary predates 1.3.0" : nil,
+          isOn: $config.config.disableAne,
+          help: "1.3.0 enables the ANE split by default; this keeps the FFN on the GPU.")
+      }
+    }
+  }
+
+  // MARK: - Sub-Tab 3: Storage (Streaming Stores + SSD Prefix Cache)
+
+  // Streaming stores (splash 1.4.0+). The engine splits one memory budget
+  // between weights, context and these caches; a store smaller than what fits
+  // is read from the SSD tier instead of failing.
+  private var streamingCard: some View {
+    card("Streaming stores (MoE / Flash-Next)") {
+      storeRow(
+        "Expert RAM", $config.config.expertMemory, placeholder: "16G", allowOff: true,
+        live: SettingsValidator.expertAuto(
+          config.config.expertMemory, store: stats.latest?.streamedExperts),
+        help:
+          "RAM slots for the routed experts of a MoE model (--expert-memory). Auto loads every expert where memory holds them, otherwise what the context leaves; off loads them all. splash 1.4.0+."
+      )
+      storeRow(
+        "PLE RAM", $config.config.pleMemory, placeholder: "2G", allowOff: true,
+        help:
+          "RAM row cache of a Qwen3.8-Flash-Next PLE n-gram table (--ple-memory); the rest streams from the SSD. off loads the whole table, tens of GB. splash 1.4.0+."
+      )
+      storeRow(
+        "Sparse KV RAM", $config.config.sparseKvMemory, placeholder: "1200M", allowOff: false,
+        help:
+          "RAM cache of the KV blocks a block-sparse model reads back from the SSD tier (--sparse-kv-memory). splash 1.4.0+."
+      )
+    }
+  }
+
+  private var ssdCacheCard: some View {
+    card("SSD prefix cache") {
+      VStack(alignment: .leading, spacing: 10) {
         let diskVerdict = SettingsValidator.diskTier(config.config.maxCacheDisk)
         let diskWarning = diskVerdict?.ok == false ? diskVerdict?.text : nil
         let diskSubtitle =
@@ -510,7 +654,6 @@ struct SettingsView: View {
           }
         }
 
-        // Persistent Disk Cache (Paired directly with Disk Cache Tier)
         let diskTierEnabled = SettingsValidator.diskTierEnabled(config.config.maxCacheDisk)
         toggleRow(
           "Persist Cache Across Restarts",
@@ -522,57 +665,6 @@ struct SettingsView: View {
           help:
             "Preserves the prefix KV cache on disk between server restarts. Requires a disk cache tier to be configured."
         )
-      }
-    }
-  }
-
-  // Streaming stores (splash 1.4.0+). The engine splits one memory budget
-  // between weights, context and these caches; a store smaller than what fits
-  // is read from the SSD tier instead of failing. Separate card, not a new
-  // sub-tab: they are the same job as the limits above (sizing the engine's
-  // RAM), only for MoE and Flash-Next targets.
-  private var streamingCard: some View {
-    card("Streaming stores (MoE / Flash-Next)") {
-      storeRow(
-        "Expert RAM", $config.config.expertMemory, placeholder: "16G", allowOff: true,
-        live: SettingsValidator.expertAuto(
-          config.config.expertMemory, store: stats.latest?.streamedExperts),
-        help:
-          "RAM slots for the routed experts of a MoE model (--expert-memory). Auto loads every expert where memory holds them, otherwise what the context leaves; off loads them all. splash 1.4.0+."
-      )
-      storeRow(
-        "PLE RAM", $config.config.pleMemory, placeholder: "2G", allowOff: true,
-        help:
-          "RAM row cache of a Qwen3.8-Flash-Next PLE n-gram table (--ple-memory); the rest streams from the SSD. off loads the whole table, tens of GB. splash 1.4.0+."
-      )
-      storeRow(
-        "Sparse KV RAM", $config.config.sparseKvMemory, placeholder: "1200M", allowOff: false,
-        help:
-          "RAM cache of the KV blocks a block-sparse model reads back from the SSD tier (--sparse-kv-memory). splash 1.4.0+."
-      )
-      formRow(
-        "Draft Verification",
-        config.config.verifyRows == "all"
-          ? "All rows — reproducible output"
-          : "Auto — a learned budget, faster",
-        help:
-          "Rows of each draft block the engine decodes verifies (--verify-rows). auto is faster but greedy output then differs run to run; all repeats. splash 1.4.0+; from 1.7.0 it applies to every model, not only ones whose experts stream."
-      ) {
-        Picker(
-          "",
-          selection: Binding(
-            get: { config.config.verifyRows ?? "auto" },
-            set: { config.config.verifyRows = $0 == "auto" ? nil : $0 }
-          )
-        ) {
-          Text("Auto (Default)").tag("auto")
-          Text("All (Reproducible)").tag("all")
-        }
-        .pickerStyle(.menu)
-        .controlSize(uiScale.zoomedControlSize(base: .regular))
-        .font(f(size: 13))
-        .labelsHidden()
-        .frame(width: 190 * uiScale, alignment: .trailing)
       }
     }
   }
@@ -629,165 +721,120 @@ struct SettingsView: View {
     return ("Unload weights during inactivity · blank = 10m", nil)
   }
 
-  // MARK: - Sub-Tab 2: App Behavior
+  // MARK: - Sub-Tab 4: Network & API Access
 
-  private var lifecycleCard: some View {
-    card("Application & Lifecycle") {
-      VStack(alignment: .leading, spacing: 12) {
-        toggleRow(
-          "Launch at login", "Open SplashControl automatically when you log in",
-          isOn: $config.config.startOnLogin)
-        toggleRow(
-          "Start server on launch", "Run splash serve automatically when SplashControl starts",
-          isOn: $config.config.autoStart)
-        toggleRow(
-          "Stop server on quit", "Terminate splash server when SplashControl exits",
-          isOn: $config.config.stopOnQuit)
-        toggleRow(
-          "Menu bar token rate", "Show decode tokens/sec beside the tray icon",
-          isOn: $config.config.showTrayTps)
-
-        Divider().opacity(0.4)
-
-        formRow("Poll Interval", "GET /status query cadence") {
-          FixedSegmented(
-            width: 180, titles: ["1 s", "2 s", "5 s"], values: [1.0, 2.0, 5.0],
-            selection: Binding(
-              get: { config.config.pollIntervalSec },
-              set: { config.config.pollIntervalSec = $0 }
-            )
-          )
-          .fixedSize()
+  private var networkCard: some View {
+    card("Network & API access") {
+      VStack(alignment: .leading, spacing: 10) {
+        // API Endpoint
+        formRow(
+          "API Endpoint", "Base URL for OpenAI and Anthropic client connections",
+          help:
+            "Base URL for OpenAI- and Anthropic-shaped clients: append /chat/completions, /responses or /messages."
+        ) {
+          HStack(spacing: 6) {
+            Text("http://127.0.0.1:\(String(config.config.port))/v1")
+              .font(f(.callout, nil, design: .monospaced))
+              .foregroundStyle(Color.accentColor)
+              .lineLimit(1)
+              .textSelection(.enabled)
+            Button {
+              let pb = NSPasteboard.general
+              pb.clearContents()
+              pb.setString("http://127.0.0.1:\(String(config.config.port))/v1", forType: .string)
+              copiedEndpoint = true
+              DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                copiedEndpoint = false
+              }
+            } label: {
+              HStack(spacing: 3) {
+                Image(systemName: copiedEndpoint ? "checkmark" : "doc.on.doc")
+                Text(copiedEndpoint ? "Copied" : "Copy")
+              }
+              .font(f(.caption2, .medium))
+              .foregroundStyle(copiedEndpoint ? Color.green : Color.primary)
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+            }
+            .buttonStyle(.plain)
+            .help("Copy http://127.0.0.1:\(String(config.config.port))/v1")
+          }
+          .padding(.horizontal, 8)
+          .frame(height: 24 * uiScale)  // pill wraps the mono endpoint text — must grow with it
+          .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
+          .overlay(
+            RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
         }
 
-        formRow("Chart Window", "Rolling time window for telemetry charts") {
-          FixedSegmented(
-            width: 180, titles: ["15 min", "30 min", "1 h"], values: [15, 30, 60],
-            selection: Binding(
-              get: { config.config.windowMinutes },
-              set: { config.config.windowMinutes = $0 }
-            )
-          )
-          .fixedSize()
+        // Port
+        let portVerdict = SettingsValidator.port(
+          config.config.port,
+          inUse: process.portListening,
+          external: process.isExternal,
+          running: process.isActivelyServing(on: config.config.port)
+        )
+        let portWarning = portVerdict?.ok == false ? portVerdict?.text : nil
+        let portSubtitle =
+          portWarning == nil ? (portVerdict?.text ?? "HTTP port splash listens on") : ""
+        formRow(
+          "Port", portSubtitle, warning: portWarning,
+          help:
+            "The port splash serve listens on. It is also this app's base URL, and the port the tray polls."
+        ) {
+          TextField("8000", value: $config.config.port, format: .number.grouping(.never))
+            .zoomField()
+            .frame(width: 240 * uiScale, alignment: .trailing)
         }
+
+        optionalTextRow(
+          "API Key", "Bearer token for client authentication · blank = none",
+          placeholder: "Optional", field: $config.config.apiKey,
+          help:
+            "Sent through SPLASH_API_KEY. Clients must send the same value; blank allows local loopback without a token."
+        )
+
+        optionalTextRow(
+          "Max Request Size",
+          "Largest accepted HTTP request body · blank = \(defMaxRequestSize)",
+          placeholder: "\(defMaxRequestSize) (Default)", field: $config.config.maxRequestSize,
+          help: "Largest accepted request body. Blank uses the server default of 128M."
+        )
+
+        toggleRow(
+          "Disable Web UI", "Disable the browser chat interface (--no-webui)",
+          isOn: $config.config.noWebUI)
+
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Allowed Hosts")
+            .font(f(.subheadline, .medium))
+            .lineLimit(1)
+          Text("Whitespace-separated extra Host headers accepted · blank = none")
+            .font(f(.caption))
+            .foregroundStyle(.tertiary)
+            .lineLimit(1)
+          literalEditorBox($config.config.allowedHost, minHeight: 48, maxHeight: 72)
+        }
+        .modifier(
+          OptionalHelp(
+            text:
+              "Extra Host header values the server answers to. Repeatable via --allowed-host."
+          ))
       }
     }
   }
 
-  // MARK: - Sub-Tab 3: Advanced
+  // MARK: - Sub-Tab 5: Model & Input
 
-  private var advancedFlagsCard: some View {
-    card("Advanced Engine Flags") {
-      VStack(alignment: .leading, spacing: 12) {
-        formRow(
-          "Splash Binary", "Executable path for splash serve · blank = /opt/homebrew/bin/splash",
-          help: "Executable path for splash serve. Override it to run a custom build."
-        ) {
-          TextField(
-            "/opt/homebrew/bin/splash",
-            text: Binding(
-              get: { config.config.splashPath ?? "" },
-              set: { val in
-                let trimmed = val.trimmingCharacters(in: .whitespaces)
-                config.config.splashPath = trimmed.isEmpty ? nil : trimmed
-              }
-            )
-          )
-          .zoomField()
-          .frame(width: 240 * uiScale, alignment: .trailing)
-        }
-
-        formRow(
-          "API Key", "Bearer token for client authentication · blank = none",
-          help:
-            "Sent through SPLASH_API_KEY. Clients must send the same value; blank allows local loopback without a token."
-        ) {
-          TextField(
-            "Optional",
-            text: Binding(
-              get: { config.config.apiKey ?? "" },
-              set: { val in
-                let trimmed = val.trimmingCharacters(in: .whitespaces)
-                config.config.apiKey = trimmed.isEmpty ? nil : trimmed
-              }
-            )
-          )
-          .zoomField()
-          .frame(width: 240 * uiScale, alignment: .trailing)
-        }
-
-        formRow(
-          "Allowed Hosts", "Space-separated extra Host headers accepted · blank = none",
-          help: "Extra Host header values the server answers to. Repeatable via --allowed-host."
-        ) {
-          TextField(
-            "Optional",
-            text: Binding(
-              get: { config.config.allowedHost ?? "" },
-              set: { val in
-                let trimmed = val.trimmingCharacters(in: .whitespaces)
-                config.config.allowedHost = trimmed.isEmpty ? nil : trimmed
-              }
-            )
-          )
-          .zoomField()
-          .frame(width: 240 * uiScale, alignment: .trailing)
-        }
-
-        formRow(
-          "Max Request Size", "Largest accepted HTTP request body · blank = 128M",
-          help: "Largest accepted request body. Blank uses the server default of 128M."
-        ) {
-          TextField(
-            "128M (Default)",
-            text: Binding(
-              get: { config.config.maxRequestSize ?? "" },
-              set: { val in
-                let trimmed = val.trimmingCharacters(in: .whitespaces)
-                config.config.maxRequestSize = trimmed.isEmpty ? nil : trimmed
-              }
-            )
-          )
-          .zoomField()
-          .frame(width: 240 * uiScale, alignment: .trailing)
-        }
-
-        formRow(
-          "Max Image Pixels", "Maximum image resolution for vision models · blank = server default",
-          help: "Largest image the vision path will encode, in pixels. Blank uses server default."
-        ) {
-          TextField(
-            "Server default",
-            text: Binding(
-              get: { config.config.maxImagePixels ?? "" },
-              set: { val in
-                let trimmed = val.trimmingCharacters(in: .whitespaces)
-                config.config.maxImagePixels = trimmed.isEmpty ? nil : trimmed
-              }
-            )
-          )
-          .zoomField()
-          .frame(width: 240 * uiScale, alignment: .trailing)
-        }
-
-        formRow(
+  private var modelCard: some View {
+    card("Model identity & input") {
+      VStack(alignment: .leading, spacing: 10) {
+        optionalTextRow(
           "Model Alias", "Extra name clients can use instead of the model id · blank = none",
+          placeholder: "default", field: $config.config.servedModelName,
           help:
-            "Passed as --served-model-name. Clients using the alias keep working across model switches. Remove any --served-model-name from Extra Serve Args below to avoid a second alias."
-        ) {
-          TextField(
-            "default",
-            text: Binding(
-              get: { config.config.servedModelName ?? "" },
-              set: { val in
-                let trimmed = val.trimmingCharacters(in: .whitespaces)
-                config.config.servedModelName = trimmed.isEmpty ? nil : trimmed
-              }
-            )
-          )
-          .zoomField()
-          .frame(width: 240 * uiScale, alignment: .trailing)
-        }
+            "Passed as --served-model-name. Clients using the alias keep working across model switches. Remove any --served-model-name from Extra Serve Args to avoid a second alias."
+        )
 
         toggleRow(
           "Announce Alias",
@@ -821,36 +868,33 @@ struct SettingsView: View {
           .frame(width: 190 * uiScale, alignment: .trailing)
         }
 
-        formRow(
-          "Activations", "GPU activation precision · auto = INT8 where it is faster",
-          help:
-            "Passed as --activations. auto rounds activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) — about a quarter off the first token, with a small numeric cost; bf16 keeps every activation bf16 for runs comparable with 1.6.0. splash 1.6.1+."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: { config.config.activations ?? "auto" },
-              set: { config.config.activations = $0 == "auto" ? nil : $0 }
-            )
-          ) {
-            Text("Auto (Default)").tag("auto")
-            Text("bf16 (Parity)").tag("bf16")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        Divider().opacity(0.4)
+        optionalTextRow(
+          "Max Image Pixels", "Maximum image resolution for vision models · blank = server default",
+          placeholder: "Server default", field: $config.config.maxImagePixels,
+          help: "Largest image the vision path will encode, in pixels. Blank uses server default."
+        )
 
         toggleRow(
-          "Disable Neural Engine", "GPU-only prefill FFN (--disable-ane)",
-          warning: config.config.disableAne && !process.launchArgs.contains("--disable-ane")
-            ? "On but not passed — the resolved splash binary predates 1.3.0" : nil,
-          isOn: $config.config.disableAne,
-          help: "1.3.0 enables the ANE split by default; this keeps the FFN on the GPU.")
+          "Language Only", "Skip vision weights to conserve memory (--language-only)",
+          isOn: $config.config.languageOnly)
+      }
+    }
+  }
+
+  // MARK: - Sub-Tab 6: App Behavior
+
+  private var lifecycleCard: some View {
+    card("Application & lifecycle") {
+      VStack(alignment: .leading, spacing: 11) {
+        toggleRow(
+          "Launch at login", "Open SplashControl automatically when you log in",
+          isOn: $config.config.startOnLogin)
+        toggleRow(
+          "Start server on launch", "Run splash serve automatically when SplashControl starts",
+          isOn: $config.config.autoStart)
+        toggleRow(
+          "Stop server on quit", "Terminate splash server when SplashControl exits",
+          isOn: $config.config.stopOnQuit)
         toggleRow(
           "Allow Idle Sleep", "Let the Mac sleep while requests run (--allow-idle-sleep)",
           warning: config.config.allowIdleSleep
@@ -859,11 +903,46 @@ struct SettingsView: View {
           isOn: $config.config.allowIdleSleep,
           help: "Off is the server default: the Mac stays awake until requests finish.")
         toggleRow(
-          "Disable Web UI", "Disable the browser chat interface (--no-webui)",
-          isOn: $config.config.noWebUI)
-        toggleRow(
-          "Language Only", "Skip vision weights to conserve memory (--language-only)",
-          isOn: $config.config.languageOnly)
+          "Menu bar token rate", "Show decode tokens/sec beside the tray icon",
+          isOn: $config.config.showTrayTps)
+
+        Divider().opacity(0.4)
+
+        formRow("Poll Interval", "GET /status query cadence") {
+          FixedSegmented(
+            width: 180, titles: ["1 s", "2 s", "5 s"], values: [1.0, 2.0, 5.0],
+            selection: Binding(
+              get: { config.config.pollIntervalSec },
+              set: { config.config.pollIntervalSec = $0 }
+            )
+          )
+          .fixedSize()
+        }
+
+        formRow("Chart Window", "Rolling time window for telemetry charts") {
+          FixedSegmented(
+            width: 180, titles: ["15 min", "30 min", "1 h"], values: [15, 30, 60],
+            selection: Binding(
+              get: { config.config.windowMinutes },
+              set: { config.config.windowMinutes = $0 }
+            )
+          )
+          .fixedSize()
+        }
+      }
+    }
+  }
+
+  // MARK: - Sub-Tab 7: CLI & Binary
+
+  private var cliCard: some View {
+    card("Binary & launch command") {
+      VStack(alignment: .leading, spacing: 12) {
+        optionalTextRow(
+          "Splash Binary", "Executable path for splash serve · blank = /opt/homebrew/bin/splash",
+          placeholder: "/opt/homebrew/bin/splash", field: $config.config.splashPath,
+          help: "Executable path for splash serve. Override it to run a custom build."
+        )
 
         VStack(alignment: .leading, spacing: 4) {
           Text("Extra Serve Args")
@@ -873,27 +952,12 @@ struct SettingsView: View {
             .font(f(.caption))
             .foregroundStyle(.tertiary)
             .lineLimit(1)
-          LiteralTextEditor(
-            text: Binding(
-              get: { config.config.extraArgs ?? "" },
-              set: { val in
-                // Kept verbatim: trimming per keystroke deletes the space the
-                // user just typed, so a second flag can never be entered. The
-                // launcher splits on whitespace, so stray edges are harmless.
-                config.config.extraArgs = val.isEmpty ? nil : val
-              }
-            )
-          )
-          .frame(minHeight: 56, maxHeight: 84)
-          .padding(4)
-          .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
-          .overlay(
-            RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
+          literalEditorBox($config.config.extraArgs)
         }
         .modifier(
           OptionalHelp(
             text:
-              "Appended verbatim to splash serve, after every dedicated control. Escape hatch for experimental runtime flags."
+              "Appended verbatim to splash serve, after every dedicated control (e.g. --host, --allowed-origin, --shutdown-timeout, --cache-history-spacing, --sampling-default, --recalibrate-ane, --draft-revision)."
           ))
 
         Divider().opacity(0.4)

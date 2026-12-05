@@ -25,7 +25,8 @@ if [ -n "$TAB" ]; then
         7|info|Info)         TAB_IDX=7 ;;
         *) TAB_IDX=1 ;;
     esac
-    osascript << APPLESCRIPT >/dev/null 2>&1
+    # Accessibility may be denied; the capture still works on the current tab.
+    osascript << APPLESCRIPT >/dev/null 2>&1 || true
 tell application "System Events"
     if exists (process "SplashControl") then
         tell process "SplashControl"

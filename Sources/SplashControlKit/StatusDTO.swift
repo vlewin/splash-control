@@ -1,6 +1,6 @@
 import Foundation
 
-/// Codable mirror of `GET /status` as served by splash 1.2.0–1.7.0
+/// Codable mirror of `GET /status` as served by splash 1.2.0–1.7.5
 /// (`schema_version` 6 through 8; 1.6.0 raises it to 8).
 /// Optional everywhere the server may omit a key; consumers must tolerate nils.
 /// Keys this DTO does not model yet (`latency`, `frontend`, `response_store`,
@@ -502,6 +502,8 @@ public struct StatusDTO: Codable, Equatable {
     public var suspended: Int?
     public var draining: Bool?
     public var oldestWaitMs: Double?
+    /// splash 1.7.x+: wait time of requests stalled behind contention.
+    public var stalledWaitMs: Double?
     public enum CodingKeys: String, CodingKey {
       case waiting, suspended, draining
       case waitingMemory = "waiting_memory"
@@ -509,6 +511,7 @@ public struct StatusDTO: Codable, Equatable {
       case heldBehindRefusal = "held_behind_refusal"
       case restoring
       case oldestWaitMs = "oldest_wait_ms"
+      case stalledWaitMs = "stalled_wait_ms"
     }
   }
 
@@ -517,6 +520,12 @@ public struct StatusDTO: Codable, Equatable {
     public var submitted: UInt64?
     public var completed: UInt64?
     public var failed: UInt64?
+    /// splash 1.7.x+: requests expired under `--request-timeout`.
+    public var timedOut: UInt64?
+    public enum CodingKeys: String, CodingKey {
+      case submitted, completed, failed
+      case timedOut = "timed_out"
+    }
   }
 
   /// Live in-flight work, all live gauges (they drop back to 0 when idle —
@@ -722,6 +731,8 @@ public struct StatusDTO: Codable, Equatable {
       public var slimPages: Int?
       public var slimBytes: UInt64?
       public var pinnedBlocks: Int?
+      /// splash 1.7.4+: window units held by windowed KV layouts.
+      public var windowUnits: Int?
       public var trimmedPages: Int?
       public var upgrades: Int?
       public var refusedStates: Int?
@@ -733,6 +744,7 @@ public struct StatusDTO: Codable, Equatable {
         case slimPages = "slim_pages"
         case slimBytes = "slim_bytes"
         case pinnedBlocks = "pinned_blocks"
+        case windowUnits = "window_units"
         case trimmedPages = "trimmed_pages"
         case upgrades
         case refusedStates = "refused_states"
@@ -813,6 +825,23 @@ public struct StatusDTO: Codable, Equatable {
     public var volumeAvailableBytes: UInt64?
     public var writesGated: String?
     public var writeBudgetBytes: UInt64?
+    /// splash 1.7.x+: streamed KV spill and streamed weight reads from disk.
+    public var spilledKvReadBytes: UInt64?
+    public var weightsReadBytes: UInt64?
+    /// splash 1.7.x+: reason the requested SSD cache was disabled.
+    public var offReason: String?
+    /// splash 1.7.x+: persistent cache file integrity counters.
+    public var damage: Damage?
+
+    public struct Damage: Codable, Equatable {
+      public var checksumFailures: Int?
+      public var cutCopies: Int?
+      public enum CodingKeys: String, CodingKey {
+        case checksumFailures = "checksum_failures"
+        case cutCopies = "cut_copies"
+      }
+    }
+
     public enum CodingKeys: String, CodingKey {
       case capacityBytes = "capacity_bytes"
       case usedBytes = "used_bytes"
@@ -826,6 +855,10 @@ public struct StatusDTO: Codable, Equatable {
       case volumeAvailableBytes = "volume_available_bytes"
       case writesGated = "writes_gated"
       case writeBudgetBytes = "write_budget_bytes"
+      case spilledKvReadBytes = "spilled_kv_read_bytes"
+      case weightsReadBytes = "weights_read_bytes"
+      case offReason = "off_reason"
+      case damage
     }
 
     /// Fraction of the quota in use. `used_bytes` is the tier's **whole**
@@ -853,11 +886,18 @@ public struct StatusDTO: Codable, Equatable {
     public var reusedTokens: UInt64?
     /// splash 1.3.2+: deduplicated KV tokens across sequences
     public var deduplicatedKvTokens: UInt64?
+    /// splash 1.7.x+: prompt token reuse breakdown and disk-backed reuse.
+    public var promptTokens: UInt64?
+    public var reusedDiskTokens: UInt64?
+    public var tokenHitRate: Double?
     public enum CodingKeys: String, CodingKey {
       case hits
       case hitRate = "hit_rate"
       case reusedTokens = "reused_tokens"
       case deduplicatedKvTokens = "deduplicated_kv_tokens"
+      case promptTokens = "prompt_tokens"
+      case reusedDiskTokens = "reused_disk_tokens"
+      case tokenHitRate = "token_hit_rate"
     }
   }
 }

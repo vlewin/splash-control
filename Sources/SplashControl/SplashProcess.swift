@@ -181,9 +181,9 @@ final class SplashProcess: ObservableObject {
   /// never passed, whatever the config says.
   nonisolated static let gatedFlags = [
     "--persistent-cache", "--idle-release", "--served-model-name", "--announce-served-name",
-    "--default-reasoning-effort", "--disable-ane", "--state-format", "--allow-idle-sleep",
-    "--expert-memory", "--ple-memory", "--sparse-kv-memory", "--verify-rows",
-    "--activations", "--model-dir",
+    "--default-reasoning-effort", "--disable-ane", "--state-format", "--cached-states", "--weights",
+    "--max-concurrent-requests", "--allow-idle-sleep", "--expert-memory", "--ple-memory",
+    "--sparse-kv-memory", "--verify-rows", "--activations", "--model-dir",
   ]
 
   /// Fills `serveFlags` from the binary about to be exec'd. Runs once per spawn
@@ -210,6 +210,9 @@ final class SplashProcess: ObservableObject {
     if config.disableAne { want.append("--disable-ane") }
     if config.allowIdleSleep { want.append("--allow-idle-sleep") }
     if let sf = config.stateFormat, !sf.isEmpty { want.append("--state-format") }
+    if let cs = config.cachedStates, !cs.isEmpty { want.append("--cached-states") }
+    if let w = config.weights, !w.isEmpty { want.append("--weights") }
+    if config.maxConcurrentRequests != nil { want.append("--max-concurrent-requests") }
     if let v = config.expertMemory, !v.isEmpty { want.append("--expert-memory") }
     if let v = config.pleMemory, !v.isEmpty { want.append("--ple-memory") }
     if let v = config.sparseKvMemory, !v.isEmpty { want.append("--sparse-kv-memory") }
@@ -319,11 +322,29 @@ final class SplashProcess: ObservableObject {
     if let sf = cfg.stateFormat, !sf.isEmpty, supports.contains("--state-format") {
       args += ["--state-format", sf]
     }
+    if let cs = cfg.cachedStates?.trimmingCharacters(in: .whitespaces).lowercased(),
+      SplashConfig.cachedStatesValues.contains(cs),
+      supports.contains("--cached-states")
+    {
+      args += ["--cached-states", cs]
+    }
+    if let w = cfg.weights?.trimmingCharacters(in: .whitespaces).lowercased(),
+      SplashConfig.weightsValues.contains(w),
+      supports.contains("--weights")
+    {
+      args += ["--weights", w]
+    }
+    if let mcr = cfg.maxConcurrentRequests,
+      SplashConfig.maxConcurrentRequestsRange.contains(mcr),
+      supports.contains("--max-concurrent-requests")
+    {
+      args += ["--max-concurrent-requests", String(mcr)]
+    }
     if let d = cfg.maxCacheDisk, !d.isEmpty {
       args += ["--max-cache-disk", d]
     }
     if let h = cfg.allowedHost, !h.isEmpty {
-      for host in h.split(whereSeparator: { $0 == " " || $0 == "\t" }) {
+      for host in h.split(whereSeparator: \.isWhitespace) {
         args += ["--allowed-host", String(host)]
       }
     }
@@ -609,9 +630,9 @@ final class SplashProcess: ObservableObject {
   /// SIGKILL skips `atexit` handlers, the destructor cascade and every disk
   /// flush, so with `--max-cache-disk` enabled it can leave cached KV blocks on
   /// disk half-written. SIGTERM lets splash unmap its Metal allocations and
-  /// close its sockets cleanly. The timeout is bounded because a wedged engine
-  /// must not hold up a restart forever.
-  private nonisolated static func terminate(pid: pid_t, grace: TimeInterval = 2.5) async {
+  /// close its sockets cleanly. The timeout exceeds splash 1.7.4+'s 5 s default
+  /// `--shutdown-timeout` while staying bounded if an engine wedges.
+  private nonisolated static func terminate(pid: pid_t, grace: TimeInterval = 6.0) async {
     guard pid > 0 else { return }
     kill(pid, SIGTERM)
     var waited = 0.0
@@ -736,7 +757,7 @@ final class SplashProcess: ObservableObject {
   /// Wait for an app-launched child to exit and reap it. `kill(pid,0)` on a
   /// zombie child always succeeds, so use `waitpid(WNOHANG)`. Bounded;
   /// SIGTERM first, SIGKILL only as last resort past `grace`, then reap.
-  nonisolated static func waitForChildExit(_ pid: pid_t, grace: TimeInterval = 2.5) async {
+  nonisolated static func waitForChildExit(_ pid: pid_t, grace: TimeInterval = 6.0) async {
     var waited = 0.0
     var status: Int32 = 0
     while waited < grace {

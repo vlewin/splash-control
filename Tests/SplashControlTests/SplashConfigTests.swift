@@ -253,3 +253,93 @@ func expertAutoWarning() throws {
   #expect(SettingsValidator.expertAuto(nil, store: store) == nil)
   #expect(SettingsValidator.expertAuto(nil, store: nil) == nil)
 }
+
+@Test("1.7.x precision and concurrency flags gate and validate safely")
+func splash175LaunchFlagsGate() throws {
+  var cfg = SplashConfig()
+  cfg.weights = "auto"
+  cfg.cachedStates = "exact"
+  cfg.maxConcurrentRequests = 6
+
+  let supports: Set<String> = ["--weights", "--cached-states", "--max-concurrent-requests"]
+  let args = SplashProcess.buildLaunchArgs(cfg, supports: supports)
+  #expect(args.contains("--weights"))
+  #expect(args.contains("auto"))
+  #expect(args.contains("--cached-states"))
+  #expect(args.contains("exact"))
+  #expect(args.contains("--max-concurrent-requests"))
+  #expect(args.contains("6"))
+
+  let unsupported = SplashProcess.buildLaunchArgs(cfg, supports: [])
+  #expect(!unsupported.contains("--weights"))
+  #expect(!unsupported.contains("--cached-states"))
+  #expect(!unsupported.contains("--max-concurrent-requests"))
+
+  cfg.weights = "int4"
+  cfg.cachedStates = "fp16"
+  cfg.maxConcurrentRequests = 9
+  let rejected = SplashProcess.buildLaunchArgs(cfg, supports: supports)
+  #expect(!rejected.contains("--weights"))
+  #expect(!rejected.contains("--cached-states"))
+  #expect(!rejected.contains("--max-concurrent-requests"))
+
+  var saved = SplashConfig()
+  saved.weights = "auto"
+  saved.cachedStates = "exact"
+  saved.maxConcurrentRequests = 6
+  let back = try JSONDecoder().decode(SplashConfig.self, from: try JSONEncoder().encode(saved))
+  #expect(back == saved)
+}
+
+@Test("allowedHost splits spaces, tabs, and newlines cleanly")
+func allowedHostMultilineWhitespaceSplit() {
+  var cfg = SplashConfig()
+  cfg.allowedHost = "localhost  host.docker.internal\nMacbook.local\t"
+  let args = SplashProcess.buildLaunchArgs(cfg)
+  let pairs = zip(args, args.dropFirst()).filter { $0.0 == "--allowed-host" }.map(\.1)
+  #expect(pairs == ["localhost", "host.docker.internal", "Macbook.local"])
+}
+
+@Test("a memory cap needs consecutive paused polls, not one")
+func budgetPauseNeedsConsecutivePolls() {
+  let paused = (0..<StatsModel.budgetPausePolls).map {
+    Sample(date: Date().addingTimeInterval(Double($0)), growthAllowed: false)
+  }
+  #expect(!StatsModel.budgetPauseSustained(in: Array(paused.dropLast())))
+  #expect(StatsModel.budgetPauseSustained(in: paused))
+
+  var flapping = paused
+  flapping[1].growthAllowed = true
+  #expect(!StatsModel.budgetPauseSustained(in: flapping))
+  #expect(!StatsModel.budgetPauseSustained(in: []))
+}
+
+@Test("a running shell tool yields its shellID, a completed one does not")
+func shellIDFromRunningShellTool() throws {
+  let running = #"{"data":[{"time":{"created":1},"content":[{"type":"tool","state":{"status":"running","metadata":{"shellID":"sh_1"}}}]}]}"#
+  #expect(OpenCodeSessionAdapter.shellID(fromMessagesData: Data(running.utf8)) == "sh_1")
+  let done = #"{"data":[{"time":{"created":1},"content":[{"type":"tool","state":{"status":"completed","metadata":{"exit":0,"truncated":false}}}]}]}"#
+  #expect(OpenCodeSessionAdapter.shellID(fromMessagesData: Data(done.utf8)) == nil)
+}
+
+@Test("the shell registry maps a running shell id to its pid")
+func shellPIDsFromRegistry() throws {
+  let json = #"{"data":[{"id":"sh_1","pid":42,"status":"running"},{"id":"sh_2","pid":1,"status":"running"}]}"#
+  let map = OpenCodeSessionAdapter.shellPIDs(fromShellsData: Data(json.utf8))
+  #expect(map["sh_1"] == 42)
+  #expect(map["sh_2"] == nil)
+}
+
+@Test("a caller inherits the session of its owning shell only")
+func callerSessionLink() {
+  let session = OpenCodeSession(
+    id: "ses_1", title: "", directory: "", providerID: "p", modelID: "m",
+    variant: nil, busyMs: nil, updatedMs: nil, state: .activeTurn,
+    shellID: "sh_1", shellPID: 42)
+  let child = CallerInfo(
+    pid: 43, process: "", peer: "", connections: 1, parentPID: 42)
+  #expect(CallerMonitor.sessionID(for: child, sessions: [session]) == "ses_1")
+  let orphan = CallerInfo(
+    pid: 99, process: "", peer: "", connections: 1, parentPID: 1)
+  #expect(CallerMonitor.sessionID(for: orphan, sessions: [session]) == nil)
+}

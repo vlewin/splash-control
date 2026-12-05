@@ -1308,7 +1308,10 @@ struct DashboardView: View {
           chip(device, .cyan)
         }
         if let n = stats.latest?.requests?.completed {
-          chip("\(n) req", Color.secondary)
+          let timedOut = stats.latest?.requests?.timedOut ?? 0
+          chip(
+            timedOut > 0 ? "\(n) req · \(timedOut) timeout" : "\(n) req",
+            timedOut > 0 ? .orange : Color.secondary)
         }
         Spacer()
         if case .running(let external) = process.state {
@@ -1597,7 +1600,16 @@ struct DashboardView: View {
         Tile(
           title: "Tokens reused",
           value: s?.cache?.reusedTokens.map { fmtTok($0) + " tok" } ?? "—",
-          caption: s?.cache.map { "\($0.hits ?? 0) prefix hits" } ?? "prompt tokens saved")
+          caption: s?.cache.map { c in
+            var parts = [
+              c.tokenHitRate.map { String(format: "%.1f%% prompt", $0 * 100) }
+                ?? "\(c.hits ?? 0) prefix hits"
+            ]
+            if let disk = c.reusedDiskTokens, disk > 0 {
+              parts.append("\(fmtTok(disk)) SSD")
+            }
+            return parts.joined(separator: " · ")
+          } ?? "prompt tokens saved")
         // The SSD tier. `used_bytes` is the tier's whole quota use — the
         // quota is shared by states and KV, so it already includes the KV
         // that `kv_bytes` reports; summing the two is how this tile read
@@ -1632,19 +1644,24 @@ struct DashboardView: View {
             )
           }
           : nil
+        let ssdDamage =
+          ((s?.disk?.damage?.checksumFailures ?? 0) + (s?.disk?.damage?.cutCopies ?? 0)) > 0
         Tile(
           title: "SSD tier",
           value: s?.disk.map { d in
             fmtGiB(d.usedBytes ?? 0) + " / " + fmtGiB(d.capacityBytes) + " GiB"
           } ?? "—",
-          warning: (s?.disk?.saturation ?? 0) >= 0.9,
+          warning: (s?.disk?.saturation ?? 0) >= 0.9 || ssdDamage,
           caption: s?.disk.map { d in
+            if let off = d.offReason, !off.isEmpty { return "off: \(off)" }
             let sat = d.saturation.map { String(format: "%.1f%%", $0 * 100) } ?? "—"
             let refused =
               (d.kvDemotionsRefused ?? 0) > 0
               ? " · \(d.kvDemotionsRefused!) refused"
               : " · \(d.kvDemotions.map(String.init) ?? "0") demoted"
-            return sat + refused
+            let streamed = (d.spilledKvReadBytes ?? 0) + (d.weightsReadBytes ?? 0)
+            let readSuffix = streamed > 0 ? " · \(fmtGiB(streamed)) GiB read" : ""
+            return sat + refused + readSuffix
           } ?? "no disk tier reported",
           action: ssdReset)
       }
@@ -1698,15 +1715,36 @@ struct DashboardView: View {
               fmtGiB(st.memoryGovernor?.headroomBytes))
           } ?? "--max-memory")
         if let win = s?.kv?.window {
-          Tile(
-            title: "KV window",
-            value: win.slimBytes.map { fmtGiB($0) + " GiB slim" } ?? "—",
-            caption: {
-              let slim = win.slimPages ?? 0
-              let full = win.fullPages ?? 0
-              let trimmed = win.trimmedPages ?? 0
-              return "\(trimmed) trimmed · \(slim) slim / \(full) full pages"
-            }())
+          if let slimBytes = win.slimBytes {
+            Tile(
+              title: "KV window",
+              value: fmtGiB(slimBytes) + " GiB slim",
+              warning: (win.refusedStates ?? 0) > 0,
+              caption: {
+                let slim = win.slimPages ?? 0
+                let full = win.fullPages ?? 0
+                let trimmed = win.trimmedPages ?? 0
+                return "\(trimmed) trimmed · \(slim) slim / \(full) full pages"
+              }())
+          } else {
+            Tile(
+              title: "KV window",
+              value: win.windowUnits.map { "\($0) units" }
+                ?? win.windowPages.map { "\($0) pages" } ?? "—",
+              warning: (win.refusedStates ?? 0) > 0,
+              caption: {
+                var parts = [
+                  "\(win.windowPages ?? 0) window",
+                  "\(win.pinnedBlocks ?? 0) pinned",
+                ]
+                if let r = win.refusedStates, r > 0 {
+                  parts.append("\(r) refused")
+                } else if let u = win.upgrades, u > 0 {
+                  parts.append("\(u) upgrades")
+                }
+                return parts.joined(separator: " · ")
+              }())
+          }
         } else {
           Tile(
             title: "KV reclaimable",
