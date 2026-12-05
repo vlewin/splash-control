@@ -256,6 +256,9 @@ enum AgentStatus: Equatable {
       if let ms = s.admission?.oldestWaitMs, ms > 0 {
         parts.append(String(format: "oldest %.1fs", ms / 1000))
       }
+      if let stalledMs = s.admission?.stalledWaitMs, stalledMs > 0 {
+        parts.append(String(format: "stalled %.1fs", stalledMs / 1000))
+      }
       return parts.joined(separator: " · ")
     case .stale:
       guard let ms = s.transport?.statusAgeMs, ms > 0 else { return "last snapshot" }

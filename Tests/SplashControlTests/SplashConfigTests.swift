@@ -253,3 +253,40 @@ func expertAutoWarning() throws {
   #expect(SettingsValidator.expertAuto(nil, store: store) == nil)
   #expect(SettingsValidator.expertAuto(nil, store: nil) == nil)
 }
+
+@Test("1.7.x precision and concurrency flags gate and validate safely")
+func splash175LaunchFlagsGate() throws {
+  var cfg = SplashConfig()
+  cfg.weights = "auto"
+  cfg.cachedStates = "exact"
+  cfg.maxConcurrentRequests = 6
+
+  let supports: Set<String> = ["--weights", "--cached-states", "--max-concurrent-requests"]
+  let args = SplashProcess.buildLaunchArgs(cfg, supports: supports)
+  #expect(args.contains("--weights"))
+  #expect(args.contains("auto"))
+  #expect(args.contains("--cached-states"))
+  #expect(args.contains("exact"))
+  #expect(args.contains("--max-concurrent-requests"))
+  #expect(args.contains("6"))
+
+  let unsupported = SplashProcess.buildLaunchArgs(cfg, supports: [])
+  #expect(!unsupported.contains("--weights"))
+  #expect(!unsupported.contains("--cached-states"))
+  #expect(!unsupported.contains("--max-concurrent-requests"))
+
+  cfg.weights = "int4"
+  cfg.cachedStates = "fp16"
+  cfg.maxConcurrentRequests = 9
+  let rejected = SplashProcess.buildLaunchArgs(cfg, supports: supports)
+  #expect(!rejected.contains("--weights"))
+  #expect(!rejected.contains("--cached-states"))
+  #expect(!rejected.contains("--max-concurrent-requests"))
+
+  var saved = SplashConfig()
+  saved.weights = "auto"
+  saved.cachedStates = "exact"
+  saved.maxConcurrentRequests = 6
+  let back = try JSONDecoder().decode(SplashConfig.self, from: try JSONEncoder().encode(saved))
+  #expect(back == saved)
+}

@@ -382,7 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     1: 780,  // Metrics
     2: 880,  // Statistics — a list that grows with the model count
     3: 740,  // Logs — capped at the Live height; long logs scroll inside
-    4: 880,  // Settings
+    4: 540,  // Settings — compact 7-tab layout; content height refits after
     5: 545,  // Info — the snug About panel
     6: 520,  // Clients — opening fallback; content height refits after
   ]
