@@ -211,3 +211,59 @@ func status141WindowDecodes() throws {
   #expect(s.kv?.window?.upgrades == 2)
   #expect(s.kv?.window?.refusedStates == 0)
 }
+
+@Test("1.7.5 windowed layout and additive telemetry decode cleanly")
+func status175WindowAndTelemetryDecode() throws {
+  let json = """
+    {
+      "ready": true,
+      "kv": {
+        "window": {
+          "window_pages": 64,
+          "pinned_blocks": 3,
+          "window_units": 4,
+          "upgrades": 1,
+          "refused_states": 0
+        }
+      },
+      "requests": { "submitted": 10, "completed": 9, "failed": 0, "timed_out": 1 },
+      "admission": { "waiting": 1, "stalled_wait_ms": 1500.0 },
+      "cache": {
+        "reused_tokens": 50000,
+        "prompt_tokens": 60000,
+        "reused_disk_tokens": 12000,
+        "token_hit_rate": 0.8333
+      },
+      "disk": {
+        "spilled_kv_read_bytes": 1024,
+        "weights_read_bytes": 2048,
+        "off_reason": "tier_off",
+        "damage": { "checksum_failures": 1, "cut_copies": 2 }
+      }
+    }
+    """
+  let s = try JSONDecoder().decode(StatusDTO.self, from: Data(json.utf8))
+  #expect(s.kv?.window?.windowUnits == 4)
+  #expect(s.kv?.window?.slimBytes == nil)
+  #expect(s.requests?.timedOut == 1)
+  #expect(s.admission?.stalledWaitMs == 1500.0)
+  #expect(s.cache?.tokenHitRate == 0.8333)
+  #expect(s.cache?.reusedDiskTokens == 12000)
+  #expect(s.disk?.weightsReadBytes == 2048)
+  #expect(s.disk?.spilledKvReadBytes == 1024)
+  #expect(s.disk?.offReason == "tier_off")
+  #expect(s.disk?.damage?.checksumFailures == 1)
+  #expect(s.disk?.damage?.cutCopies == 2)
+}
+
+@Test("1.7.5 fixture decodes on the schema-8 DTO")
+func status175FixtureDecodes() throws {
+  let s = try JSONDecoder().decode(StatusDTO.self, from: try fixture("status_schema8_1_7_5.json"))
+  #expect(s.ready == true)
+  #expect(s.requests?.timedOut != nil)
+  #expect(s.admission?.stalledWaitMs != nil)
+  #expect(s.cache?.tokenHitRate != nil)
+  #expect(s.cache?.reusedDiskTokens != nil)
+  #expect(s.disk?.weightsReadBytes != nil)
+  #expect(s.disk?.spilledKvReadBytes != nil)
+}

@@ -253,3 +253,63 @@ func expertAutoWarning() throws {
   #expect(SettingsValidator.expertAuto(nil, store: store) == nil)
   #expect(SettingsValidator.expertAuto(nil, store: nil) == nil)
 }
+
+@Test("1.7.x precision and concurrency flags gate and validate safely")
+func splash175LaunchFlagsGate() throws {
+  var cfg = SplashConfig()
+  cfg.weights = "auto"
+  cfg.cachedStates = "exact"
+  cfg.maxConcurrentRequests = 6
+
+  let supports: Set<String> = ["--weights", "--cached-states", "--max-concurrent-requests"]
+  let args = SplashProcess.buildLaunchArgs(cfg, supports: supports)
+  #expect(args.contains("--weights"))
+  #expect(args.contains("auto"))
+  #expect(args.contains("--cached-states"))
+  #expect(args.contains("exact"))
+  #expect(args.contains("--max-concurrent-requests"))
+  #expect(args.contains("6"))
+
+  let unsupported = SplashProcess.buildLaunchArgs(cfg, supports: [])
+  #expect(!unsupported.contains("--weights"))
+  #expect(!unsupported.contains("--cached-states"))
+  #expect(!unsupported.contains("--max-concurrent-requests"))
+
+  cfg.weights = "int4"
+  cfg.cachedStates = "fp16"
+  cfg.maxConcurrentRequests = 9
+  let rejected = SplashProcess.buildLaunchArgs(cfg, supports: supports)
+  #expect(!rejected.contains("--weights"))
+  #expect(!rejected.contains("--cached-states"))
+  #expect(!rejected.contains("--max-concurrent-requests"))
+
+  var saved = SplashConfig()
+  saved.weights = "auto"
+  saved.cachedStates = "exact"
+  saved.maxConcurrentRequests = 6
+  let back = try JSONDecoder().decode(SplashConfig.self, from: try JSONEncoder().encode(saved))
+  #expect(back == saved)
+}
+
+@Test("allowedHost splits spaces, tabs, and newlines cleanly")
+func allowedHostMultilineWhitespaceSplit() {
+  var cfg = SplashConfig()
+  cfg.allowedHost = "localhost  host.docker.internal\nMacbook.local\t"
+  let args = SplashProcess.buildLaunchArgs(cfg)
+  let pairs = zip(args, args.dropFirst()).filter { $0.0 == "--allowed-host" }.map(\.1)
+  #expect(pairs == ["localhost", "host.docker.internal", "Macbook.local"])
+}
+
+@Test("a memory cap needs consecutive paused polls, not one")
+func budgetPauseNeedsConsecutivePolls() {
+  let paused = (0..<StatsModel.budgetPausePolls).map {
+    Sample(date: Date().addingTimeInterval(Double($0)), growthAllowed: false)
+  }
+  #expect(!StatsModel.budgetPauseSustained(in: Array(paused.dropLast())))
+  #expect(StatsModel.budgetPauseSustained(in: paused))
+
+  var flapping = paused
+  flapping[1].growthAllowed = true
+  #expect(!StatsModel.budgetPauseSustained(in: flapping))
+  #expect(!StatsModel.budgetPauseSustained(in: []))
+}

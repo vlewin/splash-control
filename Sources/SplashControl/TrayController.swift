@@ -15,6 +15,7 @@ final class TrayController: NSObject, NSMenuDelegate {
   private let openDashboard: () -> Void
   private let openSettings: () -> Void
   private let openInfo: () -> Void
+  private let requestRestart: () -> Void
   private let requestQuit: () -> Void
 
   private var cancellables = Set<AnyCancellable>()
@@ -23,7 +24,8 @@ final class TrayController: NSObject, NSMenuDelegate {
   init(
     process: SplashProcess, stats: StatsModel, config: ConfigStore,
     openDashboard: @escaping () -> Void, openSettings: @escaping () -> Void,
-    openInfo: @escaping () -> Void, requestQuit: @escaping () -> Void
+    openInfo: @escaping () -> Void, requestRestart: @escaping () -> Void,
+    requestQuit: @escaping () -> Void
   ) {
     self.process = process
     self.stats = stats
@@ -31,6 +33,7 @@ final class TrayController: NSObject, NSMenuDelegate {
     self.openDashboard = openDashboard
     self.openSettings = openSettings
     self.openInfo = openInfo
+    self.requestRestart = requestRestart
     self.requestQuit = requestQuit
     self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     super.init()
@@ -485,6 +488,10 @@ final class TrayController: NSObject, NSMenuDelegate {
     menu.addItem(copyURLItem)
     menu.addItem(copyCurlItem)
 
+    let restartUI = actionItem(
+      "Restart Splash Control", "arrow.clockwise.circle", #selector(restartUIAction))
+    menu.addItem(restartUI)
+
     // 6. Preferences & App Lifecycle
     menu.addItem(.separator())
     updateAvailableItem = actionItem(
@@ -632,6 +639,7 @@ final class TrayController: NSObject, NSMenuDelegate {
     NSWorkspace.shared.open(url)
   }
   @objc private func settingsAction() { openSettings() }
+  @objc private func restartUIAction() { requestRestart() }
   @objc private func quitAction() { requestQuit() }
 
   @objc private func selectModel(_ sender: NSMenuItem) {
@@ -890,7 +898,8 @@ final class TrayController: NSObject, NSMenuDelegate {
   /// that says which it is.
   private func statDisk(_ _: String) -> String {
     guard let d = stats.latest?.disk else { return "SSD tier — not reported" }
-    let used = (d.usedBytes ?? 0) + (d.kvBytes ?? 0)
+    // `used_bytes` is the whole quota use, KV included; adding `kv_bytes` shows >100%.
+    let used = d.usedBytes ?? 0
     let g = Double(used) / 1_073_741_824
     let quota = d.capacityBytes.map { String(format: "%.1f", Double($0) / 1_073_741_824) } ?? "?"
     let refused = d.kvDemotionsRefused ?? 0
