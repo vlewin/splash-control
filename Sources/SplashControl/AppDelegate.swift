@@ -79,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       openDashboard: { [weak self] in self?.showDashboard() },
       openSettings: { [weak self] in self?.showSettings() },
       openInfo: { [weak self] in self?.showInfo() },
+      requestRestart: { [weak self] in self?.restartUI() },
       requestQuit: { [weak self] in self?.quit() }
     )
 
@@ -281,6 +282,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// Menu-driven quit; all sources funnel through `applicationShouldTerminate`.
   private func quit() { NSApp.terminate(nil) }
+
+  /// Restart the tray and dashboard but leave the splash server up: keep it
+  /// through quit (which also clears the launch record, so the new instance
+  /// cannot mistake it for an orphan), then open a fresh copy once this pid
+  /// is gone — the single-instance guard refuses an overlapping new process.
+  private func restartUI() {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/bin/sh")
+    task.arguments = [
+      "-c",
+      "count=0; while kill -0 \"$1\" 2>/dev/null && [ $count -lt 150 ]; do sleep 0.1; count=$((count+1)); done; /usr/bin/open -n \"$2\"",
+      "sh",
+      String(ProcessInfo.processInfo.processIdentifier),
+      Bundle.main.bundleURL.path,
+    ]
+    do {
+      try task.run()
+    } catch {
+      SplashLog.shared.log("restart_ui_failed error=\(error.localizedDescription)")
+      return  // No tray at all is worse than a tray from before the restart.
+    }
+    keepServerOnQuit = true
+    SplashLog.shared.log("restart_ui pid=\(task.processIdentifier)")
+    NSApp.terminate(nil)
+  }
 
   // MARK: - Polling
 

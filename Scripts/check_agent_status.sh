@@ -55,6 +55,11 @@ func sev(_ json: String) -> String {
 func status(_ json: String) -> AgentStatus? {
     AgentStatus.derive(from: try? decoder.decode(StatusDTO.self, from: Data(json.utf8)))
 }
+func statusGated(_ json: String, _ sustained: Bool) -> AgentStatus? {
+    AgentStatus.derive(
+        from: try? decoder.decode(StatusDTO.self, from: Data(json.utf8)),
+        sustainedBudgetPause: sustained)
+}
 func detail(_ json: String, _ s: AgentStatus) -> String? {
     guard let d = try? decoder.decode(StatusDTO.self, from: Data(json.utf8)) else { return nil }
     return AgentStatus.detail(from: d, for: s)
@@ -80,6 +85,12 @@ check("recovering", "recovering", status(#"{"ready":true,"transport":{"recoverin
 check("metal dead", "recovering", status(#"{"ready":true,"metal":{"healthy":false}}"#)?.label)
 check("host pressure is NOT capped", "memory-pressure", status(#"{"ready":true,"memory_pressure":"warning"}"#)?.label)
 check("governor refusal IS capped", "memory-capped", status(#"{"ready":true,"memory_governor":{"growth_allowed":false}}"#)?.label)
+let paused = #"{"ready":true,"memory_governor":{"growth_allowed":false}}"#
+check("one paused poll is not a cap", "idle", statusGated(paused, false)?.label)
+check("sustained pause is a cap", "memory-capped", statusGated(paused, true)?.label)
+check(
+    "paused poll still shows real host pressure", "memory-pressure",
+    statusGated(#"{"ready":true,"memory_pressure":"warning","memory_governor":{"growth_allowed":false}}"#, false)?.label)
 // Budget exhaustion outranks plain host pressure: only the former is actionable.
 check("budget outranks host pressure", "memory-capped", status(#"{"ready":true,"memory_pressure":"warning","memory_governor":{"growth_allowed":false}}"#)?.label)
 // The detail must name the ENGINE budget, not the host.

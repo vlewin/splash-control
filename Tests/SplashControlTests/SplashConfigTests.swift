@@ -299,3 +299,17 @@ func allowedHostMultilineWhitespaceSplit() {
   let pairs = zip(args, args.dropFirst()).filter { $0.0 == "--allowed-host" }.map(\.1)
   #expect(pairs == ["localhost", "host.docker.internal", "Macbook.local"])
 }
+
+@Test("a memory cap needs consecutive paused polls, not one")
+func budgetPauseNeedsConsecutivePolls() {
+  let paused = (0..<StatsModel.budgetPausePolls).map {
+    Sample(date: Date().addingTimeInterval(Double($0)), growthAllowed: false)
+  }
+  #expect(!StatsModel.budgetPauseSustained(in: Array(paused.dropLast())))
+  #expect(StatsModel.budgetPauseSustained(in: paused))
+
+  var flapping = paused
+  flapping[1].growthAllowed = true
+  #expect(!StatsModel.budgetPauseSustained(in: flapping))
+  #expect(!StatsModel.budgetPauseSustained(in: []))
+}
