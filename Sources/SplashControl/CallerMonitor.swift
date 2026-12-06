@@ -12,6 +12,8 @@ struct CallerInfo: Identifiable, Equatable {
   var parentPID: pid_t = 0
   var parent: String = ""
   var lineage: [String] = []
+  /// All ancestor pids (nearest first), for matching an owning tool shell.
+  var ancestorPIDs: [pid_t] = []
   var started: String = ""
   var elapsed: String = ""
   /// OpenCode session whose tool shell owns this caller, when known.
@@ -56,14 +58,15 @@ final class CallerMonitor: ObservableObject {
   }
 
   /// Match a caller to the session whose tool shell owns it.
-  /// `shortcut:` one ancestor hop only; deeper chains (orphaned shells whose
-  /// parent is launchd) cannot be resolved from the shell registry.
+  /// A shell whose parent is launchd is no longer in the shell registry;
+  /// those orphans remain unattributed, but any live ancestor matches.
   nonisolated static func sessionID(
     for caller: CallerInfo, sessions: [OpenCodeSession]
   ) -> String? {
-    sessions.first { session in
+    let pids = [caller.pid] + caller.ancestorPIDs
+    return sessions.first { session in
       guard let shellPID = session.shellPID else { return false }
-      return shellPID == caller.pid || shellPID == caller.parentPID
+      return pids.contains(shellPID)
     }?.id
   }
 
@@ -112,6 +115,7 @@ final class CallerMonitor: ObservableObject {
       let chain = ancestorChain(from: caller.parentPID, lookup: lookup)
       result.lineage = chain
       result.parent = chain.last ?? ""
+      result.ancestorPIDs = ancestorPIDs(from: caller.parentPID, lookup: lookup)
       return result
     }.sorted { lhs, rhs in
       let lRoot = lhs.lineage.first ?? lhs.process
@@ -155,6 +159,25 @@ final class CallerMonitor: ObservableObject {
       pid = info.ppid
     }
     return reversed.reversed()
+  }
+
+  /// Every ancestor pid (nearest first), unbounded by the wrapper display
+  /// rule so a shell buried behind `sh`/`zsh` still matches its session.
+  nonisolated static func ancestorPIDs(
+    from startPPID: pid_t,
+    maxHops: Int = 5,
+    lookup: (pid_t) -> (ppid: pid_t, command: String)?
+  ) -> [pid_t] {
+    var pid = startPPID
+    var seen: Set<pid_t> = []
+    var pids: [pid_t] = []
+    while pid > 1, pids.count < maxHops, !seen.contains(pid) {
+      seen.insert(pid)
+      pids.append(pid)
+      guard let info = lookup(pid) else { break }
+      pid = info.ppid
+    }
+    return pids
   }
 
   nonisolated static func parseParentAndCommand(_ output: String) -> (

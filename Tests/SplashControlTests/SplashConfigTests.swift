@@ -337,9 +337,23 @@ func callerSessionLink() {
     variant: nil, busyMs: nil, updatedMs: nil, state: .activeTurn,
     shellID: "sh_1", shellPID: 42)
   let child = CallerInfo(
-    pid: 43, process: "", peer: "", connections: 1, parentPID: 42)
+    pid: 43, process: "", peer: "", connections: 1, parentPID: 42,
+    ancestorPIDs: [42])
   #expect(CallerMonitor.sessionID(for: child, sessions: [session]) == "ses_1")
+  let grandchild = CallerInfo(
+    pid: 44, process: "", peer: "", connections: 1, parentPID: 42,
+    ancestorPIDs: [42, 7])
+  #expect(CallerMonitor.sessionID(for: grandchild, sessions: [session]) == "ses_1")
   let orphan = CallerInfo(
     pid: 99, process: "", peer: "", connections: 1, parentPID: 1)
   #expect(CallerMonitor.sessionID(for: orphan, sessions: [session]) == nil)
+}
+
+@Test("ancestor pids walk through wrappers and stop before launchd")
+func ancestorPIDsWalk() {
+  let parents: [pid_t: pid_t] = [42: 7, 7: 1]
+  let pids = CallerMonitor.ancestorPIDs(from: 42) { pid in
+    parents[pid].map { ($0, "") }
+  }
+  #expect(pids == [42, 7])
 }
