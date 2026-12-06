@@ -176,6 +176,9 @@ func streamingFlagsGate() {
 @Test("the context validator reads M as a million, not a mebibyte")
 func contextCeiling() {
   #expect(SettingsValidator.context("1M")?.text == "Window: 1000000 tokens")
+  #expect(SettingsValidator.context("1024K")?.ok == true)
+  #expect(SettingsValidator.context("1048576")?.ok == true)
+  #expect(SettingsValidator.context("1048577")?.ok == false)
   #expect(SettingsValidator.context("1.1M")?.ok == false)
   #expect(SettingsValidator.context("512K")?.ok == true)
 }

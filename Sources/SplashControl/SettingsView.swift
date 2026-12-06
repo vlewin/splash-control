@@ -1339,10 +1339,10 @@ enum SettingsValidator {
     guard tokens >= 4096 else {
       return Verdict(ok: false, text: "Below 4K tokens — no request would fit")
     }
-    guard tokens <= 1_010_000 else {
+    guard tokens <= 1_048_576 else {
       return Verdict(
         ok: false,
-        text: "Above 1010K — the server's YaRN ceiling; splash refuses it at launch")
+        text: "Above 1048576 — the server's context ceiling; splash refuses it at launch")
     }
     return Verdict(ok: true, text: "Window: " + String(Int(tokens)) + " tokens")
   }
