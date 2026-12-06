@@ -248,6 +248,17 @@ func flashProfileFields() {
   #expect(profile.loopAdapter == nil)
 }
 
+@Test("the profile row offers only the families the model id names")
+func profilePresetApplicability() {
+  #expect(
+    ModelProfilePreset.applicable(for: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M") == [.auto, .qwen4])
+  #expect(
+    ModelProfilePreset.applicable(for: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0")
+      == [.auto, .flash])
+  #expect(
+    ModelProfilePreset.applicable(for: "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0") == [.auto])
+}
+
 @Test("a fresh install takes the recommended preset's memory and disk tier")
 func freshMemoryAndDiskFollowPreset() {
   let rec = HardwarePreset.recommended(physicalGiB: HostMemory.physicalGiB)

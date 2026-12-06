@@ -77,6 +77,19 @@ enum ModelProfilePreset: String, CaseIterable, Identifiable {
 
   var id: String { rawValue }
 
+  /// The presets the served model can use: Auto always, plus a family
+  /// preset when the model id names that family. The matcher is a substring
+  /// heuristic on the id; a mis-gated preset would only write optional
+  /// store fields, but hiding it keeps the row honest about what the
+  /// target supports.
+  static func applicable(for modelId: String) -> [ModelProfilePreset] {
+    let id = modelId.lowercased()
+    var list: [ModelProfilePreset] = [.auto]
+    if id.contains("flash") { list.append(.flash) }
+    if id.contains("qwen4") { list.append(.qwen4) }
+    return list
+  }
+
   var title: String {
     switch self {
     case .auto: return "Auto"

@@ -213,9 +213,18 @@ struct SettingsView: View {
       RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
   }
 
+  /// The profile row offers Auto plus the families the served model id
+  /// names; a stored id from another family (config written under a
+  /// different target) falls back to Auto on screen.
+  private var modelPresets: [ModelProfilePreset] {
+    ModelProfilePreset.applicable(for: config.config.model)
+  }
+
   private var activeModelPreset: ModelProfilePreset {
-    ModelProfilePreset(
-      rawValue: config.config.profilesByModel[config.config.model]?.id ?? "auto") ?? .auto
+    let stored =
+      ModelProfilePreset(
+        rawValue: config.config.profilesByModel[config.config.model]?.id ?? "auto") ?? .auto
+    return modelPresets.contains(stored) ? stored : .auto
   }
 
   private var activeModelProfile: Binding<ModelProfilePreset> {
@@ -288,6 +297,42 @@ struct SettingsView: View {
       return "Passed only on splash 1.7.7+"
     }
     return nil
+  }
+
+  // The looped variant only exists over a Qwen4-35B-A3B target, so the row
+  // appears only when the served model is that family.
+  private var loopAdapterRow: some View {
+    formRow(
+      "Loop Adapter",
+      "Set a folder to run the Looped Qwen4 variant · blank = normal model",
+      warning: loopAdapterWarning,
+      help:
+        "Passed as --loop-adapter (splash 1.7.7+). The folder holds loop_adapter_mlx.json and its .safetensors, as Looped-Qwen4-35B-A3B ships them; upstream runs the loop's middle layers two or three times per token over the Qwen4-35B-A3B target, with the KV and state of each pass. Stored per model, so switching models never passes a Qwen4-only adapter to another target. Takes effect after Restart Server (⌘R). Remove any --loop-adapter from Extra Serve Args to avoid a second path."
+    ) {
+      HStack(spacing: 6) {
+        TextField(
+          "Adapter folder",
+          text: Binding(
+            get: { config.config.loopAdapter ?? "" },
+            set: { value in
+              let trimmed = value.trimmingCharacters(in: .whitespaces)
+              setLoopAdapter(trimmed.isEmpty ? nil : trimmed)
+            }
+          )
+        )
+        .zoomField()
+        .frame(width: 200 * uiScale, alignment: .trailing)
+        Button {
+          chooseLoopAdapter()
+        } label: {
+          Image(systemName: "folder")
+            .foregroundStyle(.secondary)
+            .frame(width: 18 * uiScale, height: 18 * uiScale)
+        }
+        .buttonStyle(.plain)
+        .help("Choose an adapter folder")
+      }
+    }
   }
 
   // MARK: - Sub-Tab 1: Hardware Presets
@@ -933,8 +978,8 @@ struct SettingsView: View {
     card("Model profile & identity") {
       VStack(alignment: .leading, spacing: 10) {
         FixedSegmented(
-          width: 580, titles: ModelProfilePreset.allCases.map(\.title),
-          values: ModelProfilePreset.allCases, selection: activeModelProfile
+          width: 580, titles: modelPresets.map(\.title),
+          values: modelPresets, selection: activeModelProfile
         )
         .fixedSize()
         Text(activeModelPreset.detail)
@@ -982,36 +1027,8 @@ struct SettingsView: View {
           .frame(width: 190 * uiScale, alignment: .trailing)
         }
 
-        formRow(
-          "Loop Adapter",
-          "Set a folder to run the Looped Qwen4 variant · blank = normal model",
-          warning: loopAdapterWarning,
-          help:
-            "Passed as --loop-adapter (splash 1.7.7+). The folder holds loop_adapter_mlx.json and its .safetensors, as Looped-Qwen4-35B-A3B ships them; upstream runs the loop's middle layers two or three times per token over the Qwen4-35B-A3B target, with the KV and state of each pass. Stored per model, so switching models never passes a Qwen4-only adapter to another target. Takes effect after Restart Server (⌘R). Remove any --loop-adapter from Extra Serve Args to avoid a second path."
-        ) {
-          HStack(spacing: 6) {
-            TextField(
-              "Adapter folder",
-              text: Binding(
-                get: { config.config.loopAdapter ?? "" },
-                set: { value in
-                  let trimmed = value.trimmingCharacters(in: .whitespaces)
-                  setLoopAdapter(trimmed.isEmpty ? nil : trimmed)
-                }
-              )
-            )
-            .zoomField()
-            .frame(width: 200 * uiScale, alignment: .trailing)
-            Button {
-              chooseLoopAdapter()
-            } label: {
-              Image(systemName: "folder")
-                .foregroundStyle(.secondary)
-                .frame(width: 18 * uiScale, height: 18 * uiScale)
-            }
-            .buttonStyle(.plain)
-            .help("Choose an adapter folder")
-          }
+        if modelPresets.contains(.qwen4) {
+          loopAdapterRow
         }
 
         optionalTextRow(
