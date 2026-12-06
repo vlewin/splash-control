@@ -335,77 +335,92 @@ struct BenchSection: View {
 
   private var planCard: some View {
     let isRunning = bench.phase != .idle && bench.phase != .done
-    return HStack(spacing: 8) {
-      Text("SELECTED MODELS:")
-        .font(f(size: 10, weight: .bold))
-        .foregroundStyle(.secondary)
+    // One flexible column per ~220 pt of chip: the grid wraps into as many
+    // rows as the window needs. A flat HStack of fixedSize buttons was the
+    // only child wider than the window, and SwiftUI centred that overflow,
+    // clipping every card on both ends.
+    let columns = [GridItem(.adaptive(minimum: 220 * uiScale), spacing: 8)]
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        Text("SELECTED MODELS:")
+          .font(f(size: 10, weight: .bold))
+          .foregroundStyle(.secondary)
+        Text(
+          isRunning ? "\(bench.plan.count) in run order" : "\(bench.selectedModels.count) selected"
+        )
+        .font(f(size: 10, design: .monospaced))
+        .foregroundStyle(.tertiary)
+      }
 
       if isRunning {
         // One step per model rather than a flat "1 · name  2 · name" line:
         // the run is sequential, so the row should show which model is in
-        // flight and not only what the order is.
-        ForEach(Array(bench.plan.enumerated()), id: \.element) { idx, model in
-          let status = runStatus(for: model)
-          HStack(spacing: 4) {
-            switch status {
-            case .completed:
-              Image(systemName: "checkmark.circle.fill")
-                .font(f(size: 11))
-                .foregroundStyle(.green)
-            case .active:
-              ProgressView()
-                .controlSize(.mini)
-            case .queued, .none:
-              Text("\(idx + 1)")
-                .font(f(size: 10, weight: .bold, design: .monospaced))
-                .foregroundStyle(.tertiary)
-            }
-            Text(ModelCatalog.displayName(for: model))
-              .font(f(size: 11, design: .monospaced))
-              .fontWeight(status.isActive ? .bold : .regular)
-              .foregroundStyle(
-                status == .completed
-                  ? Color.secondary.opacity(0.8)
-                  : (status.isActive ? Color.primary : Color.secondary.opacity(0.55))
-              )
-              .lineLimit(1)
-            if case .active(let done) = status {
-              Text("(\(done)/\(bench.scenarioCount))")
-                .font(f(size: 10, design: .monospaced))
-                .foregroundStyle(.blue)
+        // flight and not just what the order is. The number carries the
+        // order, so no arrows are needed between chips.
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
+          ForEach(Array(bench.plan.enumerated()), id: \.element) { idx, model in
+            let status = runStatus(for: model)
+            HStack(spacing: 4) {
+              switch status {
+              case .completed:
+                Image(systemName: "checkmark.circle.fill")
+                  .font(f(size: 11))
+                  .foregroundStyle(.green)
+              case .active:
+                ProgressView()
+                  .controlSize(.mini)
+              case .queued, .none:
+                Text("\(idx + 1)")
+                  .font(f(size: 10, weight: .bold, design: .monospaced))
+                  .foregroundStyle(.tertiary)
+              }
+              Text(ModelCatalog.displayName(for: model))
+                .font(f(size: 11, design: .monospaced))
+                .fontWeight(status.isActive ? .bold : .regular)
+                .foregroundStyle(
+                  status == .completed
+                    ? Color.secondary.opacity(0.8)
+                    : (status.isActive ? Color.primary : Color.secondary.opacity(0.55))
+                )
                 .lineLimit(1)
+                .truncationMode(.middle)
+              if case .active(let done) = status {
+                Text("(\(done)/\(bench.scenarioCount))")
+                  .font(f(size: 10, design: .monospaced))
+                  .foregroundStyle(.blue)
+                  .lineLimit(1)
+              }
             }
-          }
-          .fixedSize()
-
-          if idx < bench.plan.count - 1 {
-            Image(systemName: "arrow.right")
-              .font(f(size: 8))
-              .foregroundStyle(.quaternary)
+            .frame(maxWidth: .infinity, alignment: .leading)
           }
         }
       } else {
-        let installed = ModelCatalog.installed()
-        ForEach(installed, id: \.self) { model in
-          let isSelected = bench.selectedModels.contains(model)
-          Button {
-            if isSelected {
-              bench.selectedModels.remove(model)
-            } else {
-              bench.selectedModels.insert(model)
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
+          ForEach(ModelCatalog.installed(), id: \.self) { model in
+            let isSelected = bench.selectedModels.contains(model)
+            Button {
+              if isSelected {
+                bench.selectedModels.remove(model)
+              } else {
+                bench.selectedModels.insert(model)
+              }
+            } label: {
+              HStack(spacing: 4) {
+                Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                  .font(f(size: 11))
+                  .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                Text(ModelCatalog.displayName(for: model))
+                  .font(f(size: 11, design: .monospaced))
+                  .foregroundStyle(isSelected ? Color.primary : Color.secondary.opacity(0.6))
+                  .lineLimit(1)
+                  .truncationMode(.middle)
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .contentShape(Rectangle())
             }
-          } label: {
-            HStack(spacing: 4) {
-              Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                .font(f(size: 11))
-                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-              Text(ModelCatalog.displayName(for: model))
-                .font(f(size: 11, design: .monospaced))
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary.opacity(0.6))
-            }
+            .buttonStyle(.plain)
+            .help(model)
           }
-          .buttonStyle(.plain)
-          .fixedSize()
         }
       }
     }
