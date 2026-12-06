@@ -1190,6 +1190,30 @@ check("languageOnly survives a save/load round-trip",
     check("gated: activations outside the closed set are refused",
           SplashProcess.buildLaunchArgs({ var z = SplashConfig(); z.activations = "int4"; return z }(),
                                         supports: ["--activations"]).contains("--activations"), false)
+    // splash 1.7.7 loop adapter: same crash-loop gate, and a folder missing
+    // the manifest is refused locally rather than passed to strict parse_args.
+    let fm = FileManager.default
+    let adapterDir = fm.temporaryDirectory.appendingPathComponent("splash-control-loop-adapter-test")
+    try? fm.createDirectory(at: adapterDir, withIntermediateDirectories: true)
+    try? Data().write(to: adapterDir.appendingPathComponent("loop_adapter_mlx.json"))
+    func withAdapter(_ path: String?) -> SplashConfig {
+        var z = SplashConfig()
+        z.loopAdapter = path
+        return z
+    }
+    check("gated: loop adapter passes its folder when advertised",
+          SplashProcess.buildLaunchArgs(withAdapter(adapterDir.path), supports: ["--loop-adapter"])
+              .filter { $0 == "--loop-adapter" || $0 == adapterDir.path },
+          ["--loop-adapter", adapterDir.path])
+    check("gated: loop adapter dropped on an old binary",
+          SplashProcess.buildLaunchArgs(withAdapter(adapterDir.path), supports: []).contains("--loop-adapter"), false)
+    check("gated: loop adapter needs the manifest",
+          SplashProcess.buildLaunchArgs(withAdapter("/nonexistent/adapter"), supports: ["--loop-adapter"]).contains("--loop-adapter"), false)
+    check("gated: effort off is emitted as none",
+          SplashProcess.buildLaunchArgs({ var z = SplashConfig(); z.reasoningEffort = "off"; return z }(),
+                                        supports: effort)
+              .filter { $0 == "--default-reasoning-effort" || $0 == "none" },
+          ["--default-reasoning-effort", "none"])
     func store(_ v: String?, _ off: Bool) -> String? { SplashProcess.sanitizedStoreSize(v, allowOff: off) }
     check("store size: units, fractions and bytes all pass",
           [store("16G", true), store("2.5G", true), store("1200M", false), store("512K", false), store("12GB", true)].map { $0! },

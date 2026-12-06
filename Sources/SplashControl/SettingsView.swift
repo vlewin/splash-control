@@ -213,6 +213,37 @@ struct SettingsView: View {
       RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
   }
 
+  private func setLoopAdapter(_ path: String?) {
+    config.config.loopAdapter = path
+    if let path {
+      config.config.loopAdaptersByModel[config.config.model] = path
+    } else {
+      config.config.loopAdaptersByModel.removeValue(forKey: config.config.model)
+    }
+  }
+
+  private func chooseLoopAdapter() {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.allowsMultipleSelection = false
+    panel.message = "Choose a Looped Qwen4 adapter folder"
+    panel.prompt = "Choose"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    setLoopAdapter(url.path)
+  }
+
+  private var loopAdapterWarning: String? {
+    guard let raw = config.config.loopAdapter, !raw.isEmpty else { return nil }
+    if SplashProcess.sanitizedLoopAdapter(raw) == nil {
+      return "Folder must contain loop_adapter_mlx.json"
+    }
+    if !process.launchArgs.contains("--loop-adapter") {
+      return "Passed only on splash 1.7.7+"
+    }
+    return nil
+  }
+
   // MARK: - Sub-Tab 1: Hardware Presets
 
   private var presetsCard: some View {
@@ -847,7 +878,7 @@ struct SettingsView: View {
         formRow(
           "Reasoning Effort", "Default thinking depth for chat clients · blank = model template",
           help:
-            "Passed as --default-reasoning-effort. Shapes the prompt via the chat template; a model whose template ignores it is unaffected."
+            "Passed as --default-reasoning-effort. Shapes the prompt via the chat template; a model whose template ignores it is unaffected. Upstream's off alias is accepted and stored as none, which older binaries also accept."
         ) {
           Picker(
             "",
@@ -858,7 +889,7 @@ struct SettingsView: View {
           ) {
             Text("Model Template").tag("")
             ForEach(SplashConfig.reasoningEffortValues, id: \.self) { v in
-              Text(v.capitalized).tag(v)
+              Text(v == "none" ? "Off (None)" : v.capitalized).tag(v)
             }
           }
           .pickerStyle(.menu)
@@ -866,6 +897,37 @@ struct SettingsView: View {
           .font(f(size: 13))
           .labelsHidden()
           .frame(width: 190 * uiScale, alignment: .trailing)
+        }
+
+        formRow(
+          "Loop Adapter", "Saved for this model · blank = normal model",
+          warning: loopAdapterWarning,
+          help:
+            "Passed as --loop-adapter (splash 1.7.7+). Runs Looped Qwen4: the folder holds loop_adapter_mlx.json and its .safetensors. Stored per model, so switching models never passes a Qwen4-only adapter to another target. Takes effect after Restart Server (⌘R). Remove any --loop-adapter from Extra Serve Args to avoid a second path."
+        ) {
+          HStack(spacing: 6) {
+            TextField(
+              "Adapter folder",
+              text: Binding(
+                get: { config.config.loopAdapter ?? "" },
+                set: { value in
+                  let trimmed = value.trimmingCharacters(in: .whitespaces)
+                  setLoopAdapter(trimmed.isEmpty ? nil : trimmed)
+                }
+              )
+            )
+            .zoomField()
+            .frame(width: 200 * uiScale, alignment: .trailing)
+            Button {
+              chooseLoopAdapter()
+            } label: {
+              Image(systemName: "folder")
+                .foregroundStyle(.secondary)
+                .frame(width: 18 * uiScale, height: 18 * uiScale)
+            }
+            .buttonStyle(.plain)
+            .help("Choose an adapter folder")
+          }
         }
 
         optionalTextRow(

@@ -183,6 +183,24 @@ func contextCeiling() {
   #expect(SettingsValidator.context("512K")?.ok == true)
 }
 
+@Test("reasoning effort off is an input alias for none")
+func reasoningEffortOffAlias() {
+  #expect(SplashConfig.canonicalReasoningEffort("off") == "none")
+  #expect(SplashConfig.canonicalReasoningEffort("high") == "high")
+  #expect(SplashConfig.canonicalReasoningEffort("turbo") == nil)
+}
+
+@Test("loop adapters decode per model")
+func loopAdaptersDecodePerModel() throws {
+  let cfg = try JSONDecoder().decode(
+    SplashConfig.self,
+    from: Data(
+      #"{"loopAdapter":"/adapters/qwen4","loopAdaptersByModel":{"qwen4":"/adapters/qwen4"}}"#
+        .utf8))
+  #expect(cfg.loopAdapter == "/adapters/qwen4")
+  #expect(cfg.loopAdaptersByModel["qwen4"] == "/adapters/qwen4")
+}
+
 @Test("a fresh install takes the recommended preset's memory and disk tier")
 func freshMemoryAndDiskFollowPreset() {
   let rec = HardwarePreset.recommended(physicalGiB: HostMemory.physicalGiB)

@@ -85,6 +85,13 @@ struct SplashConfig: Codable, Equatable {
   /// nil = model template. Closed set from `serve --help`; anything else is
   /// refused by buildLaunchArgs rather than forwarded to crash-loop.
   var reasoningEffort: String? = nil
+  /// Folder holding a Looped Qwen4 adapter (`loop_adapter_mlx.json` plus its
+  /// `.safetensors`), passed as `splash serve --loop-adapter` (splash 1.7.7+).
+  /// nil = serve the model normally. Gated on the binary advertising the flag.
+  var loopAdapter: String? = nil
+  /// Adapter remembered per model id, so switching models never carries a
+  /// Qwen4-only adapter to an unrelated target.
+  var loopAdaptersByModel: [String: String] = [:]
   /// Model alias (`splash serve --served-model-name`); blank/nil = none.
   /// Defaults to "default" so harness configs survive model switches.
   /// Gated on the binary advertising the flag.
@@ -123,6 +130,14 @@ struct SplashConfig: Codable, Equatable {
   /// Ordered for the Settings menu; membership decides what buildLaunchArgs
   /// forwards and what the extraArgs migration accepts.
   static let reasoningEffortValues = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+  /// Upstream 1.7.7 accepts `off` as an alias of `none`. Normalise it here so
+  /// the stored value and the emitted flag stay canonical: an older binary
+  /// still in the supported range rejects `off` outright.
+  nonisolated static func canonicalReasoningEffort(_ raw: String) -> String? {
+    if raw == "off" { return "none" }
+    return reasoningEffortValues.contains(raw) ? raw : nil
+  }
 
   /// Closed value set for `--verify-rows`, from `serve --help`.
   static let verifyRowsValues = ["auto", "all"]
@@ -191,8 +206,8 @@ struct SplashConfig: Codable, Equatable {
         value = String(t.dropFirst("--default-reasoning-effort=".count))
         width = 1
       }
-      if let value, reasoningEffortValues.contains(value) {
-        effort = value
+      if let value, let canonical = SplashConfig.canonicalReasoningEffort(value) {
+        effort = canonical
         tokens.removeSubrange(i..<(tokens.index(i, offsetBy: width)))
       } else {
         i = tokens.index(after: i)
@@ -209,7 +224,7 @@ struct SplashConfig: Codable, Equatable {
       disableAne, allowIdleSleep,
       allowedHost,
       maxRequestSize, maxImagePixels, apiKey, extraArgs, splashPath,
-      servedModelName, announceServedName, reasoningEffort,
+      servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdaptersByModel,
       showTrayTps, dashboardScale, dashboardFullScreen, autoStart, stopOnQuit, startOnLogin,
       pollIntervalSec,
       windowMinutes,
@@ -260,6 +275,10 @@ struct SplashConfig: Codable, Equatable {
       try c.decodeIfPresent(Bool.self, forKey: .announceServedName) ?? d.announceServedName
     reasoningEffort =
       try c.decodeIfPresent(String.self, forKey: .reasoningEffort) ?? d.reasoningEffort
+    loopAdapter = try c.decodeIfPresent(String.self, forKey: .loopAdapter) ?? d.loopAdapter
+    loopAdaptersByModel =
+      try c.decodeIfPresent([String: String].self, forKey: .loopAdaptersByModel)
+      ?? d.loopAdaptersByModel
     splashPath = try c.decodeIfPresent(String.self, forKey: .splashPath) ?? d.splashPath
     showTrayTps = try c.decodeIfPresent(Bool.self, forKey: .showTrayTps) ?? d.showTrayTps
     dashboardScale = try c.decodeIfPresent(Int.self, forKey: .dashboardScale) ?? d.dashboardScale
@@ -284,6 +303,7 @@ final class ConfigStore: ObservableObject {
   func setModel(_ id: String) {
     config.model = id
     config.modelDir = ModelCatalog.localDirectory(for: id)
+    config.loopAdapter = config.loopAdaptersByModel[id]
   }
 
   static let defaults = SplashConfig()

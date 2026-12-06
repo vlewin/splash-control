@@ -183,7 +183,7 @@ final class SplashProcess: ObservableObject {
     "--persistent-cache", "--idle-release", "--served-model-name", "--announce-served-name",
     "--default-reasoning-effort", "--disable-ane", "--state-format", "--cached-states", "--weights",
     "--max-concurrent-requests", "--allow-idle-sleep", "--expert-memory", "--ple-memory",
-    "--sparse-kv-memory", "--verify-rows", "--activations", "--model-dir",
+    "--sparse-kv-memory", "--verify-rows", "--activations", "--model-dir", "--loop-adapter",
   ]
 
   /// Fills `serveFlags` from the binary about to be exec'd. Runs once per spawn
@@ -218,6 +218,7 @@ final class SplashProcess: ObservableObject {
     if let v = config.sparseKvMemory, !v.isEmpty { want.append("--sparse-kv-memory") }
     if let v = config.verifyRows, !v.isEmpty { want.append("--verify-rows") }
     if let a = config.activations, !a.isEmpty { want.append("--activations") }
+    if Self.sanitizedLoopAdapter(config.loopAdapter) != nil { want.append("--loop-adapter") }
     return want.filter { serveFlags.contains($0) }
   }
 
@@ -334,6 +335,14 @@ final class SplashProcess: ObservableObject {
     {
       args += ["--weights", w]
     }
+    // Looped Qwen4 (splash 1.7.7+). Same crash-loop gate as the other new
+    // flags; a folder without the adapter manifest is refused here rather
+    // than handed to strict parse_args.
+    if let adapter = Self.sanitizedLoopAdapter(cfg.loopAdapter),
+      supports.contains("--loop-adapter")
+    {
+      args += ["--loop-adapter", adapter]
+    }
     if let mcr = cfg.maxConcurrentRequests,
       SplashConfig.maxConcurrentRequestsRange.contains(mcr),
       supports.contains("--max-concurrent-requests")
@@ -392,9 +401,10 @@ final class SplashProcess: ObservableObject {
     }
     // Closed value set: a typo is a dead server under strict parse_args,
     // so anything outside it is refused here, like a malformed
-    // --idle-release. Unknown values also stay in extraArgs untouched.
-    if let e = cfg.reasoningEffort?.trimmingCharacters(in: .whitespaces), !e.isEmpty,
-      SplashConfig.reasoningEffortValues.contains(e),
+    // --idle-release. `off` is upstream's alias for `none`; normalise it so
+    // a binary predating 1.7.7 still gets a value it accepts.
+    if let raw = cfg.reasoningEffort?.trimmingCharacters(in: .whitespaces), !raw.isEmpty,
+      let e = SplashConfig.canonicalReasoningEffort(raw),
       supports.contains("--default-reasoning-effort")
     {
       args += ["--default-reasoning-effort", e]
@@ -455,6 +465,23 @@ final class SplashProcess: ObservableObject {
     }
     if let n = Double(raw), n > 0 { return raw }
     return nil
+  }
+
+  /// `--loop-adapter` takes a folder holding `loop_adapter_mlx.json`; the
+  /// engine reads its `.safetensors` beside it. Refuse anything else here:
+  /// upstream's parser exits 2 on a bad folder, which is a crash-loop.
+  nonisolated static func sanitizedLoopAdapter(_ value: String?) -> String? {
+    guard let value else { return nil }
+    let raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !raw.isEmpty else { return nil }
+    let expanded = (raw as NSString).expandingTildeInPath
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: expanded, isDirectory: &isDirectory),
+      isDirectory.boolValue,
+      FileManager.default.fileExists(
+        atPath: (expanded as NSString).appendingPathComponent("loop_adapter_mlx.json"))
+    else { return nil }
+    return expanded
   }
 
   /// The grammar `--expert-memory`, `--ple-memory` and `--sparse-kv-memory`
