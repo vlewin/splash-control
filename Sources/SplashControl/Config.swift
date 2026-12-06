@@ -1,6 +1,135 @@
 import Combine
 import Foundation
 
+/// Model-specific settings remembered per model id. Switching models saves
+/// the active values into the outgoing profile and loads the incoming one,
+/// so a Qwen4-only adapter or store flag never reaches another target.
+struct ModelProfile: Codable, Equatable {
+  var id: String = "auto"
+  var computeMode: String = "balanced"
+  var activations: String? = nil
+  var verifyRows: String? = nil
+  var expertMemory: String? = nil
+  var pleMemory: String? = nil
+  var sparseKvMemory: String? = nil
+  var cachedStates: String? = nil
+  var reasoningEffort: String? = nil
+  var languageOnly: Bool = false
+  var loopAdapter: String? = nil
+
+  static func capturing(_ config: SplashConfig) -> ModelProfile {
+    ModelProfile(
+      id: config.profilesByModel[config.model]?.id ?? "auto",
+      computeMode: config.computeMode,
+      activations: config.activations,
+      verifyRows: config.verifyRows,
+      expertMemory: config.expertMemory,
+      pleMemory: config.pleMemory,
+      sparseKvMemory: config.sparseKvMemory,
+      cachedStates: config.cachedStates,
+      reasoningEffort: config.reasoningEffort,
+      languageOnly: config.languageOnly,
+      loopAdapter: config.loopAdapter)
+  }
+
+  func apply(to config: inout SplashConfig) {
+    config.profilesByModel[config.model] = self
+    config.computeMode = computeMode
+    config.activations = activations
+    config.verifyRows = verifyRows
+    config.expertMemory = expertMemory
+    config.pleMemory = pleMemory
+    config.sparseKvMemory = sparseKvMemory
+    config.cachedStates = cachedStates
+    config.reasoningEffort = reasoningEffort
+    config.languageOnly = languageOnly
+    config.loopAdapter = loopAdapter
+  }
+}
+
+// Tolerant decode, same shape as SplashConfig's: a profile written by an
+// older build may lack any of these keys, and a missing key means the
+// default, never a decode failure. In an extension so the memberwise init
+// (used everywhere profiles are constructed) survives.
+extension ModelProfile {
+  init(from c: Decoder) throws {
+    let k = try c.container(keyedBy: CodingKeys.self)
+    id = try k.decodeIfPresent(String.self, forKey: .id) ?? "auto"
+    computeMode = try k.decodeIfPresent(String.self, forKey: .computeMode) ?? "balanced"
+    activations = try k.decodeIfPresent(String.self, forKey: .activations)
+    verifyRows = try k.decodeIfPresent(String.self, forKey: .verifyRows)
+    expertMemory = try k.decodeIfPresent(String.self, forKey: .expertMemory)
+    pleMemory = try k.decodeIfPresent(String.self, forKey: .pleMemory)
+    sparseKvMemory = try k.decodeIfPresent(String.self, forKey: .sparseKvMemory)
+    cachedStates = try k.decodeIfPresent(String.self, forKey: .cachedStates)
+    reasoningEffort = try k.decodeIfPresent(String.self, forKey: .reasoningEffort)
+    languageOnly = try k.decodeIfPresent(Bool.self, forKey: .languageOnly) ?? false
+    loopAdapter = try k.decodeIfPresent(String.self, forKey: .loopAdapter)
+  }
+}
+
+/// Built-in model profiles. They write only model-capability fields; RAM,
+/// context and disk stay with the hardware preset.
+enum ModelProfilePreset: String, CaseIterable, Identifiable {
+  case auto
+  case flash
+  case qwen4
+  case qwen4Loop
+
+  var id: String { rawValue }
+
+  var title: String {
+    switch self {
+    case .auto: return "Auto"
+    case .flash: return "Flash"
+    case .qwen4: return "Qwen4"
+    case .qwen4Loop: return "Qwen4 + Loop"
+    }
+  }
+
+  var detail: String {
+    switch self {
+    case .auto:
+      return "No model-specific overrides. Every field keeps its current value."
+    case .flash:
+      return
+        "Qwen3.8-Flash-Next: PLE n-gram and sparse-KV stores on auto, activations auto, thinking left to the model template."
+    case .qwen4:
+      return
+        "Qwen4-35B-A3B: vision on, native 1M context available, PLE and sparse-KV stores on auto. No loop adapter."
+    case .qwen4Loop:
+      return
+        "Qwen4-35B-A3B with a looped adapter folder. Choose the folder below; it is remembered for this model only."
+    }
+  }
+
+  func apply(to profile: inout ModelProfile) {
+    switch self {
+    case .auto:
+      // Pure no-op beyond the label: every field keeps its current value,
+      // as the card's detail text promises.
+      profile.id = "auto"
+    case .flash, .qwen4:
+      // Capability stores on auto; the loop adapter belongs to the loop
+      // profile only, so a non-loop pick clears it.
+      profile = ModelProfile()
+      profile.id = rawValue
+      profile.expertMemory = "auto"
+      profile.pleMemory = "auto"
+      profile.sparseKvMemory = "auto"
+    case .qwen4Loop:
+      // The folder is the point of this profile; keep what was chosen.
+      let adapter = profile.loopAdapter
+      profile = ModelProfile()
+      profile.id = rawValue
+      profile.expertMemory = "auto"
+      profile.pleMemory = "auto"
+      profile.sparseKvMemory = "auto"
+      profile.loopAdapter = adapter
+    }
+  }
+}
+
 /// Persisted user configuration (~/Library/Application Support/SplashControl/splash-control-config.json).
 struct SplashConfig: Codable, Equatable {
   var model: String = "mlx-community/Qwen3.8-27B-4bit"
@@ -89,8 +218,14 @@ struct SplashConfig: Codable, Equatable {
   /// `.safetensors`), passed as `splash serve --loop-adapter` (splash 1.7.7+).
   /// nil = serve the model normally. Gated on the binary advertising the flag.
   var loopAdapter: String? = nil
-  /// Adapter remembered per model id, so switching models never carries a
-  /// Qwen4-only adapter to an unrelated target.
+  /// Compute preset written by the Compute tab: `balanced`, `deterministic`,
+  /// or `custom` once one of its fields is edited by hand.
+  var computeMode: String = "balanced"
+  /// All model-specific settings, keyed by model id. Active values live in the
+  /// fields above and are captured here on model switch and on save.
+  var profilesByModel: [String: ModelProfile] = [:]
+  /// Legacy adapter map from the first loop-adapter release; migrated into
+  /// `profilesByModel` and kept only so those config files still decode.
   var loopAdaptersByModel: [String: String] = [:]
   /// Model alias (`splash serve --served-model-name`); blank/nil = none.
   /// Defaults to "default" so harness configs survive model switches.
@@ -225,6 +360,7 @@ struct SplashConfig: Codable, Equatable {
       allowedHost,
       maxRequestSize, maxImagePixels, apiKey, extraArgs, splashPath,
       servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdaptersByModel,
+      computeMode, profilesByModel,
       showTrayTps, dashboardScale, dashboardFullScreen, autoStart, stopOnQuit, startOnLogin,
       pollIntervalSec,
       windowMinutes,
@@ -279,6 +415,10 @@ struct SplashConfig: Codable, Equatable {
     loopAdaptersByModel =
       try c.decodeIfPresent([String: String].self, forKey: .loopAdaptersByModel)
       ?? d.loopAdaptersByModel
+    computeMode = try c.decodeIfPresent(String.self, forKey: .computeMode) ?? d.computeMode
+    profilesByModel =
+      try c.decodeIfPresent([String: ModelProfile].self, forKey: .profilesByModel)
+      ?? d.profilesByModel
     splashPath = try c.decodeIfPresent(String.self, forKey: .splashPath) ?? d.splashPath
     showTrayTps = try c.decodeIfPresent(Bool.self, forKey: .showTrayTps) ?? d.showTrayTps
     dashboardScale = try c.decodeIfPresent(Int.self, forKey: .dashboardScale) ?? d.dashboardScale
@@ -301,9 +441,11 @@ final class ConfigStore: ObservableObject {
   /// not keep the directory of the model it replaced, or the server reads
   /// those files under the new id.
   func setModel(_ id: String) {
+    config.profilesByModel[config.model] = ModelProfile.capturing(config)
     config.model = id
     config.modelDir = ModelCatalog.localDirectory(for: id)
-    config.loopAdapter = config.loopAdaptersByModel[id]
+    let profile = config.profilesByModel[id] ?? ModelProfile()
+    profile.apply(to: &config)
   }
 
   static let defaults = SplashConfig()
@@ -389,6 +531,21 @@ final class ConfigStore: ObservableObject {
           migrated = true
         }
       }
+      // The first loop-adapter release stored adapters in a flat map. Fold it
+      // into the per-model profile so those installations keep their folders.
+      if !config.loopAdaptersByModel.isEmpty {
+        for (model, path) in config.loopAdaptersByModel {
+          var profile = config.profilesByModel[model] ?? ModelProfile()
+          profile.loopAdapter = path
+          config.profilesByModel[model] = profile
+        }
+        config.loopAdaptersByModel = [:]
+        migrated = true
+      }
+      if config.profilesByModel[config.model] == nil {
+        config.profilesByModel[config.model] = ModelProfile.capturing(config)
+        migrated = true
+      }
     } else {
       config = Self.defaults
     }
@@ -396,9 +553,11 @@ final class ConfigStore: ObservableObject {
   }
 
   func save() {
+    var snapshot = config
+    snapshot.profilesByModel[snapshot.model] = ModelProfile.capturing(snapshot)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    if let data = try? encoder.encode(config) {
+    if let data = try? encoder.encode(snapshot) {
       try? data.write(to: Self.configURL(), options: .atomic)
     }
   }

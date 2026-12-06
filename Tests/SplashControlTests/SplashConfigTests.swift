@@ -201,6 +201,58 @@ func loopAdaptersDecodePerModel() throws {
   #expect(cfg.loopAdaptersByModel["qwen4"] == "/adapters/qwen4")
 }
 
+@Test("profiles decode per model")
+func profilesDecodePerModel() throws {
+  let cfg = try JSONDecoder().decode(
+    SplashConfig.self,
+    from: Data(
+      #"{"profilesByModel":{"qwen4":{"id":"qwen4Loop","loopAdapter":"/adapters/qwen4"}}}"#.utf8))
+  #expect(cfg.profilesByModel["qwen4"]?.id == "qwen4Loop")
+  #expect(cfg.profilesByModel["qwen4"]?.loopAdapter == "/adapters/qwen4")
+}
+
+@Test("a model profile keeps its fields across a model switch")
+func modelProfileSwitchRoundTrip() {
+  // Mirrors ConfigStore.setModel: capture the outgoing model's profile, swap
+  // the id, apply the incoming one (fresh when unseen).
+  var cfg = SplashConfig()
+  cfg.model = "qwen4"
+  cfg.activations = "bf16"
+  cfg.loopAdapter = "/adapters/qwen4"
+  cfg.profilesByModel["qwen4"] = ModelProfile.capturing(cfg)
+
+  cfg.profilesByModel[cfg.model] = ModelProfile.capturing(cfg)
+  cfg.model = "bonsai"
+  (cfg.profilesByModel["bonsai"] ?? ModelProfile()).apply(to: &cfg)
+  #expect(cfg.activations == nil)
+  #expect(cfg.loopAdapter == nil)
+
+  cfg.profilesByModel[cfg.model] = ModelProfile.capturing(cfg)
+  cfg.model = "qwen4"
+  (cfg.profilesByModel["qwen4"] ?? ModelProfile()).apply(to: &cfg)
+  #expect(cfg.activations == "bf16")
+  #expect(cfg.loopAdapter == "/adapters/qwen4")
+}
+
+@Test("the flash profile sets the store fields and keeps nothing else")
+func flashProfileFields() {
+  var profile = ModelProfile()
+  profile.languageOnly = true
+  profile.loopAdapter = "/adapters/qwen4"
+  ModelProfilePreset.flash.apply(to: &profile)
+  #expect(profile.id == "flash")
+  #expect(profile.expertMemory == "auto")
+  #expect(profile.pleMemory == "auto")
+  #expect(profile.sparseKvMemory == "auto")
+  #expect(profile.languageOnly == false)
+  #expect(profile.loopAdapter == nil)
+
+  var loop = ModelProfile()
+  loop.loopAdapter = "/adapters/qwen4"
+  ModelProfilePreset.qwen4Loop.apply(to: &loop)
+  #expect(loop.loopAdapter == "/adapters/qwen4")
+}
+
 @Test("a fresh install takes the recommended preset's memory and disk tier")
 func freshMemoryAndDiskFollowPreset() {
   let rec = HardwarePreset.recommended(physicalGiB: HostMemory.physicalGiB)

@@ -2315,31 +2315,32 @@ do {
     check("preset sets context", c.maxContext, "128K")
     check("preset sets a disk tier", c.maxCacheDisk, "10G")
     check("preset matches itself", rec(64).matches(c), true)
-    check("preset does not match the minimal one", HardwarePreset.minimal.matches(c), false)
+    check("preset does not match the conservative one",
+          HardwarePreset.conservative(physicalGiB: 64).matches(c), false)
     check("applying on another host does not still match", rec(24).matches(c), false)
 
-    HardwarePreset.minimal.set(on: &c)
-    check("minimal turns the disk tier off", c.maxCacheDisk ?? nil, nil)
-    check("minimal shrinks the context", c.maxContext, "32K")
-    // 18G against a 24 GiB host. Deliberately not asserted on 16 GiB: minimal is
-    // an opt-in choice, and the max-memory verdict is what flags it there.
-    check("minimal is small enough to leave a 24 GB host alone",
-          SettingsValidator.memory(c.maxMemory, physical: 24)?.ok, true)
-    check("minimal matches itself", HardwarePreset.minimal.matches(c), true)
+    let perf = HardwarePreset.performance(physicalGiB: 64)
+    perf.set(on: &c)
+    check("performance raises the cap", c.maxMemory, "56G")
+    check("performance widens the window", c.maxContext, "256K")
+    check("performance grows the tier", c.maxCacheDisk, "16G")
+    check("performance matches itself", perf.matches(c), true)
+    check("performance names its headroom", perf.tagline.contains("8 GiB"), true)
 
-    // The custom card reads the config; it never claims to be a preset, and it
-    // must not match when the config does equal it.
-    let custom = HardwarePreset.custom(c)
-    check("custom is not a preset", custom.isCustom, true)
-    check("custom matches nothing", custom.matches(c), false)
-    check("custom shows the configured values", custom.specSummary, "18G RAM · 32K ctx · off disk")
-    c.maxMemory = nil
-    check("custom names an unset budget auto, not empty",
-          HardwarePreset.custom(c).specSummary, "auto RAM · 32K ctx · off disk")
+    let cons = HardwarePreset.conservative(physicalGiB: 64)
+    cons.set(on: &c)
+    check("conservative lowers the cap", c.maxMemory, "44G")
+    check("conservative narrows the window", c.maxContext, "64K")
+    check("conservative keeps the tier", c.maxCacheDisk, "10G")
+    check("conservative matches itself", cons.matches(c), true)
+    check("conservative names its headroom", cons.tagline.contains("20 GiB"), true)
+    check("conservative floors small hosts at 12G",
+          HardwarePreset.conservative(physicalGiB: 24).maxMemory, "12G")
 
-    // Only the two real presets are offered as choices.
-    check("choices are recommended then minimal",
-          HardwarePreset.choices(physicalGiB: 64).map(\.id), ["recommended", "minimal"])
+    // Only the three headroom tiers are offered as choices.
+    check("choices are the three headroom tiers",
+          HardwarePreset.choices(physicalGiB: 64).map(\.id),
+          ["performance", "balanced", "conservative"])
 }
 
 // MARK: - Log filter chips (1.3)
