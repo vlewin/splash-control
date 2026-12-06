@@ -280,9 +280,7 @@ struct SettingsView: View {
   }
 
   private var loopAdapterWarning: String? {
-    guard let raw = config.config.loopAdapter, !raw.isEmpty else {
-      return activeModelPreset == .qwen4Loop ? "Loop profile needs an adapter folder" : nil
-    }
+    guard let raw = config.config.loopAdapter, !raw.isEmpty else { return nil }
     if SplashProcess.sanitizedLoopAdapter(raw) == nil {
       return "Folder must contain loop_adapter_mlx.json"
     }
@@ -985,10 +983,11 @@ struct SettingsView: View {
         }
 
         formRow(
-          "Loop Adapter", "Saved for this model · blank = normal model",
+          "Loop Adapter",
+          "Set a folder to run the Looped Qwen4 variant · blank = normal model",
           warning: loopAdapterWarning,
           help:
-            "Passed as --loop-adapter (splash 1.7.7+). Runs Looped Qwen4: the folder holds loop_adapter_mlx.json and its .safetensors. Stored per model, so switching models never passes a Qwen4-only adapter to another target. Takes effect after Restart Server (⌘R). Remove any --loop-adapter from Extra Serve Args to avoid a second path."
+            "Passed as --loop-adapter (splash 1.7.7+). The folder holds loop_adapter_mlx.json and its .safetensors, as Looped-Qwen4-35B-A3B ships them; upstream runs the loop's middle layers two or three times per token over the Qwen4-35B-A3B target, with the KV and state of each pass. Stored per model, so switching models never passes a Qwen4-only adapter to another target. Takes effect after Restart Server (⌘R). Remove any --loop-adapter from Extra Serve Args to avoid a second path."
         ) {
           HStack(spacing: 6) {
             TextField(

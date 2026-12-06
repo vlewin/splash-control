@@ -74,7 +74,6 @@ enum ModelProfilePreset: String, CaseIterable, Identifiable {
   case auto
   case flash
   case qwen4
-  case qwen4Loop
 
   var id: String { rawValue }
 
@@ -83,7 +82,6 @@ enum ModelProfilePreset: String, CaseIterable, Identifiable {
     case .auto: return "Auto"
     case .flash: return "Flash"
     case .qwen4: return "Qwen4"
-    case .qwen4Loop: return "Qwen4 + Loop"
     }
   }
 
@@ -96,10 +94,7 @@ enum ModelProfilePreset: String, CaseIterable, Identifiable {
         "Qwen3.8-Flash-Next: PLE n-gram and sparse-KV stores on auto, activations auto, thinking left to the model template."
     case .qwen4:
       return
-        "Qwen4-35B-A3B: vision on, native 1M context available, PLE and sparse-KV stores on auto. No loop adapter."
-    case .qwen4Loop:
-      return
-        "Qwen4-35B-A3B with a looped adapter folder. Choose the folder below; it is remembered for this model only."
+        "Qwen4-35B-A3B: vision on, native 1M context available, PLE and sparse-KV stores on auto."
     }
   }
 
@@ -110,22 +105,14 @@ enum ModelProfilePreset: String, CaseIterable, Identifiable {
       // as the card's detail text promises.
       profile.id = "auto"
     case .flash, .qwen4:
-      // Capability stores on auto; the loop adapter belongs to the loop
-      // profile only, so a non-loop pick clears it.
+      // Capability stores on auto. A fresh profile also clears any loop
+      // adapter: serving the looped variant is the Loop Adapter row's
+      // switch, not a profile.
       profile = ModelProfile()
       profile.id = rawValue
       profile.expertMemory = "auto"
       profile.pleMemory = "auto"
       profile.sparseKvMemory = "auto"
-    case .qwen4Loop:
-      // The folder is the point of this profile; keep what was chosen.
-      let adapter = profile.loopAdapter
-      profile = ModelProfile()
-      profile.id = rawValue
-      profile.expertMemory = "auto"
-      profile.pleMemory = "auto"
-      profile.sparseKvMemory = "auto"
-      profile.loopAdapter = adapter
     }
   }
 }

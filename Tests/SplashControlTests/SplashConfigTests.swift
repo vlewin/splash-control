@@ -206,8 +206,8 @@ func profilesDecodePerModel() throws {
   let cfg = try JSONDecoder().decode(
     SplashConfig.self,
     from: Data(
-      #"{"profilesByModel":{"qwen4":{"id":"qwen4Loop","loopAdapter":"/adapters/qwen4"}}}"#.utf8))
-  #expect(cfg.profilesByModel["qwen4"]?.id == "qwen4Loop")
+      #"{"profilesByModel":{"qwen4":{"id":"flash","loopAdapter":"/adapters/qwen4"}}}"#.utf8))
+  #expect(cfg.profilesByModel["qwen4"]?.id == "flash")
   #expect(cfg.profilesByModel["qwen4"]?.loopAdapter == "/adapters/qwen4")
 }
 
@@ -246,11 +246,6 @@ func flashProfileFields() {
   #expect(profile.sparseKvMemory == "auto")
   #expect(profile.languageOnly == false)
   #expect(profile.loopAdapter == nil)
-
-  var loop = ModelProfile()
-  loop.loopAdapter = "/adapters/qwen4"
-  ModelProfilePreset.qwen4Loop.apply(to: &loop)
-  #expect(loop.loopAdapter == "/adapters/qwen4")
 }
 
 @Test("a fresh install takes the recommended preset's memory and disk tier")
