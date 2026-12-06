@@ -112,7 +112,11 @@ lint_check "no stale 560 branch floor fights auto-fit" \
 #    line that clipped every real-world value. A Toggle announces the alias;
 #    a text field names it.
 lint_check "extraArgs is a multiline literal-text editor" \
-    "grep -A 12 'Text(\"Extra Serve Args\")' Sources/SplashControl/SettingsView.swift | grep -q 'LiteralTextEditor'"
+    "grep -A 12 'Text(\"Extra Serve Args\")' Sources/SplashControl/SettingsView.swift | grep -qE 'LiteralTextEditor|literalEditorBox'"
+# Allowed Hosts is the last row of the Network card and a multiline editor:
+# hosts are a list, so the single-line field clipped every real-world value.
+lint_check "allowedHost is the bottom multiline editor of the Network card" \
+    "grep -A 12 'Text(\"Allowed Hosts\")' Sources/SplashControl/SettingsView.swift | grep -q 'literalEditorBox' && awk '/Text\\(\"Allowed Hosts\"\\)/{f=1;next} f && /(optionalTextRow|toggleRow|formRow)\\(/{exit 1} f && /^      \\}$/{exit 0}' Sources/SplashControl/SettingsView.swift"
 lint_check "announce toggle is paired to the alias name" \
     "grep -q 'announceServedName' Sources/SplashControl/SettingsView.swift"
 
@@ -145,6 +149,17 @@ lint_check "no SwiftUI segmented Picker (use FixedSegmented)" \
 #     nothing may pass them without the --help probe advertising them.
 lint_check "streaming store flags are probe-gated" \
     "grep -q 'supports.contains(\"--expert-memory\")' Sources/SplashControl/SplashProcess.swift"
+
+# 13. Restart Splash Control is a UI-only restart: the quit must keep the
+#     server (and clear the launch record), and the relaunch must wait for the
+#     old pid before `open -n`, or the single-instance guard kills the new copy.
+lint_check "Restart Splash Control keeps the server and relaunches the UI" \
+    "grep -q 'Restart Splash Control' Sources/SplashControl/TrayController.swift && grep -q 'keepServerOnQuit = true' Sources/SplashControl/AppDelegate.swift && grep -q 'kill -0' Sources/SplashControl/AppDelegate.swift && grep -q '/usr/bin/open -n' Sources/SplashControl/AppDelegate.swift"
+
+# 14. `used_bytes` already includes KV. The tray used to add `kv_bytes` on top
+#     of it and reported >100% of a 64 GiB quota.
+lint_check "tray SSD tier does not double-count KV bytes" \
+    "grep -A 4 'private func statDisk' Sources/SplashControl/TrayController.swift | grep -q 'let used = d.usedBytes ?? 0' && ! grep -A 4 'private func statDisk' Sources/SplashControl/TrayController.swift | grep -q 'kvBytes'"
 
 if [ "$lint_failures" -ne 0 ]; then
     echo ""

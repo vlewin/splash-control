@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Multiline field for literal text, used by Extra Serve Args.
+/// Multiline field for literal text, used by Extra Serve Args and Allowed Hosts.
 ///
 /// SwiftUI's `TextEditor` inherits the user's macOS text substitutions, and
 /// the one that mattered here was fatal: a typed `--probe` came back as

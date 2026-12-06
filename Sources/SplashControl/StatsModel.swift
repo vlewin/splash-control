@@ -59,6 +59,9 @@ struct Sample: Identifiable {
   var hostAvailableBytes: UInt64?
   var ttftSamples: Int?
   var pressure: String?
+  /// The governor's momentary answer for this poll. splash 1.7.6 flips it
+  /// every second or two, so a status must see several false polls in a row.
+  var growthAllowed: Bool?
   var draftAcceptance: Double?
   var requestsPerMin: Double?
   var activeRequests: Int?
@@ -193,7 +196,13 @@ enum AgentStatus: Equatable {
 
   /// Precedence chain over one `/status` snapshot. Nil = the server has never
   /// answered, which is distinct from `idle`.
-  static func derive(from s: StatusDTO?) -> AgentStatus? {
+  /// `sustainedBudgetPause` is false when the last few polls disagree. The
+  /// governor's `growth_allowed` flips on 1.7.6 with no waiter or suspension,
+  /// so a single false snapshot must not read as a hard cap. Direct callers
+  /// that only have one snapshot keep the old single-sample behaviour.
+  static func derive(
+    from s: StatusDTO?, sustainedBudgetPause: Bool = true
+  ) -> AgentStatus? {
     guard let s else { return nil }
     // Stale outranks everything: the snapshot itself is untrustworthy, and
     // ARCHITECTURE.md § 4.4 is explicit that it must never read as "down".
@@ -207,7 +216,7 @@ enum AgentStatus: Equatable {
     // transient fact about this instant, the constraint is a condition that
     // persists, and it is the one a restart can act on. Losing the phase
     // costs nothing — `detail` reports it alongside the constraint.
-    if s.memoryGovernor?.growthAllowed == false { return .budgetCapped }
+    if s.memoryGovernor?.growthAllowed == false, sustainedBudgetPause { return .budgetCapped }
     if let pressure = s.memoryPressure ?? s.memoryGovernor?.systemPressure,
       pressure != "normal"
     {
@@ -255,6 +264,9 @@ enum AgentStatus: Equatable {
       if let c = s.admission?.waitingConcurrency, c > 0 { parts.append("\(c) concurrency") }
       if let ms = s.admission?.oldestWaitMs, ms > 0 {
         parts.append(String(format: "oldest %.1fs", ms / 1000))
+      }
+      if let stalledMs = s.admission?.stalledWaitMs, stalledMs > 0 {
+        parts.append(String(format: "stalled %.1fs", stalledMs / 1000))
       }
       return parts.joined(separator: " · ")
     case .stale:
@@ -514,6 +526,7 @@ final class StatsModel: ObservableObject {
     sample.kvBlockTokens = status.kv?.blockTokens
     sample.hostAvailableBytes = status.memoryGovernor?.hostAvailableBytes
     sample.pressure = status.memoryPressure ?? status.memoryGovernor?.systemPressure
+    sample.growthAllowed = status.memoryGovernor?.growthAllowed
     sample.draftAcceptance = m?.draftAcceptanceRate
     sample.activeRequests = status.scheduler?.decoding
     sample.deviceName = status.memoryPlan?.device?.deviceName
@@ -1113,7 +1126,19 @@ final class StatsModel: ObservableObject {
 
   /// Engine state from the last poll. Nil when the server has never answered,
   /// so callers can tell "no data yet" from "idle".
-  var agentStatus: AgentStatus? { AgentStatus.derive(from: latest) }
+  /// A budget pause must persist for `budgetPausePolls` polls before it reads
+  /// as `Memory Capped`; real host pressure still shows on the first poll.
+  nonisolated static let budgetPausePolls = 3
+
+  nonisolated static func budgetPauseSustained(in samples: [Sample]) -> Bool {
+    let recent = samples.suffix(budgetPausePolls)
+    return recent.count == budgetPausePolls && recent.allSatisfy { $0.growthAllowed == false }
+  }
+
+  var agentStatus: AgentStatus? {
+    AgentStatus.derive(
+      from: latest, sustainedBudgetPause: Self.budgetPauseSustained(in: samples))
+  }
 
   /// Secondary facts behind `agentStatus`, e.g. "2 queued · 1.5 s" — the counts
   /// the single status word has to drop. Nil when there is nothing to add.
