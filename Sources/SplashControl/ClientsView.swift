@@ -40,7 +40,9 @@ struct ClientsView: View {
                   .frame(width: 52, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                   let prefix =
-                    caller.lineage.isEmpty ? "" : caller.lineage.joined(separator: " › ") + " › "
+                    (caller.sessionID == nil ? "" : "OpenCode › ")
+                    + (caller.lineage.isEmpty
+                      ? "" : caller.lineage.joined(separator: " › ") + " › ")
                   Text("\(Text(prefix).foregroundStyle(.secondary))\(caller.process)")
                     .font(f(.caption))
                     .lineLimit(1)
