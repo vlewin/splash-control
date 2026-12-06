@@ -64,11 +64,30 @@ struct StatsView: View {
       if stats.rows.isEmpty {
         emptyState
       } else {
-        ForEach(stats.rows) { row in
-          modelCard(row)
+        // Two-up only when the window fits two ~720 pt cards; below that the
+        // adaptive grid falls back to a single column.
+        LazyVGrid(
+          columns: [GridItem(.adaptive(minimum: 720 * uiScale), spacing: 16)],
+          alignment: .leading, spacing: 16
+        ) {
+          ForEach(groupedRows, id: \.model) { group in
+            modelCard(group)
+          }
         }
       }
     }
+  }
+
+  /// Config buckets in first-seen order, so one model's buckets stay under
+  /// one card instead of repeating the model name per bucket.
+  private var groupedRows: [(model: String, rows: [ModelStats.Row])] {
+    var order: [String] = []
+    var buckets: [String: [ModelStats.Row]] = [:]
+    for row in stats.rows {
+      if buckets[row.key.model] == nil { order.append(row.key.model) }
+      buckets[row.key.model, default: []].append(row)
+    }
+    return order.map { ($0, buckets[$0] ?? []) }
   }
 
   private var header: some View {
@@ -93,17 +112,48 @@ struct StatsView: View {
     }
   }
 
-  private func modelCard(_ row: ModelStats.Row) -> some View {
+  private func modelCard(_ group: (model: String, rows: [ModelStats.Row])) -> some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .center, spacing: 10) {
         Image(systemName: "cpu")
           .font(f(.subheadline))
           .foregroundStyle(.secondary)
-        Text(row.key.model)
+        Text(group.model)
           .font(f(size: 13, weight: .semibold, design: .monospaced))
           .lineLimit(1)
           .truncationMode(.middle)
 
+        Spacer()
+      }
+
+      VStack(alignment: .leading, spacing: 14) {
+        ForEach(group.rows) { row in
+          bucketSection(row)
+        }
+      }
+
+      HStack(spacing: 4) {
+        Image(systemName: "info.circle")
+          .font(f(.caption2))
+        Text(
+          "min/avg/max cover all recorded history · p50/p95 cover the most recent \(ModelStats.Reservoir().limit) samples"
+        )
+        .font(f(size: 10))
+      }
+      .foregroundStyle(.tertiary)
+    }
+    .padding(16)
+    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .overlay(
+      RoundedRectangle(cornerRadius: 12)
+        .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
+    )
+  }
+
+  /// One config bucket: its condition chips, its reset, and the metric table.
+  private func bucketSection(_ row: ModelStats.Row) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .center, spacing: 10) {
         conditionChips(row.key)
 
         Spacer()
@@ -141,23 +191,7 @@ struct StatsView: View {
         RoundedRectangle(cornerRadius: 8)
           .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
       )
-
-      HStack(spacing: 4) {
-        Image(systemName: "info.circle")
-          .font(f(.caption2))
-        Text(
-          "min/avg/max cover all recorded history · p50/p95 cover the most recent \(ModelStats.Reservoir().limit) samples"
-        )
-        .font(f(size: 10))
-      }
-      .foregroundStyle(.tertiary)
     }
-    .padding(16)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-    .overlay(
-      RoundedRectangle(cornerRadius: 12)
-        .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
-    )
   }
 
   @ViewBuilder
