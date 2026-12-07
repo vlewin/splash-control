@@ -1199,6 +1199,7 @@ check("languageOnly survives a save/load round-trip",
     func withAdapter(_ path: String?) -> SplashConfig {
         var z = SplashConfig()
         z.loopAdapter = path
+        z.loopAdapterEnabled = true
         return z
     }
     check("gated: loop adapter passes its folder when advertised",
@@ -1207,6 +1208,9 @@ check("languageOnly survives a save/load round-trip",
           ["--loop-adapter", adapterDir.path])
     check("gated: loop adapter dropped on an old binary",
           SplashProcess.buildLaunchArgs(withAdapter(adapterDir.path), supports: []).contains("--loop-adapter"), false)
+    check("gated: loop adapter suppressed while the switch is off",
+          SplashProcess.buildLaunchArgs({ var z = SplashConfig(); z.loopAdapter = adapterDir.path; return z }(),
+                                        supports: ["--loop-adapter"]).contains("--loop-adapter"), false)
     check("gated: loop adapter needs the manifest",
           SplashProcess.buildLaunchArgs(withAdapter("/nonexistent/adapter"), supports: ["--loop-adapter"]).contains("--loop-adapter"), false)
     check("gated: effort off is emitted as none",

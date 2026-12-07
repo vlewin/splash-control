@@ -16,6 +16,7 @@ struct ModelProfile: Codable, Equatable {
   var reasoningEffort: String? = nil
   var languageOnly: Bool = false
   var loopAdapter: String? = nil
+  var loopAdapterEnabled: Bool = false
 
   static func capturing(_ config: SplashConfig) -> ModelProfile {
     ModelProfile(
@@ -29,7 +30,8 @@ struct ModelProfile: Codable, Equatable {
       cachedStates: config.cachedStates,
       reasoningEffort: config.reasoningEffort,
       languageOnly: config.languageOnly,
-      loopAdapter: config.loopAdapter)
+      loopAdapter: config.loopAdapter,
+      loopAdapterEnabled: config.loopAdapterEnabled)
   }
 
   func apply(to config: inout SplashConfig) {
@@ -44,6 +46,7 @@ struct ModelProfile: Codable, Equatable {
     config.reasoningEffort = reasoningEffort
     config.languageOnly = languageOnly
     config.loopAdapter = loopAdapter
+    config.loopAdapterEnabled = loopAdapterEnabled
   }
 }
 
@@ -64,69 +67,13 @@ extension ModelProfile {
     cachedStates = try k.decodeIfPresent(String.self, forKey: .cachedStates)
     reasoningEffort = try k.decodeIfPresent(String.self, forKey: .reasoningEffort)
     languageOnly = try k.decodeIfPresent(Bool.self, forKey: .languageOnly) ?? false
-    loopAdapter = try k.decodeIfPresent(String.self, forKey: .loopAdapter)
-  }
-}
-
-/// Built-in model profiles. They write only model-capability fields; RAM,
-/// context and disk stay with the hardware preset.
-enum ModelProfilePreset: String, CaseIterable, Identifiable {
-  case auto
-  case flash
-  case qwen4
-
-  var id: String { rawValue }
-
-  /// The presets the served model can use: Auto always, plus a family
-  /// preset when the model id names that family. The matcher is a substring
-  /// heuristic on the id; a mis-gated preset would only write optional
-  /// store fields, but hiding it keeps the row honest about what the
-  /// target supports.
-  static func applicable(for modelId: String) -> [ModelProfilePreset] {
-    let id = modelId.lowercased()
-    var list: [ModelProfilePreset] = [.auto]
-    if id.contains("flash") { list.append(.flash) }
-    if id.contains("qwen4") { list.append(.qwen4) }
-    return list
-  }
-
-  var title: String {
-    switch self {
-    case .auto: return "Auto"
-    case .flash: return "Flash"
-    case .qwen4: return "Qwen4"
-    }
-  }
-
-  var detail: String {
-    switch self {
-    case .auto:
-      return "No model-specific overrides. Every field keeps its current value."
-    case .flash:
-      return
-        "Qwen3.8-Flash-Next: PLE n-gram and sparse-KV stores on auto, activations auto, thinking left to the model template."
-    case .qwen4:
-      return
-        "Qwen4-35B-A3B: vision on, native 1M context available, PLE and sparse-KV stores on auto."
-    }
-  }
-
-  func apply(to profile: inout ModelProfile) {
-    switch self {
-    case .auto:
-      // Pure no-op beyond the label: every field keeps its current value,
-      // as the card's detail text promises.
-      profile.id = "auto"
-    case .flash, .qwen4:
-      // Capability stores on auto. A fresh profile also clears any loop
-      // adapter: serving the looped variant is the Loop Adapter row's
-      // switch, not a profile.
-      profile = ModelProfile()
-      profile.id = rawValue
-      profile.expertMemory = "auto"
-      profile.pleMemory = "auto"
-      profile.sparseKvMemory = "auto"
-    }
+    let adapter = try k.decodeIfPresent(String.self, forKey: .loopAdapter)
+    loopAdapter = adapter
+    // Old profiles stored the folder only; missing switch means "on", the
+    // same migration the top-level config uses, so re-applying a profile
+    // after an upgrade cannot silently turn the loop off.
+    loopAdapterEnabled =
+      try k.decodeIfPresent(Bool.self, forKey: .loopAdapterEnabled) ?? (adapter != nil)
   }
 }
 
@@ -218,6 +165,10 @@ struct SplashConfig: Codable, Equatable {
   /// `.safetensors`), passed as `splash serve --loop-adapter` (splash 1.7.7+).
   /// nil = serve the model normally. Gated on the binary advertising the flag.
   var loopAdapter: String? = nil
+  /// Whether the loop runs at all. Off keeps the folder for later without
+  /// passing the flag; a file written before this key existed had its set
+  /// folder mean "on", so a missing key inherits that.
+  var loopAdapterEnabled: Bool = false
   /// Compute preset written by the Compute tab: `balanced`, `deterministic`,
   /// or `custom` once one of its fields is edited by hand.
   var computeMode: String = "balanced"
@@ -269,6 +220,14 @@ struct SplashConfig: Codable, Equatable {
   /// Upstream 1.7.7 accepts `off` as an alias of `none`. Normalise it here so
   /// the stored value and the emitted flag stay canonical: an older binary
   /// still in the supported range rejects `off` outright.
+  /// The looped variant exists only over a Qwen4-35B-A3B target. The family
+  /// check is a substring heuristic on the model id; it gates one section of
+  /// the Model tab, so a mis-gate hides a control rather than passing a flag
+  /// the target would refuse.
+  nonisolated static func isQwen4Family(_ modelId: String) -> Bool {
+    modelId.lowercased().contains("qwen4")
+  }
+
   nonisolated static func canonicalReasoningEffort(_ raw: String) -> String? {
     if raw == "off" { return "none" }
     return reasoningEffortValues.contains(raw) ? raw : nil
@@ -359,7 +318,8 @@ struct SplashConfig: Codable, Equatable {
       disableAne, allowIdleSleep,
       allowedHost,
       maxRequestSize, maxImagePixels, apiKey, extraArgs, splashPath,
-      servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdaptersByModel,
+      servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdapterEnabled,
+      loopAdaptersByModel,
       computeMode, profilesByModel,
       showTrayTps, dashboardScale, dashboardFullScreen, autoStart, stopOnQuit, startOnLogin,
       pollIntervalSec,
@@ -411,7 +371,10 @@ struct SplashConfig: Codable, Equatable {
       try c.decodeIfPresent(Bool.self, forKey: .announceServedName) ?? d.announceServedName
     reasoningEffort =
       try c.decodeIfPresent(String.self, forKey: .reasoningEffort) ?? d.reasoningEffort
-    loopAdapter = try c.decodeIfPresent(String.self, forKey: .loopAdapter) ?? d.loopAdapter
+    let adapter = try c.decodeIfPresent(String.self, forKey: .loopAdapter)
+    loopAdapter = adapter ?? d.loopAdapter
+    loopAdapterEnabled =
+      try c.decodeIfPresent(Bool.self, forKey: .loopAdapterEnabled) ?? (adapter != nil)
     loopAdaptersByModel =
       try c.decodeIfPresent([String: String].self, forKey: .loopAdaptersByModel)
       ?? d.loopAdaptersByModel

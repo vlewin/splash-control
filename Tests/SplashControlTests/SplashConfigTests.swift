@@ -219,6 +219,7 @@ func modelProfileSwitchRoundTrip() {
   cfg.model = "qwen4"
   cfg.activations = "bf16"
   cfg.loopAdapter = "/adapters/qwen4"
+  cfg.loopAdapterEnabled = true
   cfg.profilesByModel["qwen4"] = ModelProfile.capturing(cfg)
 
   cfg.profilesByModel[cfg.model] = ModelProfile.capturing(cfg)
@@ -232,31 +233,49 @@ func modelProfileSwitchRoundTrip() {
   (cfg.profilesByModel["qwen4"] ?? ModelProfile()).apply(to: &cfg)
   #expect(cfg.activations == "bf16")
   #expect(cfg.loopAdapter == "/adapters/qwen4")
+  #expect(cfg.loopAdapterEnabled)
 }
 
-@Test("the flash profile sets the store fields and keeps nothing else")
+@Test("the capability fields of a profile decode and apply")
 func flashProfileFields() {
   var profile = ModelProfile()
   profile.languageOnly = true
   profile.loopAdapter = "/adapters/qwen4"
-  ModelProfilePreset.flash.apply(to: &profile)
-  #expect(profile.id == "flash")
-  #expect(profile.expertMemory == "auto")
-  #expect(profile.pleMemory == "auto")
-  #expect(profile.sparseKvMemory == "auto")
-  #expect(profile.languageOnly == false)
-  #expect(profile.loopAdapter == nil)
+  profile.loopAdapterEnabled = true
+  #expect(profile.loopAdapterEnabled)
+  var cfg = SplashConfig()
+  profile.apply(to: &cfg)
+  #expect(cfg.loopAdapter == "/adapters/qwen4")
+  #expect(cfg.loopAdapterEnabled)
 }
 
-@Test("the profile row offers only the families the model id names")
-func profilePresetApplicability() {
-  #expect(
-    ModelProfilePreset.applicable(for: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M") == [.auto, .qwen4])
-  #expect(
-    ModelProfilePreset.applicable(for: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0")
-      == [.auto, .flash])
-  #expect(
-    ModelProfilePreset.applicable(for: "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0") == [.auto])
+@Test("a set folder without the switch key means the loop is on")
+func loopEnabledMigration() throws {
+  let on = try JSONDecoder().decode(
+    SplashConfig.self, from: Data(#"{"loopAdapter":"/adapters/qwen4"}"#.utf8))
+  #expect(on.loopAdapterEnabled)
+  let off = try JSONDecoder().decode(SplashConfig.self, from: Data("{}".utf8))
+  #expect(!off.loopAdapterEnabled)
+  let explicit = try JSONDecoder().decode(
+    SplashConfig.self,
+    from: Data(#"{"loopAdapter":"/a","loopAdapterEnabled":false}"#.utf8))
+  #expect(!explicit.loopAdapterEnabled)
+}
+
+@Test("an old profile with a saved folder keeps the loop enabled")
+func profileLoopMigration() throws {
+  let old = try JSONDecoder().decode(
+    ModelProfile.self,
+    from: Data(#"{"id":"qwen4","loopAdapter":"/adapters/qwen4"}"#.utf8))
+  #expect(old.loopAdapterEnabled)
+  var cfg = SplashConfig()
+  old.apply(to: &cfg)
+  #expect(cfg.loopAdapterEnabled)
+
+  let off = try JSONDecoder().decode(
+    ModelProfile.self,
+    from: Data(#"{"loopAdapter":"/a","loopAdapterEnabled":false}"#.utf8))
+  #expect(!off.loopAdapterEnabled)
 }
 
 @Test("a fresh install takes the recommended preset's memory and disk tier")

@@ -218,7 +218,9 @@ final class SplashProcess: ObservableObject {
     if let v = config.sparseKvMemory, !v.isEmpty { want.append("--sparse-kv-memory") }
     if let v = config.verifyRows, !v.isEmpty { want.append("--verify-rows") }
     if let a = config.activations, !a.isEmpty { want.append("--activations") }
-    if Self.sanitizedLoopAdapter(config.loopAdapter) != nil { want.append("--loop-adapter") }
+    if config.loopAdapterEnabled, Self.sanitizedLoopAdapter(config.loopAdapter) != nil {
+      want.append("--loop-adapter")
+    }
     return want.filter { serveFlags.contains($0) }
   }
 
@@ -338,7 +340,7 @@ final class SplashProcess: ObservableObject {
     // Looped Qwen4 (splash 1.7.7+). Same crash-loop gate as the other new
     // flags; a folder without the adapter manifest is refused here rather
     // than handed to strict parse_args.
-    if let adapter = Self.sanitizedLoopAdapter(cfg.loopAdapter),
+    if cfg.loopAdapterEnabled, let adapter = Self.sanitizedLoopAdapter(cfg.loopAdapter),
       supports.contains("--loop-adapter")
     {
       args += ["--loop-adapter", adapter]
@@ -543,6 +545,14 @@ final class SplashProcess: ObservableObject {
       stop()
     }
     console = []
+    // Resolve the capability set synchronously at the top of every start path,
+    // including adopt-only restarts: doing it at launch time raced `autoStart`
+    // and silently dropped the gated flags on the first spawn after a boot,
+    // and an adopted server never reaches the spawn below at all.
+    let binary = resolveBinary()
+    probeServeFlags(binary: binary)
+    SplashLog.shared.log(
+      "serve_flags_probe n=\(serveFlags.count) gated=\(gatedFlags(binary).joined(separator: ","))")
     if let listeners = Self.listenerPids(port: config.port), !listeners.isEmpty {
       SplashLog.shared.log(
         "start_aborted port=\(config.port) already listening -> external pids=\(listeners)")
@@ -566,13 +576,6 @@ final class SplashProcess: ObservableObject {
     SplashLog.shared.log("server_log_reset before_start port=\(config.port)")
 
     let proc = Process()
-    let binary = resolveBinary()
-    // Resolve the capability set *here*, synchronously, immediately before
-    // the argv is built. Doing it at launch time raced `autoStart` and
-    // silently dropped the gated flags on the first spawn after a boot.
-    probeServeFlags(binary: binary)
-    SplashLog.shared.log(
-      "serve_flags_probe n=\(serveFlags.count) gated=\(gatedFlags(binary).joined(separator: ","))")
     // `serve` is a splash subcommand — invoke via the `splash` launcher.
     // `serve` is already launchArgs[0] — the executable name supplies the rest.
     let args = launchArgs

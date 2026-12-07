@@ -8,7 +8,8 @@ import SwiftUI
 /// - Compute: Precision, activations, verification, and Neural Engine split.
 /// - Storage: Streaming RAM caches and persistent SSD prefix tier.
 /// - Network: HTTP endpoint, port, auth, allowed hosts, body limits, WebUI.
-/// - Model: Alias, reasoning effort, image pixel limit, language-only toggle.
+/// - Model: Alias, reasoning effort, image pixel limit, language-only toggle;
+///   plus a Looped Qwen4 section (switch, folder, download hint) on Qwen4 targets.
 /// - App: Login/launch/quit/sleep lifecycle and menu bar / polling preferences.
 /// - CLI: Splash executable override, raw Extra Serve Args, and live command.
 ///
@@ -65,6 +66,9 @@ struct SettingsView: View {
           networkCard
         case .model:
           modelCard
+          if SplashConfig.isQwen4Family(config.config.model) {
+            loopCard
+          }
         case .app:
           lifecycleCard
         case .cli:
@@ -213,34 +217,6 @@ struct SettingsView: View {
       RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
   }
 
-  /// The profile row offers Auto plus the families the served model id
-  /// names; a stored id from another family (config written under a
-  /// different target) falls back to Auto on screen.
-  private var modelPresets: [ModelProfilePreset] {
-    ModelProfilePreset.applicable(for: config.config.model)
-  }
-
-  private var activeModelPreset: ModelProfilePreset {
-    let stored =
-      ModelProfilePreset(
-        rawValue: config.config.profilesByModel[config.config.model]?.id ?? "auto") ?? .auto
-    return modelPresets.contains(stored) ? stored : .auto
-  }
-
-  private var activeModelProfile: Binding<ModelProfilePreset> {
-    Binding(get: { activeModelPreset }, set: { applyModelProfile($0) })
-  }
-
-  private func applyModelProfile(_ preset: ModelProfilePreset) {
-    // Captured from the live config when no profile is stored yet, so Auto
-    // rewrites nothing and the capability presets start from what is on screen.
-    var profile =
-      config.config.profilesByModel[config.config.model]
-      ?? ModelProfile.capturing(config.config)
-    preset.apply(to: &profile)
-    profile.apply(to: &config.config)
-  }
-
   private func applyComputeMode(_ mode: String) {
     config.config.computeMode = mode
     switch mode {
@@ -274,7 +250,13 @@ struct SettingsView: View {
 
   private func setLoopAdapter(_ path: String?) {
     config.config.loopAdapter = path
+    // Auto-detected from the path: a folder whose manifest validates is the
+    // loop being on, and clearing the folder turns it off. A manual
+    // toggle-off keeps the folder so the loop returns without retyping.
+    let enabled = SplashProcess.sanitizedLoopAdapter(path) != nil
+    config.config.loopAdapterEnabled = enabled
     config.config.profilesByModel[config.config.model]?.loopAdapter = path
+    config.config.profilesByModel[config.config.model]?.loopAdapterEnabled = enabled
   }
 
   private func chooseLoopAdapter() {
@@ -289,7 +271,10 @@ struct SettingsView: View {
   }
 
   private var loopAdapterWarning: String? {
-    guard let raw = config.config.loopAdapter, !raw.isEmpty else { return nil }
+    guard config.config.loopAdapterEnabled else { return nil }
+    guard let raw = config.config.loopAdapter, !raw.isEmpty else {
+      return "Loop is on but no folder is set"
+    }
     if SplashProcess.sanitizedLoopAdapter(raw) == nil {
       return "Folder must contain loop_adapter_mlx.json"
     }
@@ -301,39 +286,107 @@ struct SettingsView: View {
 
   // The looped variant only exists over a Qwen4-35B-A3B target, so the row
   // appears only when the served model is that family.
-  private var loopAdapterRow: some View {
-    formRow(
-      "Loop Adapter",
-      "Set a folder to run the Looped Qwen4 variant · blank = normal model",
-      warning: loopAdapterWarning,
-      help:
-        "Passed as --loop-adapter (splash 1.7.7+). The folder holds loop_adapter_mlx.json and its .safetensors, as Looped-Qwen4-35B-A3B ships them; upstream runs the loop's middle layers two or three times per token over the Qwen4-35B-A3B target, with the KV and state of each pass. Stored per model, so switching models never passes a Qwen4-only adapter to another target. Takes effect after Restart Server (⌘R). Remove any --loop-adapter from Extra Serve Args to avoid a second path."
-    ) {
-      HStack(spacing: 6) {
-        TextField(
-          "Adapter folder",
-          text: Binding(
-            get: { config.config.loopAdapter ?? "" },
-            set: { value in
-              let trimmed = value.trimmingCharacters(in: .whitespaces)
-              setLoopAdapter(trimmed.isEmpty ? nil : trimmed)
+  /// The looped variant over a Qwen4-35B-A3B target: switch, folder and the
+  /// download hint. Shown only when the served model is that family.
+  private var loopCard: some View {
+    card("Looped Qwen4 (Qwen4-35B-A3B target)") {
+      VStack(alignment: .leading, spacing: 10) {
+        toggleRow(
+          "Enable Loop Adapter",
+          config.config.loopAdapterEnabled
+            ? "Middle layers loop over the target · --loop-adapter"
+            : "Off · the folder is kept for later",
+          warning: loopAdapterWarning,
+          isOn: Binding(
+            get: { config.config.loopAdapterEnabled },
+            set: {
+              config.config.loopAdapterEnabled = $0
+              config.config.profilesByModel[config.config.model]?.loopAdapterEnabled = $0
             }
-          )
+          ),
+          help:
+            "The switch, not the folder, decides whether --loop-adapter reaches the server. Turning it off keeps the folder so the loop returns without retyping the path."
         )
-        .zoomField()
-        .frame(width: 200 * uiScale, alignment: .trailing)
-        Button {
-          chooseLoopAdapter()
-        } label: {
-          Image(systemName: "folder")
-            .foregroundStyle(.secondary)
-            .frame(width: 18 * uiScale, height: 18 * uiScale)
+        formRow(
+          "Adapter folder",
+          "Looped-Qwen4-35B-A3B bundle · validated for loop_adapter_mlx.json",
+          help:
+            "Passed as --loop-adapter (splash 1.7.7+). The folder holds loop_adapter_mlx.json and its .safetensors, as Looped-Qwen4-35B-A3B ships them; upstream runs the loop's middle layers two or three times per token over the Qwen4-35B-A3B target, with the KV and state of each pass. The T=2 bundle (mlx/default_t2) trades a little quality for fewer passes. Stored per model, so switching models never passes a Qwen4-only adapter to another target. Takes effect after Restart Server (⌘R). Remove any --loop-adapter from Extra Serve Args to avoid a second path."
+        ) {
+          HStack(spacing: 6) {
+            TextField(
+              "Adapter folder",
+              text: Binding(
+                get: { config.config.loopAdapter ?? "" },
+                set: { value in
+                  let trimmed = value.trimmingCharacters(in: .whitespaces)
+                  setLoopAdapter(trimmed.isEmpty ? nil : trimmed)
+                }
+              )
+            )
+            .zoomField()
+            .frame(width: 200 * uiScale, alignment: .trailing)
+            Button {
+              chooseLoopAdapter()
+            } label: {
+              Image(systemName: "folder")
+                .foregroundStyle(.secondary)
+                .frame(width: 18 * uiScale, height: 18 * uiScale)
+            }
+            .buttonStyle(.plain)
+            .help("Choose an adapter folder")
+          }
         }
-        .buttonStyle(.plain)
-        .help("Choose an adapter folder")
+
+        // The bundle is two files the HF web UI only downloads one at a time,
+        // so the terminal command is the practical path and the chip spares
+        // transcription errors. No download happens in the app: its only peer
+        // is the local splash server.
+        VStack(alignment: .leading, spacing: 4) {
+          HStack {
+            Text("DOWNLOAD INSTRUCTIONS")
+              .font(f(.caption2, .bold))
+              .foregroundStyle(.secondary)
+            Spacer()
+            Button {
+              NSPasteboard.general.clearContents()
+              NSPasteboard.general.setString(Self.loopAdapterCommand, forType: .string)
+            } label: {
+              HStack(spacing: 3) {
+                Image(systemName: "doc.on.doc")
+                Text("Copy")
+              }
+              .font(f(.caption2, .medium))
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+            }
+            .buttonStyle(.plain)
+          }
+          Text(Self.loopAdapterCommand)
+            .font(f(.caption, nil, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(6)
+            .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
+          // hf download keeps repo paths, so the manifest lands one level
+          // down and that subfolder — not the --local-dir — is the pick.
+          Text("Lands in mlx/default_t3/ inside it — pick that subfolder above")
+            .font(f(.caption2))
+            .foregroundStyle(.tertiary)
+        }
       }
     }
   }
+
+  /// The Looped-Qwen4 bundle splash's MLX engine loads, exactly as the
+  /// adapter repo ships it. `\\` keeps the shell line continuations.
+  static let loopAdapterCommand = """
+    hf download sliderforthewin/Looped-Qwen4-35B-A3B \\
+      --include "mlx/default_t3/*" \\
+      --local-dir "$HOME/Library/Application Support/SplashControl/loop-adapters/qwen4-t3"
+    """
 
   // MARK: - Sub-Tab 1: Hardware Presets
 
@@ -975,19 +1028,8 @@ struct SettingsView: View {
   // MARK: - Sub-Tab 5: Model & Input
 
   private var modelCard: some View {
-    card("Model profile & identity") {
+    card("Model identity & input") {
       VStack(alignment: .leading, spacing: 10) {
-        FixedSegmented(
-          width: 580, titles: modelPresets.map(\.title),
-          values: modelPresets, selection: activeModelProfile
-        )
-        .fixedSize()
-        Text(activeModelPreset.detail)
-          .font(f(.caption))
-          .foregroundStyle(.tertiary)
-          .lineLimit(1)
-          .help(activeModelPreset.detail)
-
         optionalTextRow(
           "Model Alias", "Extra name clients can use instead of the model id · blank = none",
           placeholder: "default", field: $config.config.servedModelName,
@@ -1025,10 +1067,6 @@ struct SettingsView: View {
           .font(f(size: 13))
           .labelsHidden()
           .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        if modelPresets.contains(.qwen4) {
-          loopAdapterRow
         }
 
         optionalTextRow(
