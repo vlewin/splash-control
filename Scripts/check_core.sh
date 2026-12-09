@@ -1190,6 +1190,34 @@ check("languageOnly survives a save/load round-trip",
     check("gated: activations outside the closed set are refused",
           SplashProcess.buildLaunchArgs({ var z = SplashConfig(); z.activations = "int4"; return z }(),
                                         supports: ["--activations"]).contains("--activations"), false)
+    // splash 1.7.7 loop adapter: same crash-loop gate, and a folder missing
+    // the manifest is refused locally rather than passed to strict parse_args.
+    let fm = FileManager.default
+    let adapterDir = fm.temporaryDirectory.appendingPathComponent("splash-control-loop-adapter-test")
+    try? fm.createDirectory(at: adapterDir, withIntermediateDirectories: true)
+    try? Data().write(to: adapterDir.appendingPathComponent("loop_adapter_mlx.json"))
+    func withAdapter(_ path: String?) -> SplashConfig {
+        var z = SplashConfig()
+        z.loopAdapter = path
+        z.loopAdapterEnabled = true
+        return z
+    }
+    check("gated: loop adapter passes its folder when advertised",
+          SplashProcess.buildLaunchArgs(withAdapter(adapterDir.path), supports: ["--loop-adapter"])
+              .filter { $0 == "--loop-adapter" || $0 == adapterDir.path },
+          ["--loop-adapter", adapterDir.path])
+    check("gated: loop adapter dropped on an old binary",
+          SplashProcess.buildLaunchArgs(withAdapter(adapterDir.path), supports: []).contains("--loop-adapter"), false)
+    check("gated: loop adapter suppressed while the switch is off",
+          SplashProcess.buildLaunchArgs({ var z = SplashConfig(); z.loopAdapter = adapterDir.path; return z }(),
+                                        supports: ["--loop-adapter"]).contains("--loop-adapter"), false)
+    check("gated: loop adapter needs the manifest",
+          SplashProcess.buildLaunchArgs(withAdapter("/nonexistent/adapter"), supports: ["--loop-adapter"]).contains("--loop-adapter"), false)
+    check("gated: effort off is emitted as none",
+          SplashProcess.buildLaunchArgs({ var z = SplashConfig(); z.reasoningEffort = "off"; return z }(),
+                                        supports: effort)
+              .filter { $0 == "--default-reasoning-effort" || $0 == "none" },
+          ["--default-reasoning-effort", "none"])
     func store(_ v: String?, _ off: Bool) -> String? { SplashProcess.sanitizedStoreSize(v, allowOff: off) }
     check("store size: units, fractions and bytes all pass",
           [store("16G", true), store("2.5G", true), store("1200M", false), store("512K", false), store("12GB", true)].map { $0! },
@@ -2291,31 +2319,32 @@ do {
     check("preset sets context", c.maxContext, "128K")
     check("preset sets a disk tier", c.maxCacheDisk, "10G")
     check("preset matches itself", rec(64).matches(c), true)
-    check("preset does not match the minimal one", HardwarePreset.minimal.matches(c), false)
+    check("preset does not match the conservative one",
+          HardwarePreset.conservative(physicalGiB: 64).matches(c), false)
     check("applying on another host does not still match", rec(24).matches(c), false)
 
-    HardwarePreset.minimal.set(on: &c)
-    check("minimal turns the disk tier off", c.maxCacheDisk ?? nil, nil)
-    check("minimal shrinks the context", c.maxContext, "32K")
-    // 18G against a 24 GiB host. Deliberately not asserted on 16 GiB: minimal is
-    // an opt-in choice, and the max-memory verdict is what flags it there.
-    check("minimal is small enough to leave a 24 GB host alone",
-          SettingsValidator.memory(c.maxMemory, physical: 24)?.ok, true)
-    check("minimal matches itself", HardwarePreset.minimal.matches(c), true)
+    let perf = HardwarePreset.performance(physicalGiB: 64)
+    perf.set(on: &c)
+    check("performance raises the cap", c.maxMemory, "56G")
+    check("performance widens the window", c.maxContext, "256K")
+    check("performance grows the tier", c.maxCacheDisk, "16G")
+    check("performance matches itself", perf.matches(c), true)
+    check("performance names its headroom", perf.tagline.contains("8 GiB"), true)
 
-    // The custom card reads the config; it never claims to be a preset, and it
-    // must not match when the config does equal it.
-    let custom = HardwarePreset.custom(c)
-    check("custom is not a preset", custom.isCustom, true)
-    check("custom matches nothing", custom.matches(c), false)
-    check("custom shows the configured values", custom.specSummary, "18G RAM · 32K ctx · off disk")
-    c.maxMemory = nil
-    check("custom names an unset budget auto, not empty",
-          HardwarePreset.custom(c).specSummary, "auto RAM · 32K ctx · off disk")
+    let cons = HardwarePreset.conservative(physicalGiB: 64)
+    cons.set(on: &c)
+    check("conservative lowers the cap", c.maxMemory, "44G")
+    check("conservative narrows the window", c.maxContext, "64K")
+    check("conservative keeps the tier", c.maxCacheDisk, "10G")
+    check("conservative matches itself", cons.matches(c), true)
+    check("conservative names its headroom", cons.tagline.contains("20 GiB"), true)
+    check("conservative floors small hosts at 12G",
+          HardwarePreset.conservative(physicalGiB: 24).maxMemory, "12G")
 
-    // Only the two real presets are offered as choices.
-    check("choices are recommended then minimal",
-          HardwarePreset.choices(physicalGiB: 64).map(\.id), ["recommended", "minimal"])
+    // Only the three headroom tiers are offered as choices.
+    check("choices are the three headroom tiers",
+          HardwarePreset.choices(physicalGiB: 64).map(\.id),
+          ["performance", "balanced", "conservative"])
 }
 
 // MARK: - Log filter chips (1.3)

@@ -1,6 +1,82 @@
 import Combine
 import Foundation
 
+/// Model-specific settings remembered per model id. Switching models saves
+/// the active values into the outgoing profile and loads the incoming one,
+/// so a Qwen4-only adapter or store flag never reaches another target.
+struct ModelProfile: Codable, Equatable {
+  var id: String = "auto"
+  var computeMode: String = "balanced"
+  var activations: String? = nil
+  var verifyRows: String? = nil
+  var expertMemory: String? = nil
+  var pleMemory: String? = nil
+  var sparseKvMemory: String? = nil
+  var cachedStates: String? = nil
+  var reasoningEffort: String? = nil
+  var languageOnly: Bool = false
+  var loopAdapter: String? = nil
+  var loopAdapterEnabled: Bool = false
+
+  static func capturing(_ config: SplashConfig) -> ModelProfile {
+    ModelProfile(
+      id: config.profilesByModel[config.model]?.id ?? "auto",
+      computeMode: config.computeMode,
+      activations: config.activations,
+      verifyRows: config.verifyRows,
+      expertMemory: config.expertMemory,
+      pleMemory: config.pleMemory,
+      sparseKvMemory: config.sparseKvMemory,
+      cachedStates: config.cachedStates,
+      reasoningEffort: config.reasoningEffort,
+      languageOnly: config.languageOnly,
+      loopAdapter: config.loopAdapter,
+      loopAdapterEnabled: config.loopAdapterEnabled)
+  }
+
+  func apply(to config: inout SplashConfig) {
+    config.profilesByModel[config.model] = self
+    config.computeMode = computeMode
+    config.activations = activations
+    config.verifyRows = verifyRows
+    config.expertMemory = expertMemory
+    config.pleMemory = pleMemory
+    config.sparseKvMemory = sparseKvMemory
+    config.cachedStates = cachedStates
+    config.reasoningEffort = reasoningEffort
+    config.languageOnly = languageOnly
+    config.loopAdapter = loopAdapter
+    config.loopAdapterEnabled = loopAdapterEnabled
+  }
+}
+
+// Tolerant decode, same shape as SplashConfig's: a profile written by an
+// older build may lack any of these keys, and a missing key means the
+// default, never a decode failure. In an extension so the memberwise init
+// (used everywhere profiles are constructed) survives.
+extension ModelProfile {
+  init(from c: Decoder) throws {
+    let k = try c.container(keyedBy: CodingKeys.self)
+    id = try k.decodeIfPresent(String.self, forKey: .id) ?? "auto"
+    computeMode = try k.decodeIfPresent(String.self, forKey: .computeMode) ?? "balanced"
+    activations = try k.decodeIfPresent(String.self, forKey: .activations)
+    verifyRows = try k.decodeIfPresent(String.self, forKey: .verifyRows)
+    expertMemory = try k.decodeIfPresent(String.self, forKey: .expertMemory)
+    pleMemory = try k.decodeIfPresent(String.self, forKey: .pleMemory)
+    sparseKvMemory = try k.decodeIfPresent(String.self, forKey: .sparseKvMemory)
+    cachedStates = try k.decodeIfPresent(String.self, forKey: .cachedStates)
+    reasoningEffort = try k.decodeIfPresent(String.self, forKey: .reasoningEffort)
+    languageOnly = try k.decodeIfPresent(Bool.self, forKey: .languageOnly) ?? false
+    let adapter = try k.decodeIfPresent(String.self, forKey: .loopAdapter)
+    loopAdapter = adapter
+    // Old profiles stored the folder only; missing switch means "on", the
+    // same migration the top-level config uses, so re-applying a profile
+    // after an upgrade cannot silently turn the loop off.
+    loopAdapterEnabled =
+      try k.decodeIfPresent(Bool.self, forKey: .loopAdapterEnabled) ?? (adapter != nil)
+  }
+}
+
 /// Persisted user configuration (~/Library/Application Support/SplashControl/splash-control-config.json).
 struct SplashConfig: Codable, Equatable {
   var model: String = "mlx-community/Qwen3.8-27B-4bit"
@@ -85,6 +161,23 @@ struct SplashConfig: Codable, Equatable {
   /// nil = model template. Closed set from `serve --help`; anything else is
   /// refused by buildLaunchArgs rather than forwarded to crash-loop.
   var reasoningEffort: String? = nil
+  /// Folder holding a Looped Qwen4 adapter (`loop_adapter_mlx.json` plus its
+  /// `.safetensors`), passed as `splash serve --loop-adapter` (splash 1.7.7+).
+  /// nil = serve the model normally. Gated on the binary advertising the flag.
+  var loopAdapter: String? = nil
+  /// Whether the loop runs at all. Off keeps the folder for later without
+  /// passing the flag; a file written before this key existed had its set
+  /// folder mean "on", so a missing key inherits that.
+  var loopAdapterEnabled: Bool = false
+  /// Compute preset written by the Compute tab: `balanced`, `deterministic`,
+  /// or `custom` once one of its fields is edited by hand.
+  var computeMode: String = "balanced"
+  /// All model-specific settings, keyed by model id. Active values live in the
+  /// fields above and are captured here on model switch and on save.
+  var profilesByModel: [String: ModelProfile] = [:]
+  /// Legacy adapter map from the first loop-adapter release; migrated into
+  /// `profilesByModel` and kept only so those config files still decode.
+  var loopAdaptersByModel: [String: String] = [:]
   /// Model alias (`splash serve --served-model-name`); blank/nil = none.
   /// Defaults to "default" so harness configs survive model switches.
   /// Gated on the binary advertising the flag.
@@ -123,6 +216,22 @@ struct SplashConfig: Codable, Equatable {
   /// Ordered for the Settings menu; membership decides what buildLaunchArgs
   /// forwards and what the extraArgs migration accepts.
   static let reasoningEffortValues = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+  /// Upstream 1.7.7 accepts `off` as an alias of `none`. Normalise it here so
+  /// the stored value and the emitted flag stay canonical: an older binary
+  /// still in the supported range rejects `off` outright.
+  /// The looped variant exists only over a Qwen4-35B-A3B target. The family
+  /// check is a substring heuristic on the model id; it gates one section of
+  /// the Model tab, so a mis-gate hides a control rather than passing a flag
+  /// the target would refuse.
+  nonisolated static func isQwen4Family(_ modelId: String) -> Bool {
+    modelId.lowercased().contains("qwen4")
+  }
+
+  nonisolated static func canonicalReasoningEffort(_ raw: String) -> String? {
+    if raw == "off" { return "none" }
+    return reasoningEffortValues.contains(raw) ? raw : nil
+  }
 
   /// Closed value set for `--verify-rows`, from `serve --help`.
   static let verifyRowsValues = ["auto", "all"]
@@ -191,8 +300,8 @@ struct SplashConfig: Codable, Equatable {
         value = String(t.dropFirst("--default-reasoning-effort=".count))
         width = 1
       }
-      if let value, reasoningEffortValues.contains(value) {
-        effort = value
+      if let value, let canonical = SplashConfig.canonicalReasoningEffort(value) {
+        effort = canonical
         tokens.removeSubrange(i..<(tokens.index(i, offsetBy: width)))
       } else {
         i = tokens.index(after: i)
@@ -209,7 +318,9 @@ struct SplashConfig: Codable, Equatable {
       disableAne, allowIdleSleep,
       allowedHost,
       maxRequestSize, maxImagePixels, apiKey, extraArgs, splashPath,
-      servedModelName, announceServedName, reasoningEffort,
+      servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdapterEnabled,
+      loopAdaptersByModel,
+      computeMode, profilesByModel,
       showTrayTps, dashboardScale, dashboardFullScreen, autoStart, stopOnQuit, startOnLogin,
       pollIntervalSec,
       windowMinutes,
@@ -260,6 +371,17 @@ struct SplashConfig: Codable, Equatable {
       try c.decodeIfPresent(Bool.self, forKey: .announceServedName) ?? d.announceServedName
     reasoningEffort =
       try c.decodeIfPresent(String.self, forKey: .reasoningEffort) ?? d.reasoningEffort
+    let adapter = try c.decodeIfPresent(String.self, forKey: .loopAdapter)
+    loopAdapter = adapter ?? d.loopAdapter
+    loopAdapterEnabled =
+      try c.decodeIfPresent(Bool.self, forKey: .loopAdapterEnabled) ?? (adapter != nil)
+    loopAdaptersByModel =
+      try c.decodeIfPresent([String: String].self, forKey: .loopAdaptersByModel)
+      ?? d.loopAdaptersByModel
+    computeMode = try c.decodeIfPresent(String.self, forKey: .computeMode) ?? d.computeMode
+    profilesByModel =
+      try c.decodeIfPresent([String: ModelProfile].self, forKey: .profilesByModel)
+      ?? d.profilesByModel
     splashPath = try c.decodeIfPresent(String.self, forKey: .splashPath) ?? d.splashPath
     showTrayTps = try c.decodeIfPresent(Bool.self, forKey: .showTrayTps) ?? d.showTrayTps
     dashboardScale = try c.decodeIfPresent(Int.self, forKey: .dashboardScale) ?? d.dashboardScale
@@ -282,8 +404,11 @@ final class ConfigStore: ObservableObject {
   /// not keep the directory of the model it replaced, or the server reads
   /// those files under the new id.
   func setModel(_ id: String) {
+    config.profilesByModel[config.model] = ModelProfile.capturing(config)
     config.model = id
     config.modelDir = ModelCatalog.localDirectory(for: id)
+    let profile = config.profilesByModel[id] ?? ModelProfile()
+    profile.apply(to: &config)
   }
 
   static let defaults = SplashConfig()
@@ -369,6 +494,21 @@ final class ConfigStore: ObservableObject {
           migrated = true
         }
       }
+      // The first loop-adapter release stored adapters in a flat map. Fold it
+      // into the per-model profile so those installations keep their folders.
+      if !config.loopAdaptersByModel.isEmpty {
+        for (model, path) in config.loopAdaptersByModel {
+          var profile = config.profilesByModel[model] ?? ModelProfile()
+          profile.loopAdapter = path
+          config.profilesByModel[model] = profile
+        }
+        config.loopAdaptersByModel = [:]
+        migrated = true
+      }
+      if config.profilesByModel[config.model] == nil {
+        config.profilesByModel[config.model] = ModelProfile.capturing(config)
+        migrated = true
+      }
     } else {
       config = Self.defaults
     }
@@ -376,9 +516,11 @@ final class ConfigStore: ObservableObject {
   }
 
   func save() {
+    var snapshot = config
+    snapshot.profilesByModel[snapshot.model] = ModelProfile.capturing(snapshot)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    if let data = try? encoder.encode(config) {
+    if let data = try? encoder.encode(snapshot) {
       try? data.write(to: Self.configURL(), options: .atomic)
     }
   }

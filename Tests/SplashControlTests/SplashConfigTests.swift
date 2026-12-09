@@ -176,8 +176,106 @@ func streamingFlagsGate() {
 @Test("the context validator reads M as a million, not a mebibyte")
 func contextCeiling() {
   #expect(SettingsValidator.context("1M")?.text == "Window: 1000000 tokens")
+  #expect(SettingsValidator.context("1024K")?.ok == true)
+  #expect(SettingsValidator.context("1048576")?.ok == true)
+  #expect(SettingsValidator.context("1048577")?.ok == false)
   #expect(SettingsValidator.context("1.1M")?.ok == false)
   #expect(SettingsValidator.context("512K")?.ok == true)
+}
+
+@Test("reasoning effort off is an input alias for none")
+func reasoningEffortOffAlias() {
+  #expect(SplashConfig.canonicalReasoningEffort("off") == "none")
+  #expect(SplashConfig.canonicalReasoningEffort("high") == "high")
+  #expect(SplashConfig.canonicalReasoningEffort("turbo") == nil)
+}
+
+@Test("loop adapters decode per model")
+func loopAdaptersDecodePerModel() throws {
+  let cfg = try JSONDecoder().decode(
+    SplashConfig.self,
+    from: Data(
+      #"{"loopAdapter":"/adapters/qwen4","loopAdaptersByModel":{"qwen4":"/adapters/qwen4"}}"#
+        .utf8))
+  #expect(cfg.loopAdapter == "/adapters/qwen4")
+  #expect(cfg.loopAdaptersByModel["qwen4"] == "/adapters/qwen4")
+}
+
+@Test("profiles decode per model")
+func profilesDecodePerModel() throws {
+  let cfg = try JSONDecoder().decode(
+    SplashConfig.self,
+    from: Data(
+      #"{"profilesByModel":{"qwen4":{"id":"flash","loopAdapter":"/adapters/qwen4"}}}"#.utf8))
+  #expect(cfg.profilesByModel["qwen4"]?.id == "flash")
+  #expect(cfg.profilesByModel["qwen4"]?.loopAdapter == "/adapters/qwen4")
+}
+
+@Test("a model profile keeps its fields across a model switch")
+func modelProfileSwitchRoundTrip() {
+  // Mirrors ConfigStore.setModel: capture the outgoing model's profile, swap
+  // the id, apply the incoming one (fresh when unseen).
+  var cfg = SplashConfig()
+  cfg.model = "qwen4"
+  cfg.activations = "bf16"
+  cfg.loopAdapter = "/adapters/qwen4"
+  cfg.loopAdapterEnabled = true
+  cfg.profilesByModel["qwen4"] = ModelProfile.capturing(cfg)
+
+  cfg.profilesByModel[cfg.model] = ModelProfile.capturing(cfg)
+  cfg.model = "bonsai"
+  (cfg.profilesByModel["bonsai"] ?? ModelProfile()).apply(to: &cfg)
+  #expect(cfg.activations == nil)
+  #expect(cfg.loopAdapter == nil)
+
+  cfg.profilesByModel[cfg.model] = ModelProfile.capturing(cfg)
+  cfg.model = "qwen4"
+  (cfg.profilesByModel["qwen4"] ?? ModelProfile()).apply(to: &cfg)
+  #expect(cfg.activations == "bf16")
+  #expect(cfg.loopAdapter == "/adapters/qwen4")
+  #expect(cfg.loopAdapterEnabled)
+}
+
+@Test("the capability fields of a profile decode and apply")
+func flashProfileFields() {
+  var profile = ModelProfile()
+  profile.languageOnly = true
+  profile.loopAdapter = "/adapters/qwen4"
+  profile.loopAdapterEnabled = true
+  #expect(profile.loopAdapterEnabled)
+  var cfg = SplashConfig()
+  profile.apply(to: &cfg)
+  #expect(cfg.loopAdapter == "/adapters/qwen4")
+  #expect(cfg.loopAdapterEnabled)
+}
+
+@Test("a set folder without the switch key means the loop is on")
+func loopEnabledMigration() throws {
+  let on = try JSONDecoder().decode(
+    SplashConfig.self, from: Data(#"{"loopAdapter":"/adapters/qwen4"}"#.utf8))
+  #expect(on.loopAdapterEnabled)
+  let off = try JSONDecoder().decode(SplashConfig.self, from: Data("{}".utf8))
+  #expect(!off.loopAdapterEnabled)
+  let explicit = try JSONDecoder().decode(
+    SplashConfig.self,
+    from: Data(#"{"loopAdapter":"/a","loopAdapterEnabled":false}"#.utf8))
+  #expect(!explicit.loopAdapterEnabled)
+}
+
+@Test("an old profile with a saved folder keeps the loop enabled")
+func profileLoopMigration() throws {
+  let old = try JSONDecoder().decode(
+    ModelProfile.self,
+    from: Data(#"{"id":"qwen4","loopAdapter":"/adapters/qwen4"}"#.utf8))
+  #expect(old.loopAdapterEnabled)
+  var cfg = SplashConfig()
+  old.apply(to: &cfg)
+  #expect(cfg.loopAdapterEnabled)
+
+  let off = try JSONDecoder().decode(
+    ModelProfile.self,
+    from: Data(#"{"loopAdapter":"/a","loopAdapterEnabled":false}"#.utf8))
+  #expect(!off.loopAdapterEnabled)
 }
 
 @Test("a fresh install takes the recommended preset's memory and disk tier")

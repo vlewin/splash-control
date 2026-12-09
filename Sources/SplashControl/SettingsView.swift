@@ -8,7 +8,8 @@ import SwiftUI
 /// - Compute: Precision, activations, verification, and Neural Engine split.
 /// - Storage: Streaming RAM caches and persistent SSD prefix tier.
 /// - Network: HTTP endpoint, port, auth, allowed hosts, body limits, WebUI.
-/// - Model: Alias, reasoning effort, image pixel limit, language-only toggle.
+/// - Model: Alias, reasoning effort, image pixel limit, language-only toggle;
+///   plus a Looped Qwen4 section (switch, folder, download hint) on Qwen4 targets.
 /// - App: Login/launch/quit/sleep lifecycle and menu bar / polling preferences.
 /// - CLI: Splash executable override, raw Extra Serve Args, and live command.
 ///
@@ -65,6 +66,9 @@ struct SettingsView: View {
           networkCard
         case .model:
           modelCard
+          if SplashConfig.isQwen4Family(config.config.model) {
+            loopCard
+          }
         case .app:
           lifecycleCard
         case .cli:
@@ -213,6 +217,177 @@ struct SettingsView: View {
       RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
   }
 
+  private func applyComputeMode(_ mode: String) {
+    config.config.computeMode = mode
+    switch mode {
+    case "deterministic":
+      config.config.activations = "bf16"
+      config.config.verifyRows = "all"
+      config.config.cachedStates = "exact"
+    case "balanced":
+      config.config.activations = nil
+      config.config.verifyRows = nil
+      config.config.cachedStates = nil
+    default:
+      break
+    }
+  }
+
+  /// Re-derives the Compute Mode label from the three fields after a manual
+  /// edit, so the picker never claims a mode the fields contradict.
+  private func syncComputeMode() {
+    let a = config.config.activations
+    let v = config.config.verifyRows
+    let c = config.config.cachedStates
+    if a == "bf16", v == "all", c == "exact" {
+      config.config.computeMode = "deterministic"
+    } else if a == nil, v == nil, c == nil {
+      config.config.computeMode = "balanced"
+    } else {
+      config.config.computeMode = "custom"
+    }
+  }
+
+  private func setLoopAdapter(_ path: String?) {
+    config.config.loopAdapter = path
+    // Auto-detected from the path: a folder whose manifest validates is the
+    // loop being on, and clearing the folder turns it off. A manual
+    // toggle-off keeps the folder so the loop returns without retyping.
+    let enabled = SplashProcess.sanitizedLoopAdapter(path) != nil
+    config.config.loopAdapterEnabled = enabled
+    config.config.profilesByModel[config.config.model]?.loopAdapter = path
+    config.config.profilesByModel[config.config.model]?.loopAdapterEnabled = enabled
+  }
+
+  private func chooseLoopAdapter() {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.allowsMultipleSelection = false
+    panel.message = "Choose a Looped Qwen4 adapter folder"
+    panel.prompt = "Choose"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    setLoopAdapter(url.path)
+  }
+
+  private var loopAdapterWarning: String? {
+    guard config.config.loopAdapterEnabled else { return nil }
+    guard let raw = config.config.loopAdapter, !raw.isEmpty else {
+      return "Loop is on but no folder is set"
+    }
+    if SplashProcess.sanitizedLoopAdapter(raw) == nil {
+      return "Folder must contain loop_adapter_mlx.json"
+    }
+    if !process.launchArgs.contains("--loop-adapter") {
+      return "Passed only on splash 1.7.7+"
+    }
+    return nil
+  }
+
+  // The looped variant only exists over a Qwen4-35B-A3B target, so the row
+  // appears only when the served model is that family.
+  /// The looped variant over a Qwen4-35B-A3B target: switch, folder and the
+  /// download hint. Shown only when the served model is that family.
+  private var loopCard: some View {
+    card("Looped Qwen4 (Qwen4-35B-A3B target)") {
+      VStack(alignment: .leading, spacing: 10) {
+        toggleRow(
+          "Enable Loop Adapter",
+          config.config.loopAdapterEnabled
+            ? "Middle layers loop over the target · --loop-adapter"
+            : "Off · the folder is kept for later",
+          warning: loopAdapterWarning,
+          isOn: Binding(
+            get: { config.config.loopAdapterEnabled },
+            set: {
+              config.config.loopAdapterEnabled = $0
+              config.config.profilesByModel[config.config.model]?.loopAdapterEnabled = $0
+            }
+          ),
+          help:
+            "The switch, not the folder, decides whether --loop-adapter reaches the server. Turning it off keeps the folder so the loop returns without retyping the path."
+        )
+        formRow(
+          "Adapter folder",
+          "Looped-Qwen4-35B-A3B bundle · validated for loop_adapter_mlx.json",
+          help:
+            "Passed as --loop-adapter (splash 1.7.7+). The folder holds loop_adapter_mlx.json and its .safetensors, as Looped-Qwen4-35B-A3B ships them; upstream runs the loop's middle layers two or three times per token over the Qwen4-35B-A3B target, with the KV and state of each pass. The T=2 bundle (mlx/default_t2) trades a little quality for fewer passes. Stored per model, so switching models never passes a Qwen4-only adapter to another target. Takes effect after Restart Server (⌘R). Remove any --loop-adapter from Extra Serve Args to avoid a second path."
+        ) {
+          HStack(spacing: 6) {
+            TextField(
+              "Adapter folder",
+              text: Binding(
+                get: { config.config.loopAdapter ?? "" },
+                set: { value in
+                  let trimmed = value.trimmingCharacters(in: .whitespaces)
+                  setLoopAdapter(trimmed.isEmpty ? nil : trimmed)
+                }
+              )
+            )
+            .zoomField()
+            .frame(width: 200 * uiScale, alignment: .trailing)
+            Button {
+              chooseLoopAdapter()
+            } label: {
+              Image(systemName: "folder")
+                .foregroundStyle(.secondary)
+                .frame(width: 18 * uiScale, height: 18 * uiScale)
+            }
+            .buttonStyle(.plain)
+            .help("Choose an adapter folder")
+          }
+        }
+
+        // The bundle is two files the HF web UI only downloads one at a time,
+        // so the terminal command is the practical path and the chip spares
+        // transcription errors. No download happens in the app: its only peer
+        // is the local splash server.
+        VStack(alignment: .leading, spacing: 4) {
+          HStack {
+            Text("DOWNLOAD INSTRUCTIONS")
+              .font(f(.caption2, .bold))
+              .foregroundStyle(.secondary)
+            Spacer()
+            Button {
+              NSPasteboard.general.clearContents()
+              NSPasteboard.general.setString(Self.loopAdapterCommand, forType: .string)
+            } label: {
+              HStack(spacing: 3) {
+                Image(systemName: "doc.on.doc")
+                Text("Copy")
+              }
+              .font(f(.caption2, .medium))
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+            }
+            .buttonStyle(.plain)
+          }
+          Text(Self.loopAdapterCommand)
+            .font(f(.caption, nil, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(6)
+            .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
+          // hf download keeps repo paths, so the manifest lands one level
+          // down and that subfolder — not the --local-dir — is the pick.
+          Text("Lands in mlx/default_t3/ inside it — pick that subfolder above")
+            .font(f(.caption2))
+            .foregroundStyle(.tertiary)
+        }
+      }
+    }
+  }
+
+  /// The Looped-Qwen4 bundle splash's MLX engine loads, exactly as the
+  /// adapter repo ships it. `\\` keeps the shell line continuations.
+  static let loopAdapterCommand = """
+    hf download sliderforthewin/Looped-Qwen4-35B-A3B \\
+      --include "mlx/default_t3/*" \\
+      --local-dir "$HOME/Library/Application Support/SplashControl/loop-adapters/qwen4-t3"
+    """
+
   // MARK: - Sub-Tab 1: Hardware Presets
 
   private var presetsCard: some View {
@@ -220,7 +395,7 @@ struct SettingsView: View {
       VStack(alignment: .leading, spacing: 10) {
         HStack(spacing: 10) {
           ForEach(presets) { preset in
-            let isActive = preset.isCustom ? isCustomActive : preset.matches(config.config)
+            let isActive = preset.matches(config.config)
             Button {
               withAnimation(.easeInOut(duration: 0.15)) {
                 preset.apply(to: &config.config)
@@ -277,7 +452,6 @@ struct SettingsView: View {
               )
             }
             .buttonStyle(.plain)
-            .disabled(preset.isCustom)
             .help(preset.detail)
           }
         }
@@ -294,17 +468,11 @@ struct SettingsView: View {
   }
 
   private var presets: [HardwarePreset] {
-    HardwarePreset.choices(physicalGiB: physicalGiB) + [HardwarePreset.custom(config.config)]
-  }
-
-  private var isCustomActive: Bool {
-    !presets.dropLast().contains { $0.matches(config.config) }
+    HardwarePreset.choices(physicalGiB: physicalGiB)
   }
 
   private var presetsFootnote: String {
-    isCustomActive
-      ? "Your settings differ from both presets. They apply on the next server start."
-      : "Presets set max memory, context and the disk tier. Applied on next server start."
+    "Presets cap engine RAM and leave headroom for other apps · applied after Restart Server (⌘R)."
   }
 
   // MARK: - Sub-Tab 1: Memory & Concurrency
@@ -399,6 +567,30 @@ struct SettingsView: View {
   private var computeCard: some View {
     card("Precision & compute") {
       VStack(alignment: .leading, spacing: 10) {
+        formRow(
+          "Compute Mode",
+          "Balanced · auto activations and verification, compact cache",
+          help:
+            "A quality/parity choice, not a hardware tier. Balanced uses server defaults, so activations and verification stay auto and cached states stay compact. Deterministic sets bf16 activations, verifies all draft rows and keeps exact cached states — reproducible output, but pair it with a fresh cache directory."
+        ) {
+          Picker(
+            "",
+            selection: Binding(
+              get: { config.config.computeMode },
+              set: { applyComputeMode($0) }
+            )
+          ) {
+            Text("Balanced").tag("balanced")
+            Text("Deterministic").tag("deterministic")
+            Text("Custom").tag("custom")
+          }
+          .pickerStyle(.menu)
+          .controlSize(uiScale.zoomedControlSize(base: .regular))
+          .font(f(size: 13))
+          .labelsHidden()
+          .frame(width: 190 * uiScale, alignment: .trailing)
+        }
+
         // Weights Format (splash 1.7.4+)
         formRow(
           "Weights Format",
@@ -481,7 +673,10 @@ struct SettingsView: View {
             "",
             selection: Binding(
               get: { config.config.cachedStates ?? "int8" },
-              set: { config.config.cachedStates = $0 == "int8" ? nil : $0 }
+              set: {
+                config.config.cachedStates = $0 == "int8" ? nil : $0
+                syncComputeMode()
+              }
             )
           ) {
             Text("INT8 (Compact, Default)").tag("int8")
@@ -504,7 +699,10 @@ struct SettingsView: View {
             "",
             selection: Binding(
               get: { config.config.activations ?? "" },
-              set: { config.config.activations = $0.isEmpty ? nil : $0 }
+              set: {
+                config.config.activations = $0.isEmpty ? nil : $0
+                syncComputeMode()
+              }
             )
           ) {
             Text("Default (Server)").tag("")
@@ -531,7 +729,10 @@ struct SettingsView: View {
             "",
             selection: Binding(
               get: { config.config.verifyRows ?? "auto" },
-              set: { config.config.verifyRows = $0 == "auto" ? nil : $0 }
+              set: {
+                config.config.verifyRows = $0 == "auto" ? nil : $0
+                syncComputeMode()
+              }
             )
           ) {
             Text("Auto (Default)").tag("auto")
@@ -847,7 +1048,7 @@ struct SettingsView: View {
         formRow(
           "Reasoning Effort", "Default thinking depth for chat clients · blank = model template",
           help:
-            "Passed as --default-reasoning-effort. Shapes the prompt via the chat template; a model whose template ignores it is unaffected."
+            "Passed as --default-reasoning-effort. Shapes the prompt via the chat template; a model whose template ignores it is unaffected. Upstream's off alias is accepted and stored as none, which older binaries also accept."
         ) {
           Picker(
             "",
@@ -858,7 +1059,7 @@ struct SettingsView: View {
           ) {
             Text("Model Template").tag("")
             ForEach(SplashConfig.reasoningEffortValues, id: \.self) { v in
-              Text(v.capitalized).tag(v)
+              Text(v == "none" ? "Off (None)" : v.capitalized).tag(v)
             }
           }
           .pickerStyle(.menu)
@@ -1024,7 +1225,7 @@ struct SettingsView: View {
   }
 
   private var activePresetName: String {
-    presets.dropLast().first { $0.matches(config.config) }?.title ?? "Custom"
+    presets.first { $0.matches(config.config) }?.title ?? "Custom"
   }
 }
 
@@ -1072,86 +1273,96 @@ struct HardwarePreset: Identifiable {
   let maxMemory: String
   let maxContext: String
   let maxCacheDisk: String?
-  /// The custom card renders what is configured, so applying it is a no-op.
-  let isCustom: Bool
 
-  /// Sizing for a host with `gib` GiB of unified memory. The host decides the
-  /// tier; `nil` (no server, and `ProcessInfo` unreadable) takes the documented
-  /// smallest tier rather than guessing a large one.
+  /// The middle tier, and the host-derived default. Sizing for a host with
+  /// `gib` GiB of unified memory; `nil` takes the smallest documented tier
+  /// rather than guessing a large one.
   static func recommended(physicalGiB gib: Double?) -> HardwarePreset {
-    let (memory, context, disk, tagline): (String, String, String?, String)
-    // Unknown host takes the 24 GB tier: the smallest one we document, so a
-    // budget that cannot fit is not something we hand out. `ProcessInfo` is
-    // not documented never to fail, hence the fallback.
-    let gib = gib ?? 24
-    switch gib {
-    // Below 32 GiB the budget is headroom arithmetic, not a fixed figure:
-    // `gib - 8` is 16G on a 24 GiB Mac, and it keeps the tier honest on a
-    // 16 GiB host, where a flat 16G would be the whole machine.
+    let (memory, context, disk): (String, String, String?)
+    let host = gib ?? 24
+    switch host {
     case ..<32:
-      (memory, context, disk, tagline) = (
-        "\(Int(gib - 8))G", "64K", "10G",
-        gib <= 24 ? "Optimized for 24 GB" : "Tight fit for 16 GB"
-      )
-    // Taglines stay short on purpose: they sit beside the title in a ~270 pt
-    // card, and `Recommended for this Mac (64 GB)` truncated to
-    // `Recommended for this Ma…`. The full host size is in the tooltip.
-    case ..<48: (memory, context, disk, tagline) = ("24G", "64K", "5G", "Optimized · 32/36 GB")
-    case ..<60: (memory, context, disk, tagline) = ("36G", "128K", "10G", "Recommended · 48 GB")
-    case ..<80: (memory, context, disk, tagline) = ("52G", "128K", "10G", "Recommended · 64 GB")
-    default: (memory, context, disk, tagline) = ("80G", "128K", "16G", "Max performance · 96 GB+")
+      memory = "\(Int(host - 8))G"
+      context = "64K"
+      disk = "10G"
+    case ..<48:
+      memory = "24G"
+      context = "64K"
+      disk = "5G"
+    case ..<60:
+      memory = "36G"
+      context = "128K"
+      disk = "10G"
+    case ..<80:
+      memory = "52G"
+      context = "128K"
+      disk = "10G"
+    default:
+      memory = "80G"
+      context = "128K"
+      disk = "16G"
     }
-    let ram = String(format: "%.0f GB", gib)
+    return preset(
+      id: "balanced", title: "Balanced", icon: "checkmark.seal", memory: memory,
+      context: context, disk: disk, gib: gib,
+      note: "Leaves \(headroom(memory, gib: gib)) GiB for macOS and other apps.")
+  }
+
+  /// Gives more of the Mac to splash: 4 GiB above Balanced, a 256K window and
+  /// a larger SSD tier. Headroom stays visible in the card and its tooltip.
+  static func performance(physicalGiB gib: Double?) -> HardwarePreset {
+    let base = recommended(physicalGiB: gib)
+    return preset(
+      id: "performance", title: "Performance", icon: "bolt.fill",
+      memory: shifted(base.maxMemory, by: 4), context: "256K", disk: "16G", gib: gib,
+      note:
+        "Largest window and SSD tier; \(headroom(shifted(base.maxMemory, by: 4), gib: gib)) GiB left for other apps."
+    )
+  }
+
+  /// Keeps more RAM for other apps: 8 GiB below Balanced, a 64K window and
+  /// the standard SSD tier. Floored at 12G so a small host still fits a model.
+  static func conservative(physicalGiB gib: Double?) -> HardwarePreset {
+    let base = recommended(physicalGiB: gib)
+    let memory = shifted(base.maxMemory, by: -8)
+    return preset(
+      id: "conservative", title: "Conservative", icon: "leaf.fill",
+      memory: memory, context: "64K", disk: "10G", gib: gib,
+      note: "Smallest engine budget; \(headroom(memory, gib: gib)) GiB stays with other apps.")
+  }
+
+  private static func shifted(_ memory: String, by delta: Int) -> String {
+    let cap = Int(memory.dropLast()) ?? 12
+    return "\(max(12, cap + delta))G"
+  }
+
+  private static func headroom(_ memory: String, gib: Double?) -> Int {
+    let cap = Double(memory.dropLast()) ?? 0
+    return Int(max(0, (gib ?? 24) - cap))
+  }
+
+  private static func preset(
+    id: String, title: String, icon: String, memory: String, context: String,
+    disk: String?, gib: Double?, note: String
+  ) -> HardwarePreset {
+    let ram = String(format: "%.0f GiB", gib ?? 24)
     return HardwarePreset(
-      id: "recommended",
-      title: "Recommended",
-      tagline: tagline,
-      icon: "checkmark.seal",
+      id: id,
+      title: title,
+      tagline: "\(headroom(memory, gib: gib)) GiB headroom",
+      icon: icon,
       specSummary: "\(memory) RAM · \(context) ctx · \(disk.map { "\($0) disk" } ?? "tier off")",
       detail: "--max-memory \(memory) --max-context \(context)"
         + (disk.map { " --max-cache-disk \($0)" } ?? ", disk tier off")
-        + ". Sized from this Mac's \(ram) of unified memory, leaving host headroom "
-        + "for macOS — the 4-bit models need at least 36 GB (48 GB recommended) per the "
-        + "splash README, and a request in service still takes the memory it needs "
-        + "within --max-memory.",
-      maxMemory: memory, maxContext: context, maxCacheDisk: disk, isCustom: false)
+        + ". Sized from \(ram) of unified memory. \(note) "
+        + "The engine cap is not a reservation: a request in service still takes "
+        + "what it needs within --max-memory.",
+      maxMemory: memory, maxContext: context, maxCacheDisk: disk)
   }
 
-  /// Smallest footprint that still serves a real request. For running a heavy
-  /// IDE, a browser and a build alongside the model.
-  static let minimal = HardwarePreset(
-    id: "minimal",
-    title: "Minimal",
-    tagline: "Smallest footprint",
-    icon: "leaf.fill",
-    specSummary: "18G RAM · 32K ctx · tier off",
-    detail: "--max-memory 18G --max-context 32K, disk tier off. Leaves the machine to "
-      + "everything else it is running. Costs long-context work and cache reuse, and "
-      + "the tier is off so nothing is kept on SSD between requests.",
-    maxMemory: "18G", maxContext: "32K", maxCacheDisk: nil, isCustom: false)
-
-  /// The third card: whatever is actually configured, so a diverged config is
-  /// visible as numbers rather than as the absence of a highlight.
-  static func custom(_ config: SplashConfig) -> HardwarePreset {
-    let memory = config.maxMemory?.isEmpty == false ? config.maxMemory! : "auto"
-    let context = config.maxContext?.isEmpty == false ? config.maxContext! : "auto"
-    let disk = config.maxCacheDisk?.isEmpty == false ? config.maxCacheDisk! : "off"
-    return HardwarePreset(
-      id: "custom",
-      title: "Custom",
-      tagline: "Your settings, unchanged",
-      icon: "slider.horizontal.3",
-      specSummary: "\(memory) RAM · \(context) ctx · \(disk) disk",
-      detail: "These are your configured values: --max-memory \(memory), "
-        + "--max-context \(context), --max-cache-disk \(disk). Editing any field above "
-        + "lands here. The server reads its flags only at launch, so a running server "
-        + "keeps the values it was started with until Restart Server.",
-      maxMemory: memory, maxContext: context, maxCacheDisk: disk, isCustom: true)
-  }
-
-  /// The two presets a click can apply. The custom card is not among them.
+  /// The three headroom tiers a click can apply.
   static func choices(physicalGiB gib: Double?) -> [HardwarePreset] {
-    [recommended(physicalGiB: gib), minimal]
+    [performance(physicalGiB: gib), recommended(physicalGiB: gib), conservative(physicalGiB: gib)]
   }
 
   func apply(to config: inout SplashConfig) {
@@ -1165,15 +1376,13 @@ struct HardwarePreset: Identifiable {
   /// `SplashLog.shared` is process-global, so calling `apply` from the check
   /// suite would rotate a running install's real logs.
   func set(on config: inout SplashConfig) {
-    guard !isCustom else { return }
     config.maxMemory = maxMemory
     config.maxContext = maxContext
     config.maxCacheDisk = maxCacheDisk
   }
 
   func matches(_ config: SplashConfig) -> Bool {
-    !isCustom
-      && config.maxMemory == maxMemory
+    config.maxMemory == maxMemory
       && config.maxContext == maxContext
       && (config.maxCacheDisk ?? nil) == maxCacheDisk
   }
@@ -1339,10 +1548,10 @@ enum SettingsValidator {
     guard tokens >= 4096 else {
       return Verdict(ok: false, text: "Below 4K tokens — no request would fit")
     }
-    guard tokens <= 1_010_000 else {
+    guard tokens <= 1_048_576 else {
       return Verdict(
         ok: false,
-        text: "Above 1010K — the server's YaRN ceiling; splash refuses it at launch")
+        text: "Above 1048576 — the server's context ceiling; splash refuses it at launch")
     }
     return Verdict(ok: true, text: "Window: " + String(Int(tokens)) + " tokens")
   }

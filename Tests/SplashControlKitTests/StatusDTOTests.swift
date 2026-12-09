@@ -267,3 +267,12 @@ func status175FixtureDecodes() throws {
   #expect(s.disk?.weightsReadBytes != nil)
   #expect(s.disk?.spilledKvReadBytes != nil)
 }
+
+@Test("1.7.7 fixture decodes on the schema-8 DTO")
+func status177FixtureDecodes() throws {
+  let s = try JSONDecoder().decode(StatusDTO.self, from: try fixture("status_schema8_1_7_7.json"))
+  #expect(s.ready == true)
+  #expect(s.kvSpill != nil)
+  #expect(s.requests?.timedOut != nil)
+  #expect(s.cache?.tokenHitRate != nil)
+}
