@@ -600,6 +600,17 @@ final class TrayController: NSObject, NSMenuDelegate {
   }
   @objc private func restartAction() {
     guard !process.isBusy else { return }
+    if stats.hasActiveRequests {
+      NSApp.activate(ignoringOtherApps: true)
+      let alert = NSAlert()
+      alert.alertStyle = .warning
+      alert.messageText = "Restart server while requests are running?"
+      alert.informativeText =
+        "The current model is processing requests. Restarting stops it, discards in-flight work and cached prefixes, and starts the configured model again."
+      alert.addButton(withTitle: "Restart Anyway")
+      alert.addButton(withTitle: "Cancel")
+      guard alert.runModal() == .alertFirstButtonReturn else { return }
+    }
     // A restart launches the *configured* model. If something else is
     // actually serving — a model started by hand — that is a swap, so ask
     // before destroying it rather than doing it silently.
@@ -639,6 +650,7 @@ final class TrayController: NSObject, NSMenuDelegate {
     NSWorkspace.shared.open(url)
   }
   @objc private func settingsAction() { openSettings() }
+  /// UI restart keeps the server up, so it needs no activity confirmation.
   @objc private func restartUIAction() { requestRestart() }
   @objc private func quitAction() { requestQuit() }
 

@@ -733,6 +733,20 @@ final class StatsModel: ObservableObject {
   ///
   /// Since 1.2.0 the engine unwires every buffer and frees the weights ten
   /// minutes after the last request, restoring them on the next one (measured
+  /// In-flight work from /status's live scheduler gauges, never from
+  /// `current_*_batch` or `frontend.active` (neither is a live in-flight count).
+  nonisolated static func inFlight(_ status: StatusDTO) -> Bool {
+    (status.scheduler?.queued ?? 0) > 0
+      || (status.scheduler?.prefilling ?? 0) > 0
+      || (status.scheduler?.decoding ?? 0) > 0
+  }
+
+  /// True only while the server is ready, fresh, and processing requests.
+  var hasActiveRequests: Bool {
+    guard let s = latest, s.ready == true, s.transport?.statusStale != true else { return false }
+    return Self.inFlight(s)
+  }
+
   /// 600 s exactly, and a sub-2 s restore on this host). While that state
   /// holds, `memory_actual.current_bytes` sits near the KV/state floor instead
   /// of near `peak_bytes`, so every "x% of budget" figure derived from it

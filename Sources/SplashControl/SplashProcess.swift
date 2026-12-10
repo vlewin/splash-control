@@ -104,6 +104,9 @@ final class SplashProcess: ObservableObject {
   /// dropped on exactly the spawn where they set it. The only consumer is
   /// `buildLaunchArgs`, so the only correct place to resolve it is the spawn.
   private var serveFlags: Set<String> = []
+  /// `--kv-format` exists in older releases too, so the flag name alone cannot
+  /// prove NVFP4 support. The value appears only in 1.8.0's `serve --help`.
+  private var serveSupportsNVFP4 = false
 
   private var process: Process?
   private var config: SplashConfig
@@ -184,6 +187,7 @@ final class SplashProcess: ObservableObject {
     "--default-reasoning-effort", "--disable-ane", "--state-format", "--cached-states", "--weights",
     "--max-concurrent-requests", "--allow-idle-sleep", "--expert-memory", "--ple-memory",
     "--sparse-kv-memory", "--verify-rows", "--activations", "--model-dir", "--loop-adapter",
+    "--strict-thinking", "--ple-file-cache",
   ]
 
   /// Fills `serveFlags` from the binary about to be exec'd. Runs once per spawn
@@ -192,7 +196,9 @@ final class SplashProcess: ObservableObject {
   private func probeServeFlags(binary: String) {
     let args: [String] =
       binary == "/usr/bin/env" ? ["splash", "serve", "--help"] : ["serve", "--help"]
-    serveFlags = Self.capture(binary: binary, args: args).map(Self.longFlags) ?? []
+    let help = Self.capture(binary: binary, args: args)
+    serveFlags = help.map(Self.longFlags) ?? []
+    serveSupportsNVFP4 = help?.contains("nvfp4") ?? false
   }
 
   /// Which gated flags this config wants *and* the binary advertises. Logged so
@@ -249,7 +255,9 @@ final class SplashProcess: ObservableObject {
 
   /// Mirrors `splash serve --help`; nil/empty config values are omitted
   /// so the server's own defaults (SPLASH_PORT, SPLASH_API_KEY, …) apply.
-  var launchArgs: [String] { Self.buildLaunchArgs(config, supports: serveFlags) }
+  var launchArgs: [String] {
+    Self.buildLaunchArgs(config, supports: serveFlags, supportsNVFP4: serveSupportsNVFP4)
+  }
 
   /// The environment the child gets: PATH widened for a GUI launch (launchd
   /// hands apps a minimal one), plus the API key. The key travels here and not
@@ -268,6 +276,7 @@ final class SplashProcess: ObservableObject {
 
   /// Whether the probed binary accepts `--disable-ane` (splash 1.3.0+).
   var supportsDisableAne: Bool { serveFlags.contains("--disable-ane") }
+  var supportsNVFP4: Bool { serveSupportsNVFP4 }
 
   /// The exact command `start()` will run — surfaced in Settings so the user
   /// can see (and copy) what the app applies.
@@ -311,7 +320,7 @@ final class SplashProcess: ObservableObject {
   /// wrong flag here is invisible until the server refuses to start.
   /// The API key is deliberately absent: it travels in the environment.
   nonisolated static func buildLaunchArgs(
-    _ cfg: SplashConfig, supports: Set<String> = []
+    _ cfg: SplashConfig, supports: Set<String> = [], supportsNVFP4: Bool = false
   ) -> [String] {
     var args = ["serve", "--model", cfg.model, "--port", String(cfg.port)]
     // A model in the Hugging Face cache that was never installed is served
@@ -321,7 +330,13 @@ final class SplashProcess: ObservableObject {
     }
     if let m = cfg.maxMemory, !m.isEmpty { args += ["--max-memory", m] }
     if let c = cfg.maxContext, !c.isEmpty { args += ["--max-context", c] }
-    if let f = cfg.kvFormat, !f.isEmpty { args += ["--kv-format", f] }
+    if let f = cfg.kvFormat, !f.isEmpty {
+      // NVFP4 is Qwen4-35B-A3B-only and 1.8.0-only. The profile keeps it per
+      // model, but a hand-edited file must not hand it to another target.
+      if f != "nvfp4" || (SplashConfig.isQwen4Family(cfg.model) && supportsNVFP4) {
+        args += ["--kv-format", f]
+      }
+    }
     if let sf = cfg.stateFormat, !sf.isEmpty, supports.contains("--state-format") {
       args += ["--state-format", sf]
     }
@@ -411,6 +426,9 @@ final class SplashProcess: ObservableObject {
     {
       args += ["--default-reasoning-effort", e]
     }
+    if cfg.strictThinking, supports.contains("--strict-thinking") {
+      args += ["--strict-thinking"]
+    }
     // Streaming stores and draft verification (splash 1.4.0+). Same gate as
     // the flags above: an older binary rejects them outright under strict
     // parse_args, and a malformed size is an exit 2 rather than a warning.
@@ -440,6 +458,9 @@ final class SplashProcess: ObservableObject {
       supports.contains("--activations")
     {
       args += ["--activations", acts]
+    }
+    if cfg.pleFileCache, supports.contains("--ple-file-cache") {
+      args += ["--ple-file-cache", "on"]
     }
     if let extra = cfg.extraArgs, !extra.isEmpty {
       args += extra.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
