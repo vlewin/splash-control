@@ -455,3 +455,49 @@ func ancestorPIDsWalk() {
   }
   #expect(pids == [42, 7])
 }
+
+@Test("NVFP4 is captured per model, survives a save, and never reaches another target")
+func nvfp4ProfileRoundTrip() throws {
+  var cfg = SplashConfig()
+  cfg.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+  cfg.kvFormat = "nvfp4"
+  let qwen = ModelProfile.capturing(cfg)
+  let decoded = try JSONDecoder().decode(ModelProfile.self, from: JSONEncoder().encode(qwen))
+  #expect(decoded.kvFormat == "nvfp4")
+  cfg.model = "other/model"
+  cfg.kvFormat = nil
+  #expect(ModelProfile.capturing(cfg).kvFormat == nil)
+}
+
+@Test("NVFP4 reaches argv only for Qwen4 on a binary that advertises it")
+func nvfp4ArgGate() {
+  var cfg = SplashConfig()
+  cfg.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+  cfg.kvFormat = "nvfp4"
+  #expect(SplashProcess.buildLaunchArgs(cfg, supportsNVFP4: true).contains("nvfp4"))
+  #expect(!SplashProcess.buildLaunchArgs(cfg).contains("nvfp4"))
+  cfg.model = "other/model"
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supportsNVFP4: true).contains("nvfp4"))
+}
+
+@Test("strict thinking and PLE file cache are gated on the binary's flags")
+func newServeFlagGates() {
+  var cfg = SplashConfig()
+  cfg.strictThinking = true
+  cfg.pleFileCache = true
+  let plain = SplashProcess.buildLaunchArgs(cfg)
+  #expect(!plain.contains("--strict-thinking"))
+  #expect(!plain.contains("--ple-file-cache"))
+  let gated = SplashProcess.buildLaunchArgs(
+    cfg, supports: ["--strict-thinking", "--ple-file-cache"])
+  #expect(gated.contains("--strict-thinking"))
+  #expect(gated.contains("--ple-file-cache"))
+  #expect(gated.contains("on"))
+}
+
+@Test("new server flags default off in an older config")
+func newServeFlagDefaults() throws {
+  let cfg = try JSONDecoder().decode(SplashConfig.self, from: Data("{}".utf8))
+  #expect(!cfg.strictThinking)
+  #expect(!cfg.pleFileCache)
+}

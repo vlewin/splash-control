@@ -13,6 +13,9 @@ struct ModelProfile: Codable, Equatable {
   var pleMemory: String? = nil
   var sparseKvMemory: String? = nil
   var cachedStates: String? = nil
+  /// `--kv-format`; "nvfp4" is Qwen4-only. Per model so a switch cannot carry
+  /// it to a target upstream does not support. nil = int8 (server default).
+  var kvFormat: String? = nil
   var reasoningEffort: String? = nil
   var languageOnly: Bool = false
   var loopAdapter: String? = nil
@@ -28,6 +31,7 @@ struct ModelProfile: Codable, Equatable {
       pleMemory: config.pleMemory,
       sparseKvMemory: config.sparseKvMemory,
       cachedStates: config.cachedStates,
+      kvFormat: config.kvFormat,
       reasoningEffort: config.reasoningEffort,
       languageOnly: config.languageOnly,
       loopAdapter: config.loopAdapter,
@@ -43,6 +47,7 @@ struct ModelProfile: Codable, Equatable {
     config.pleMemory = pleMemory
     config.sparseKvMemory = sparseKvMemory
     config.cachedStates = cachedStates
+    config.kvFormat = kvFormat
     config.reasoningEffort = reasoningEffort
     config.languageOnly = languageOnly
     config.loopAdapter = loopAdapter
@@ -65,6 +70,7 @@ extension ModelProfile {
     pleMemory = try k.decodeIfPresent(String.self, forKey: .pleMemory)
     sparseKvMemory = try k.decodeIfPresent(String.self, forKey: .sparseKvMemory)
     cachedStates = try k.decodeIfPresent(String.self, forKey: .cachedStates)
+    kvFormat = try k.decodeIfPresent(String.self, forKey: .kvFormat)
     reasoningEffort = try k.decodeIfPresent(String.self, forKey: .reasoningEffort)
     languageOnly = try k.decodeIfPresent(Bool.self, forKey: .languageOnly) ?? false
     let adapter = try k.decodeIfPresent(String.self, forKey: .loopAdapter)
@@ -147,6 +153,12 @@ struct SplashConfig: Codable, Equatable {
   /// --allow-idle-sleep`). splash 1.4.0+ only; omitted on an older binary.
   /// Off is the server default: the machine stays awake until the requests end.
   var allowIdleSleep: Bool = false
+  /// Keep a thinking reply inside its thinking block until the close
+  /// (`splash serve --strict-thinking`). Server-wide, splash 1.7.8+.
+  var strictThinking: Bool = false
+  /// Read streamed PLE table scales and biases through the macOS file cache
+  /// (`splash serve --ple-file-cache on`). Server-wide, splash 1.8.0+.
+  var pleFileCache: Bool = false
   /// Space-separated, maps to repeatable --allowed-host
   var allowedHost: String? = nil
   /// e.g. "128M" — --max-request-size; nil = server default
@@ -315,7 +327,7 @@ struct SplashConfig: Codable, Equatable {
     case model, modelDir, port, maxMemory, maxContext, kvFormat, stateFormat, cachedStates, weights,
       maxConcurrentRequests, maxCacheDisk, noWebUI,
       languageOnly,
-      disableAne, allowIdleSleep,
+      disableAne, allowIdleSleep, strictThinking, pleFileCache,
       allowedHost,
       maxRequestSize, maxImagePixels, apiKey, extraArgs, splashPath,
       servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdapterEnabled,
@@ -360,6 +372,8 @@ struct SplashConfig: Codable, Equatable {
     languageOnly = try c.decodeIfPresent(Bool.self, forKey: .languageOnly) ?? d.languageOnly
     disableAne = try c.decodeIfPresent(Bool.self, forKey: .disableAne) ?? d.disableAne
     allowIdleSleep = try c.decodeIfPresent(Bool.self, forKey: .allowIdleSleep) ?? d.allowIdleSleep
+    strictThinking = try c.decodeIfPresent(Bool.self, forKey: .strictThinking) ?? d.strictThinking
+    pleFileCache = try c.decodeIfPresent(Bool.self, forKey: .pleFileCache) ?? d.pleFileCache
     allowedHost = try c.decodeIfPresent(String.self, forKey: .allowedHost) ?? d.allowedHost
     maxRequestSize = try c.decodeIfPresent(String.self, forKey: .maxRequestSize) ?? d.maxRequestSize
     maxImagePixels = try c.decodeIfPresent(String.self, forKey: .maxImagePixels) ?? d.maxImagePixels

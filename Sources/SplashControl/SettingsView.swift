@@ -5,10 +5,10 @@ import SwiftUI
 /// Settings, organized across seven compact single-purpose sub-tabs so every
 /// tab fits on laptop displays without vertical scrolling:
 /// - Memory: Hardware presets and RAM/concurrency sizing.
-/// - Compute: Precision, activations, verification, and Neural Engine split.
+/// - Compute: Precision (NVFP4 on Qwen4), PLE file cache, activations, verification, and Neural Engine split.
 /// - Storage: Streaming RAM caches and persistent SSD prefix tier.
 /// - Network: HTTP endpoint, port, auth, allowed hosts, body limits, WebUI.
-/// - Model: Alias, reasoning effort, image pixel limit, language-only toggle;
+/// - Model: Alias, reasoning effort, strict thinking, image pixel limit, language-only toggle;
 ///   plus a Looped Qwen4 section (switch, folder, download hint) on Qwen4 targets.
 /// - App: Login/launch/quit/sleep lifecycle and menu bar / polling preferences.
 /// - CLI: Splash executable override, raw Extra Serve Args, and live command.
@@ -246,6 +246,11 @@ struct SettingsView: View {
     } else {
       config.config.computeMode = "custom"
     }
+  }
+
+  private func setKVFormat(_ value: String?) {
+    config.config.kvFormat = value
+    config.config.profilesByModel[config.config.model]?.kvFormat = value
   }
 
   private func setLoopAdapter(_ path: String?) {
@@ -615,21 +620,30 @@ struct SettingsView: View {
           .frame(width: 190 * uiScale, alignment: .trailing)
         }
 
-        // KV Cache Precision
+        // KV Cache Precision. NVFP4 is Qwen4-only and 1.8.0-only: the row is
+        // shown only when both are true, and the value is stored per model.
         formRow(
-          "KV Cache Precision", "INT8 halves RAM usage; BF16 preserves full precision",
+          "KV Cache Precision",
+          "INT8 halves RAM usage · BF16 keeps full precision · NVFP4 is Qwen4-only",
           help:
-            "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost."
+            "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. Stored per model."
         ) {
           Picker(
             "",
             selection: Binding(
-              get: { config.config.kvFormat ?? "int8" },
-              set: { config.config.kvFormat = $0 == "int8" ? nil : $0 }
+              get: {
+                config.config.kvFormat == "nvfp4"
+                  && !(SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4)
+                  ? "int8" : config.config.kvFormat ?? "int8"
+              },
+              set: { setKVFormat($0 == "int8" ? nil : $0) }
             )
           ) {
             Text("INT8 (Compact, Default)").tag("int8")
             Text("BF16 (Full Precision)").tag("bf16")
+            if SplashConfig.isQwen4Family(config.config.model), process.supportsNVFP4 {
+              Text("NVFP4 (4-bit, Qwen4)").tag("nvfp4")
+            }
           }
           .pickerStyle(.menu)
           .controlSize(uiScale.zoomedControlSize(base: .regular))
@@ -661,6 +675,16 @@ struct SettingsView: View {
           .labelsHidden()
           .frame(width: 190 * uiScale, alignment: .trailing)
         }
+
+        toggleRow(
+          "PLE File Cache",
+          config.config.pleFileCache
+            ? "On · --ple-file-cache on (splash 1.8.0+)"
+            : "Off · streamed PLE rows read uncached",
+          isOn: $config.config.pleFileCache,
+          help:
+            "Reads an MLX checkpoint's streamed PLE scales and biases through the macOS file cache when memory permits, turning a three-read row into one. Outside --max-memory; dropped under pressure. GGUF rows are uncached either way. Requires splash 1.8.0+."
+        )
 
         // Cached States (splash 1.7.0+)
         formRow(
@@ -1068,6 +1092,16 @@ struct SettingsView: View {
           .labelsHidden()
           .frame(width: 190 * uiScale, alignment: .trailing)
         }
+
+        toggleRow(
+          "Strict Thinking",
+          config.config.strictThinking
+            ? "On · --strict-thinking (splash 1.7.8+)"
+            : "Off · a stop token may end a reply inside thinking",
+          isOn: $config.config.strictThinking,
+          help:
+            "Server-wide, not per model: while a reply's thinking block is open, a stop token never ends the output. For reasoning models that end a turn inside their thinking. Requires splash 1.7.8+."
+        )
 
         optionalTextRow(
           "Max Image Pixels", "Maximum image resolution for vision models · blank = server default",
