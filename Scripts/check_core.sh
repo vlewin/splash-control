@@ -2466,6 +2466,7 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/HardwareTelemetry.swift \
   Sources/SplashControl/StatsModel.swift \
   Sources/SplashControl/ModelBenchmark.swift \
+  Sources/SplashControl/BenchmarkArchive.swift \
   Sources/SplashControl/SplashLog.swift \
   Sources/SplashControl/SplashProcess.swift \
   Sources/SplashControl/UpdateManager.swift \
