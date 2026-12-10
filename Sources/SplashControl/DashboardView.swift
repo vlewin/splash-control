@@ -964,6 +964,10 @@ struct DashboardView: View {
       } else {
         Text("Cached prefixes are discarded, so the next request pays a cold prefill.")
       }
+      if stats.hasActiveRequests {
+        Text("Requests are in flight; restarting will interrupt them.")
+          .foregroundStyle(.orange)
+      }
     }
   }
 
