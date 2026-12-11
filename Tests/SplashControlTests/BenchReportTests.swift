@@ -7,8 +7,8 @@ import Testing
 // per-model shape, and a multi-config run groups by (model, config) with the
 // hottest-machine check counting measurement points instead of models.
 
-private let presetA = BenchPreset(id: "pa", name: "A", lanes: 2)
-private let presetB = BenchPreset(id: "pb", name: "B", lanes: 4, kvFormat: "int8")
+private let presetA = BenchPreset(id: "pa", name: "A")
+private let presetB = BenchPreset(id: "pb", name: "B", kvFormat: "int8")
 
 private func stamp(_ preset: BenchPreset) -> BenchmarkParamKey {
   BenchmarkParamKey(
@@ -81,16 +81,16 @@ func multiConfigReport() throws {
   #expect(!text.contains("long context 32K"))
   // One block per measurement point, headed model · preset label.
   #expect(occurrences(text, "\n  prompt") == 4)
-  #expect(text.contains("alpha · A · 2 lanes  mean 100.0 tok/s  ANE split 41%"))
-  #expect(text.contains("alpha · B · 4 lanes · kv int8  mean 100.0 tok/s  ANE off"))
-  #expect(text.contains("beta · A · 2 lanes  mean 100.0 tok/s  ANE on"))
+  #expect(text.contains("alpha · A  mean 100.0 tok/s  ANE split 41%"))
+  #expect(text.contains("alpha · B · kv int8  mean 100.0 tok/s  ANE off"))
+  #expect(text.contains("beta · A  mean 100.0 tok/s  ANE on"))
   // The hottest check counts points: with 4 points the flag lands on the
   // order-3 block — a plan.count-based check would have looked for order 1
   // and flagged the wrong point (or none).
   #expect(occurrences(text, "ran last (hottest)") == 1)
   #expect(
     text.contains(
-      "beta · B · 4 lanes · kv int8  mean 100.0 tok/s  ran last (hottest)  ANE stopped"))
+      "beta · B · kv int8  mean 100.0 tok/s  ran last (hottest)  ANE stopped"))
   #expect(text.contains("(last in order ran on the hottest machine)"))
 }
 
@@ -104,5 +104,5 @@ func multiConfigReportCancelled() throws {
   #expect(occurrences(text, "ran last (hottest)") == 0)
   #expect(!text.contains("(last in order ran on the hottest machine)"))
   // The single point that did run still gets its own verdict and config.
-  #expect(text.contains("alpha · A · 2 lanes  mean 100.0 tok/s"))
+  #expect(text.contains("alpha · A  mean 100.0 tok/s"))
 }

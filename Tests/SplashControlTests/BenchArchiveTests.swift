@@ -165,7 +165,7 @@ func insertKeysMultiConfigRunsOnTheirConfigSet() throws {
 @Test("a row's preset stamps round-trip, and the config id carries the preset id")
 func presetStampRoundTrips() throws {
   var config = sampleConfig()
-  config.preset = BenchPreset(id: "abc-123", name: "loop on", lanes: 2)
+  config.preset = BenchPreset(id: "abc-123", name: "loop on")
   let result = sampleResult(config: config)
   // The row id gains the preset's id: two rows of one model and scenario
   // measured under different presets stay distinct.

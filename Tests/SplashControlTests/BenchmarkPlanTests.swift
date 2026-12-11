@@ -8,7 +8,7 @@ import Testing
 // pre-preset shape, the "Re-run with…" pre-fill mapping, and the Baseline
 // point's summary wording.
 
-private let presetA = BenchPreset(id: "pa", name: "2 lanes", lanes: 2)
+private let presetA = BenchPreset(id: "pa", name: "kv int8", kvFormat: "int8")
 private let presetB = BenchPreset(
   id: "pb", name: "loop on", loopAdapterEnabled: true, loopAdapter: "OWNER/REPO:mlx/default_t3")
 
@@ -50,7 +50,7 @@ func pointsRejectUnsupported() {
       ("mlx-community/Qwen4-35B-A3B", [presetB, ane]),
       ("mlx-community/Qwen3.8-27B-4bit", [ane]),
     ])
-  // llama keeps lanes (universal); loop/nvfp4/ane drop out. The Qwen4 target
+  // llama keeps kv (universal); loop/nvfp4/ane drop out. The Qwen4 target
   // honours the loop variant but has no ANE knob; the 27B honours ANE.
   #expect(
     built.points
@@ -79,7 +79,6 @@ func stampingRule() {
 private var summaryConfig: SplashConfig {
   var config = SplashConfig()
   config.loopAdapterEnabled = false
-  config.maxConcurrentRequests = 2
   config.kvFormat = "int8"
   return config
 }
@@ -90,22 +89,21 @@ func baselineSummaryDerives() {
   #expect(
     BenchmarkEngine.baselineSummary(
       for: "mlx-community/Looped-Qwen4-35B-A3B-4bit", config: summaryConfig)
-      == "loop off · 2 lanes · kv int8")
+      == "loop off · kv int8")
   // Qwen3.8-27B: no loop knob, ANE in — "ane on" while the config disables
   // nothing, "ane off" once it does.
   var config = summaryConfig
   #expect(
     BenchmarkEngine.baselineSummary(for: "mlx-community/Qwen3.8-27B-4bit", config: config)
-      == "2 lanes · kv int8 · ane on")
+      == "kv int8 · ane on")
   config.disableAne = true
   #expect(
     BenchmarkEngine.baselineSummary(for: "mlx-community/Qwen3.8-27B-4bit", config: config)
-      == "2 lanes · kv int8 · ane off")
+      == "kv int8 · ane off")
   // A foreign model: only the universal knobs; unset ones read the server
-  // defaults — 4 lanes, kv int8 — because that is what it runs with.
-  config.maxConcurrentRequests = nil
+  // default — kv int8 — because that is what it runs with.
   config.kvFormat = nil
-  #expect(BenchmarkEngine.baselineSummary(for: "Inkling-small", config: config) == "4 lanes · kv int8")
+  #expect(BenchmarkEngine.baselineSummary(for: "Inkling-small", config: config) == "kv int8")
 }
 
 @Test("baselineSummary: the per-model profile speaks for the model")
@@ -119,11 +117,11 @@ func baselineSummaryProfileWins() {
   #expect(
     BenchmarkEngine.baselineSummary(
       for: "mlx-community/Looped-Qwen4-35B-A3B-4bit", config: config)
-      == "loop on · t3 · 2 lanes · kv nvfp4")
+      == "loop on · t3 · kv nvfp4")
   // The profile of one model never leaks into another row's summary.
   #expect(
     BenchmarkEngine.baselineSummary(for: "mlx-community/Qwen3.6-35B-A3B-4bit", config: config)
-      == "2 lanes · kv int8")
+      == "kv int8")
 }
 
 @Test("baselineSummary: a global nvfp4 never leaks to a model that does not carry it")
@@ -133,13 +131,13 @@ func baselineSummaryNoNvfp4Leak() {
   // Qwen3.6 and the Qwen3.8 Flash carry no nvfp4: the server default reads.
   #expect(
     BenchmarkEngine.baselineSummary(for: "mlx-community/Qwen3.6-35B-A3B-4bit", config: config)
-      == "2 lanes · kv int8")
+      == "kv int8")
   #expect(
     BenchmarkEngine.baselineSummary(
       for: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0", config: config)
-      == "2 lanes · kv int8")
+      == "kv int8")
   // The Qwen4 target carries it, so its own row reads nvfp4.
-  #expect(BenchmarkEngine.baselineSummary(for: qwen4, config: config) == "loop off · 2 lanes · kv nvfp4")
+  #expect(BenchmarkEngine.baselineSummary(for: qwen4, config: config) == "loop off · kv nvfp4")
 }
 
 @Test("baselineSummary: unset settings read the server defaults")
@@ -147,10 +145,10 @@ func baselineSummaryServerDefaults() {
   let config = SplashConfig()
   #expect(
     BenchmarkEngine.baselineSummary(for: "mlx-community/Qwen3.8-27B-4bit", config: config)
-      == "4 lanes · kv int8 · ane on")
+      == "kv int8 · ane on")
   #expect(
     BenchmarkEngine.baselineSummary(for: qwen4, config: config)
-      == "loop off · 4 lanes · kv int8")
+      == "loop off · kv int8")
 }
 
 // MARK: - "Re-run with…" pre-fill mapping

@@ -94,9 +94,6 @@ enum BenchCompare {
       let same = base.loopAdapterEnabled == on && base.loopAdapter == other.loopAdapter
       place(text, same)
     }
-    if let lanes = other.lanes {
-      place("\(lanes) lanes", base.lanes == lanes)
-    }
     if let kv = other.kvFormat {
       place("kv \(kv)", base.kvFormat == kv)
     }

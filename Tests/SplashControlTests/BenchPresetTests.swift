@@ -15,18 +15,18 @@ private let base = BenchKnobs(SplashConfig())
 func summaryDerives() {
   #expect(BenchPreset.defaultPreset.summary == "")
   let full = BenchPreset(
-    id: "x", name: "Fast", loopAdapterEnabled: false, lanes: 2, kvFormat: "int8")
-  #expect(full.summary == "loop off · 2 lanes · kv int8")
+    id: "x", name: "Fast", loopAdapterEnabled: false, kvFormat: "int8")
+  #expect(full.summary == "loop off · kv int8")
   // A nil knob sets nothing and reads as nothing.
-  let sparse = BenchPreset(id: "y", name: "Y", lanes: 4)
-  #expect(sparse.summary == "4 lanes")
+  let sparse = BenchPreset(id: "y", name: "Y", kvFormat: "int8")
+  #expect(sparse.summary == "kv int8")
   // The ANE knob reads "ane on" / "ane off".
   #expect(BenchPreset(id: "z", name: "Z", aneEnabled: false).summary == "ane off")
   #expect(BenchPreset(id: "z", name: "Z", aneEnabled: true).summary == "ane on")
   #expect(
     BenchPreset(
-      id: "w", name: "W", loopAdapterEnabled: true, lanes: 2, kvFormat: "int8",
-      aneEnabled: false).summary == "loop on · 2 lanes · kv int8 · ane off")
+      id: "w", name: "W", loopAdapterEnabled: true, kvFormat: "int8",
+      aneEnabled: false).summary == "loop on · kv int8 · ane off")
 }
 
 @Test("label: the name alone when no knob is set, name plus summary otherwise")
@@ -55,21 +55,20 @@ func loopVariantDerives() {
 func resolveDefaultIsNoOp() {
   let r = BenchmarkEngine.resolvePreset(
     .defaultPreset, model: "llama", base: base,
-    loopAdapterSupported: false, lanesSupported: false, nvfp4Supported: false,
+    loopAdapterSupported: false, nvfp4Supported: false,
     aneSupported: false)
   #expect(r.knobs == base)
   #expect(r.skip == nil)
 }
 
-@Test("resolvePreset: lanes and kv apply when the binary carries them")
+@Test("resolvePreset: kv applies, unset knobs keep the current value")
 func resolveKnobsApply() {
-  let preset = BenchPreset(id: "x", name: "X", lanes: 2, kvFormat: "int8")
+  let preset = BenchPreset(id: "x", name: "X", kvFormat: "int8")
   let r = BenchmarkEngine.resolvePreset(
     preset, model: "llama", base: base,
-    loopAdapterSupported: false, lanesSupported: true, nvfp4Supported: false,
+    loopAdapterSupported: false, nvfp4Supported: false,
     aneSupported: false)
   #expect(r.skip == nil)
-  #expect(r.knobs.lanes == 2)
   #expect(r.knobs.kvFormat == "int8")
   // A knob the preset leaves unset keeps the current value.
   #expect(r.knobs.loopAdapterEnabled == base.loopAdapterEnabled)
@@ -81,7 +80,7 @@ func resolveAneApplies() {
   func resolve(_ ane: Bool?, aneSupported: Bool = true) -> (knobs: BenchKnobs, skip: String?) {
     BenchmarkEngine.resolvePreset(
       BenchPreset(id: "x", name: "X", aneEnabled: ane), model: "mlx-community/Qwen3.8-27B-4bit",
-      base: base, loopAdapterSupported: false, lanesSupported: false,
+      base: base, loopAdapterSupported: false,
       nvfp4Supported: false, aneSupported: aneSupported)
   }
   // "ane on" = the engine decides: no flag; "ane off" = `--disable-ane`.
@@ -97,18 +96,13 @@ func resolveAneApplies() {
 func resolveSkips() {
   func resolve(
     _ preset: BenchPreset, model: String = "llama",
-    loop: Bool = true, lanes: Bool = true, nvfp4: Bool = true
+    loop: Bool = true, nvfp4: Bool = true
   ) -> (knobs: BenchKnobs, skip: String?) {
     BenchmarkEngine.resolvePreset(
       preset, model: model, base: base,
-      loopAdapterSupported: loop, lanesSupported: lanes, nvfp4Supported: nvfp4,
+      loopAdapterSupported: loop, nvfp4Supported: nvfp4,
       aneSupported: true)
   }
-  // Lanes the binary cannot take.
-  let lanesPreset = BenchPreset(id: "x", name: "X", lanes: 2)
-  #expect(resolve(lanesPreset, lanes: false).skip != nil)
-  // Lanes outside the server's 1...8 range.
-  #expect(resolve(BenchPreset(id: "x", name: "X", lanes: 9)).skip != nil)
   // nvfp4 KV on a target that is not Qwen4-family, or a binary without it.
   let nvfp4 = BenchPreset(id: "x", name: "X", kvFormat: "nvfp4")
   #expect(resolve(nvfp4).skip != nil)
@@ -137,7 +131,7 @@ func resolveLoopHappyPath() throws {
     id: "x", name: "X", loopAdapterEnabled: true, loopAdapter: dir.path)
   let r = BenchmarkEngine.resolvePreset(
     preset, model: "looped-qwen4-35b-a3b", base: base,
-    loopAdapterSupported: true, lanesSupported: true, nvfp4Supported: false,
+    loopAdapterSupported: true, nvfp4Supported: false,
     aneSupported: false)
   #expect(r.skip == nil)
   #expect(r.knobs.loopAdapterEnabled == true)
@@ -146,16 +140,16 @@ func resolveLoopHappyPath() throws {
 
 // MARK: - Per-model knob gates
 
-@Test("supportedKnobs: Qwen4 carries loop and nvfp4, every model lanes and kv")
+@Test("supportedKnobs: Qwen4 carries loop and nvfp4, every model kv")
 func supportedKnobsQwen4() {
   let knobs = BenchKnob.supportedKnobs(for: "mlx-community/Looped-Qwen4-35B-A3B-4bit")
-  #expect(knobs == [.loop, .kvNvfp4, .kvFormat, .lanes])
+  #expect(knobs == [.loop, .kvNvfp4, .kvFormat])
 }
 
 @Test("supportedKnobs: Qwen3.8-27B is the only ANE target")
 func supportedKnobsAne() {
   let hyphen = BenchKnob.supportedKnobs(for: "mlx-community/Qwen3.8-27B-4bit")
-  #expect(hyphen == [.kvFormat, .lanes, .ane])
+  #expect(hyphen == [.kvFormat, .ane])
   // The space form and any casing read the same.
   #expect(BenchKnob.supportedKnobs(for: "Qwen3.8 27B") == hyphen)
   #expect(BenchKnob.supportedKnobs(for: "qwen3.8-27b") == hyphen)
@@ -167,8 +161,8 @@ func supportedKnobsAne() {
 
 @Test("supportedKnobs: any other model carries only the universal knobs")
 func supportedKnobsOther() {
-  #expect(BenchKnob.supportedKnobs(for: "Inkling-small") == [.kvFormat, .lanes])
-  #expect(BenchKnob.supportedKnobs(for: "mlx-community/Llama-3.3-70B") == [.kvFormat, .lanes])
+  #expect(BenchKnob.supportedKnobs(for: "Inkling-small") == [.kvFormat])
+  #expect(BenchKnob.supportedKnobs(for: "mlx-community/Llama-3.3-70B") == [.kvFormat])
 }
 
 @Test("usedKnobs: the preset's set knobs read as gate cases")
@@ -176,7 +170,6 @@ func usedKnobsMap() {
   #expect(BenchPreset.defaultPreset.usedKnobs.isEmpty)
   #expect(
     BenchPreset(id: "x", name: "X", kvFormat: "nvfp4").usedKnobs == [.kvFormat, .kvNvfp4])
-  #expect(BenchPreset(id: "x", name: "X", lanes: 2).usedKnobs == [.lanes])
   #expect(
     BenchPreset(
       id: "x", name: "X", loopAdapterEnabled: true, aneEnabled: false
@@ -213,7 +206,7 @@ private let qwen36Model = "mlx-community/Qwen3.6-35B-A3B-4bit"
 private let qwen3827Model = "mlx-community/Qwen3.8-27B-4bit"
 
 private let plainSettings = BenchModelSettings(
-  kvFormat: "int8", lanes: 4, disableAne: false, loopAdapterEnabled: false, loopAdapter: nil)
+  kvFormat: "int8", disableAne: false, loopAdapterEnabled: false, loopAdapter: nil)
 
 private let t3Folder = "/adapters/qwen4-t3/mlx/default_t3"
 
@@ -221,7 +214,6 @@ private let t3Folder = "/adapters/qwen4-t3/mlx/default_t3"
 func settingsProfileWins() {
   var config = SplashConfig()
   config.kvFormat = "bf16"
-  config.maxConcurrentRequests = 2
   var profile = ModelProfile()
   profile.kvFormat = "nvfp4"
   profile.loopAdapterEnabled = true
@@ -229,7 +221,6 @@ func settingsProfileWins() {
   config.profilesByModel[qwen4Model] = profile
   let s = BenchModelSettings.resolve(model: qwen4Model, config: config)
   #expect(s.kvFormat == "nvfp4")
-  #expect(s.lanes == 2)
   #expect(s.loopAdapterEnabled)
   #expect(s.loopAdapter == t3Folder)
 }
@@ -252,7 +243,6 @@ func settingsNoNvfp4Leak() {
 func settingsServerDefaults() {
   let s = BenchModelSettings.resolve(model: qwen3827Model, config: SplashConfig())
   #expect(s.kvFormat == "int8")
-  #expect(s.lanes == 4)
   #expect(s.disableAne == false)
   #expect(s.loopAdapterEnabled == false)
   // The loop state of a model outside the family is not its to carry.
@@ -265,11 +255,10 @@ func settingsServerDefaults() {
 @Test("isEqualToBaseline: every set knob already at the model's value")
 func isEqualToBaselineDerives() {
   #expect(BenchPreset(id: "x", name: "X", kvFormat: "int8").isEqualToBaseline(plainSettings))
-  #expect(BenchPreset(id: "x", name: "X", lanes: 4).isEqualToBaseline(plainSettings))
   #expect(
     BenchPreset(id: "x", name: "X", aneEnabled: false).isEqualToBaseline(
       BenchModelSettings(
-        kvFormat: "int8", lanes: 4, disableAne: true, loopAdapterEnabled: false, loopAdapter: nil)
+        kvFormat: "int8", disableAne: true, loopAdapterEnabled: false, loopAdapter: nil)
     ))
   // One knob moved: the item still changes something.
   #expect(!BenchPreset(id: "x", name: "X", kvFormat: "bf16").isEqualToBaseline(plainSettings))
@@ -283,11 +272,10 @@ func isEqualToBaselineDerives() {
 @Test("reduced: knobs equal to the Baseline drop out of a variant")
 func presetReducedAgainstBaseline() {
   let base = BenchModelSettings(
-    kvFormat: "nvfp4", lanes: 4, disableAne: false, loopAdapterEnabled: false, loopAdapter: nil)
-  let v = BenchPreset(id: "v", name: "v", loopAdapterEnabled: true, lanes: 4, kvFormat: "nvfp4")
+    kvFormat: "nvfp4", disableAne: false, loopAdapterEnabled: false, loopAdapter: nil)
+  let v = BenchPreset(id: "v", name: "v", loopAdapterEnabled: true, kvFormat: "nvfp4")
   let r = v.reduced(against: base)
   #expect(r.kvFormat == nil)
-  #expect(r.lanes == nil)
   #expect(r.loopAdapterEnabled == true)
   #expect(r.summary.hasPrefix("loop on"))
 }

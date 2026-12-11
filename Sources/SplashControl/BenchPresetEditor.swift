@@ -31,7 +31,6 @@ struct BenchPresetEditor: View {
   @State private var loopEnabled: Bool?
   /// The adapter folder, only meaningful while `loopEnabled == true`.
   @State private var loopAdapter: String?
-  @State private var lanes: Int?
   @State private var kvFormat: String?
   @State private var aneEnabled: Bool?
 
@@ -46,7 +45,6 @@ struct BenchPresetEditor: View {
     self.onCancel = onCancel
     _loopEnabled = State(initialValue: editing?.loopAdapterEnabled)
     _loopAdapter = State(initialValue: editing?.loopAdapter)
-    _lanes = State(initialValue: editing?.lanes)
     _kvFormat = State(initialValue: editing?.kvFormat)
     _aneEnabled = State(initialValue: editing?.aneEnabled)
   }
@@ -61,7 +59,7 @@ struct BenchPresetEditor: View {
       id: editing?.id ?? UUID().uuidString, name: editing?.name ?? "",
       loopAdapterEnabled: loopEnabled,
       loopAdapter: loopEnabled == true ? loopAdapter : nil,
-      lanes: lanes, kvFormat: kvFormat, aneEnabled: aneEnabled)
+      kvFormat: kvFormat, aneEnabled: aneEnabled)
   }
 
   var body: some View {
@@ -69,7 +67,6 @@ struct BenchPresetEditor: View {
       if supported.contains(.loop) { loopRow }
       if supported.contains(.ane) { aneRow }
       kvRow
-      lanesRow
       changesRow
       actionsRow
     }
@@ -132,16 +129,6 @@ struct BenchPresetEditor: View {
       FixedSegmented(
         width: nil, titles: ["baseline (\(settings.kvFormat))"] + others,
         values: [String?.none] + others.map { $0 as String? }, selection: $kvFormat
-      )
-    }
-  }
-
-  private var lanesRow: some View {
-    let others = [1, 4, 8].filter { $0 != settings.lanes }
-    return row("Lanes") {
-      FixedSegmented(
-        width: nil, titles: ["baseline (\(settings.lanes))"] + others.map { "\($0)" },
-        values: [Int?.none] + others.map { $0 as Int? }, selection: $lanes
       )
     }
   }

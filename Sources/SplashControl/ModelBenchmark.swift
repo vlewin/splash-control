@@ -686,7 +686,7 @@ final class BenchmarkEngine: ObservableObject {
 
   /// The Baseline point's summary for `model`, from the settings that model
   /// actually runs with (`BenchModelSettings.resolve`), in the preset
-  /// summary's wording ("loop off · 2 lanes · kv int8"). A knob the model
+  /// summary's wording ("loop off · kv int8"). A knob the model
   /// does not support (`BenchKnob.supportedKnobs`) is left out — its loop
   /// state and ANE state are not this model's to vary.
   func baselineSummary(for model: String) -> String {
@@ -703,7 +703,6 @@ final class BenchmarkEngine: ObservableObject {
       parts.append(
         BenchPreset.loopWord(enabled: settings.loopAdapterEnabled, adapter: settings.loopAdapter))
     }
-    parts.append("\(settings.lanes) lanes")
     parts.append("kv \(settings.kvFormat)")
     if supported.contains(.ane) {
       parts.append(settings.disableAne ? "ane off" : "ane on")
@@ -737,7 +736,7 @@ final class BenchmarkEngine: ObservableObject {
   /// Why model-major. No grouping wins on restart *count*: neighbouring
   /// points are distinct cells, so every step of any walk moves at least one
   /// axis, and a moved axis costs one re-spawn (the preset knobs — loop
-  /// adapter, lanes, KV format, ANE — are spawn arguments, a model change
+  /// adapter, KV format, ANE — are spawn arguments, a model change
   /// re-spawns through the tray's sink). What the grouping decides is *when*
   /// the config axis moves: model-major moves it inside one model's block,
   /// where a preset whose knobs the model's settings already carry costs no
@@ -803,8 +802,8 @@ final class BenchmarkEngine: ObservableObject {
   /// Looped-Qwen4 target (`SplashConfig.isQwen4Family`, the family gate the
   /// Settings row uses) over a folder the launch path accepts
   /// (`SplashProcess.sanitizedLoopAdapter`), on a binary that advertises the
-  /// flag — and a preset that asks for lanes or `nvfp4` KV needs a binary and
-  /// target that carry them, and an ANE knob a binary that takes
+  /// flag — and a preset that asks for `nvfp4` KV needs a binary and
+  /// target that carry it, and an ANE knob a binary that takes
   /// `--disable-ane` (1.3.0+; the per-model family gate lives in
   /// `BenchKnob.supportedKnobs`, which the point builder filters through). A
   /// point that cannot honour its preset is marked skipped by the caller; the
@@ -814,7 +813,7 @@ final class BenchmarkEngine: ObservableObject {
   /// refuses.
   nonisolated static func resolvePreset(
     _ preset: BenchPreset, model: String, base: BenchKnobs,
-    loopAdapterSupported: Bool, lanesSupported: Bool, nvfp4Supported: Bool,
+    loopAdapterSupported: Bool, nvfp4Supported: Bool,
     aneSupported: Bool
   ) -> (knobs: BenchKnobs, skip: String?) {
     var knobs = base
@@ -830,14 +829,6 @@ final class BenchmarkEngine: ObservableObject {
         return (base, "this splash binary has no --loop-adapter (needs 1.7.7+)")
       }
     }
-    if let lanes = preset.lanes {
-      guard lanesSupported else {
-        return (base, "this splash binary has no --max-concurrent-requests (needs 1.7.1+)")
-      }
-      guard SplashConfig.maxConcurrentRequestsRange.contains(lanes) else {
-        return (base, "lanes \(lanes) is outside 1...8")
-      }
-    }
     if preset.kvFormat == "nvfp4",
       !(SplashConfig.isQwen4Family(model) && nvfp4Supported)
     {
@@ -851,7 +842,6 @@ final class BenchmarkEngine: ObservableObject {
     knobs.kvFormat = preset.kvFormat ?? base.kvFormat
     knobs.loopAdapterEnabled = preset.loopAdapterEnabled ?? base.loopAdapterEnabled
     knobs.loopAdapter = preset.loopAdapter ?? base.loopAdapter
-    knobs.lanes = preset.lanes ?? base.lanes
     knobs.disableAne = preset.aneEnabled.map { !$0 } ?? base.disableAne
     return (knobs, nil)
   }
@@ -1062,16 +1052,13 @@ final class BenchmarkEngine: ObservableObject {
 
   /// Puts the knob fields back to the base the next model switch expects:
   /// the active model's saved profile (the three profile fields) and the
-  /// run-start lanes and `--disable-ane` (server-wide, never captured into a
+  /// run-start `--disable-ane` (server-wide, never captured into a
   /// profile). No re-spawn — this only keeps `setModel`'s capture from ever
   /// writing a preset override into the outgoing model's profile.
   private func resetPresetKnobs() {
     guard originalKnobs != nil else { return }
     let profile = config.config.profilesByModel[config.config.model] ?? ModelProfile()
     profile.apply(to: &config.config)
-    if let lanes = originalKnobs?.lanes {
-      config.config.maxConcurrentRequests = lanes
-    }
     if let disableAne = originalKnobs?.disableAne {
       config.config.disableAne = disableAne
     }
@@ -1085,7 +1072,6 @@ final class BenchmarkEngine: ObservableObject {
     if knobs.loopAdapterEnabled != base.loopAdapterEnabled {
       config.config.loopAdapterEnabled = knobs.loopAdapterEnabled
     }
-    if knobs.lanes != base.lanes { config.config.maxConcurrentRequests = knobs.lanes }
     if knobs.disableAne != base.disableAne { config.config.disableAne = knobs.disableAne }
   }
 
@@ -1106,7 +1092,6 @@ final class BenchmarkEngine: ObservableObject {
     config.config.kvFormat = knobs.kvFormat
     config.config.loopAdapter = knobs.loopAdapter
     config.config.loopAdapterEnabled = knobs.loopAdapterEnabled
-    config.config.maxConcurrentRequests = knobs.lanes
     config.config.disableAne = knobs.disableAne
     SplashLog.shared.log("bench_presets_restored moved=\(moved)")
     if moved, let serving = stats.latest?.instance?.model {
@@ -1172,7 +1157,6 @@ final class BenchmarkEngine: ObservableObject {
       let resolution = BenchmarkEngine.resolvePreset(
         point.config, model: model, base: base,
         loopAdapterSupported: process.supportsLoopAdapter,
-        lanesSupported: process.supportsMaxConcurrentRequests,
         nvfp4Supported: process.supportsNVFP4,
         aneSupported: process.supportsDisableAne)
       if let skip = resolution.skip {

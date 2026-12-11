@@ -84,35 +84,35 @@ func pointScenarioIdsFilter() {
 // MARK: - Held / changed labels
 
 private let basePreset = BenchPreset(
-  id: "p1", name: "Base", loopAdapterEnabled: false, lanes: 4, kvFormat: "int8")
+  id: "p1", name: "Base", loopAdapterEnabled: false, kvFormat: "int8")
 
 @Test("held/changed: the baseline preset holds everything, changes nothing")
 func configChangeLabelsBaseline() {
   let labels = BenchCompare.configChangeLabels(base: basePreset, to: basePreset)
-  #expect(labels.held == "loop off · 4 lanes · kv int8")
+  #expect(labels.held == "loop off · kv int8")
   #expect(labels.changed == "")
 }
 
 @Test("held/changed: each knob is held or changed on its own")
 func configChangeLabelsPerKnob() {
-  // Only the lanes moved.
-  let lanes = BenchCompare.configChangeLabels(
+  // Only the kv moved.
+  let kvMoved = BenchCompare.configChangeLabels(
     base: basePreset,
-    to: BenchPreset(id: "p2", name: "X", loopAdapterEnabled: false, lanes: 2, kvFormat: "int8"))
-  #expect(lanes.held == "loop off · kv int8")
-  #expect(lanes.changed == "2 lanes")
+    to: BenchPreset(id: "p2", name: "X", loopAdapterEnabled: false, kvFormat: "bf16"))
+  #expect(kvMoved.held == "loop off")
+  #expect(kvMoved.changed == "kv bf16")
   // The loop moved on, to the folder's t3 variant.
   let loop = BenchCompare.configChangeLabels(
     base: basePreset,
     to: BenchPreset(
       id: "p3", name: "X", loopAdapterEnabled: true, loopAdapter: "OWNER/REPO:mlx/default_t3",
-      lanes: 4, kvFormat: "int8"))
-  #expect(loop.held == "4 lanes · kv int8")
+      kvFormat: "int8"))
+  #expect(loop.held == "kv int8")
   #expect(loop.changed == "loop on · t3")
   // A knob the preset leaves unset carries no wording: "leave as current".
   let sparse = BenchCompare.configChangeLabels(
-    base: basePreset, to: BenchPreset(id: "p4", name: "X", lanes: 4))
-  #expect(sparse.held == "4 lanes")
+    base: basePreset, to: BenchPreset(id: "p4", name: "X", kvFormat: "int8"))
+  #expect(sparse.held == "kv int8")
   #expect(sparse.changed == "")
 }
 

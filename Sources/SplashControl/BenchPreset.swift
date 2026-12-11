@@ -29,8 +29,6 @@ struct BenchPreset: Codable, Hashable, Identifiable {
   /// The adapter folder the loop runs from; nil = the current folder. The
   /// folder names the variant ("default_t3" → "t3").
   var loopAdapter: String? = nil
-  /// `--max-concurrent-requests` (1...8); nil = leave as current.
-  var lanes: Int? = nil
   /// `--kv-format`; nil = leave as current.
   var kvFormat: String? = nil
   /// ANE intent: `true` = engine decides (no `--disable-ane`), `false` =
@@ -44,13 +42,12 @@ struct BenchPreset: Codable, Hashable, Identifiable {
   static let defaultPreset = BenchPreset(id: "default", name: "Default")
 
   /// The knobs this preset sets, in the spec's wording ("loop on · t3",
-  /// "2 lanes", "kv int8", "ane off"), or "" when it sets none.
+  /// "kv int8", "ane off"), or "" when it sets none.
   var summary: String {
     var parts: [String] = []
     if let loopAdapterEnabled {
       parts.append(Self.loopWord(enabled: loopAdapterEnabled, adapter: loopAdapter))
     }
-    if let lanes { parts.append("\(lanes) lanes") }
     if let kvFormat { parts.append("kv \(kvFormat)") }
     if let aneEnabled { parts.append(aneEnabled ? "ane on" : "ane off") }
     return parts.joined(separator: " · ")
@@ -67,7 +64,6 @@ struct BenchPreset: Codable, Hashable, Identifiable {
       used.insert(.kvFormat)
       if kvFormat == "nvfp4" { used.insert(.kvNvfp4) }
     }
-    if lanes != nil { used.insert(.lanes) }
     if aneEnabled != nil { used.insert(.ane) }
     return used
   }
@@ -112,20 +108,18 @@ enum BenchKnob {
   case kvNvfp4
   /// `--kv-format` int8/bf16: every model.
   case kvFormat
-  /// `--max-concurrent-requests` 1...8 (splash 1.7.1+): every model.
-  case lanes
   /// `--disable-ane`: only Qwen3.8-27B — its dense FFN; a no-op elsewhere
   /// (splash 1.8.0).
   case ane
 
   /// The knobs `model` supports. The splash 1.8.0 facts: `--disable-ane`
   /// only affects Qwen3.8-27B (dense FFN; no-op elsewhere); `--loop-adapter`
-  /// and kv `nvfp4` only Qwen4 35B A3B; kv int8/bf16 and lanes 1...8 all
-  /// models. The family gates are the app's own —
+  /// and kv `nvfp4` only Qwen4 35B A3B; kv int8/bf16 every model. The family
+  /// gates are the app's own —
   /// `SplashConfig.isQwen4Family` for the loop/nvfp4 rows, the substring
   /// check below for the ANE one.
   nonisolated static func supportedKnobs(for model: String) -> Set<BenchKnob> {
-    var knobs: Set<BenchKnob> = [.kvFormat, .lanes]
+    var knobs: Set<BenchKnob> = [.kvFormat]
     if SplashConfig.isQwen4Family(model) {
       knobs.formUnion([.loop, .kvNvfp4])
     }
@@ -154,18 +148,14 @@ enum BenchKnob {
 struct BenchModelSettings: Equatable {
   /// `--kv-format`; never nil — the server default is int8.
   var kvFormat: String
-  /// `--max-concurrent-requests`; never nil — the server default is 4.
-  var lanes: Int
   /// `--disable-ane` as it stands (server-wide, never captured per model).
   var disableAne: Bool
   var loopAdapterEnabled: Bool
   var loopAdapter: String?
 
-  /// The server's own defaults: Config.swift documents `nil = int8` for
-  /// `--kv-format` and `nil = 4` for `--max-concurrent-requests`, and
-  /// ARCHITECTURE.md § 4.6 pins the lanes default at 4 (splash 1.7.1+).
+  /// The server's own default: Config.swift documents `nil = int8` for
+  /// `--kv-format`.
   nonisolated static let serverDefaultKVFormat = "int8"
-  nonisolated static let serverDefaultLanes = 4
 
   nonisolated static func resolve(model: String, config: SplashConfig) -> BenchModelSettings {
     let supported = BenchKnob.supportedKnobs(for: model)
@@ -187,7 +177,6 @@ struct BenchModelSettings: Equatable {
     if kv == "nvfp4" && !supported.contains(.kvNvfp4) { kv = nil }
     return BenchModelSettings(
       kvFormat: kv ?? serverDefaultKVFormat,
-      lanes: config.maxConcurrentRequests ?? serverDefaultLanes,
       disableAne: config.disableAne,
       loopAdapterEnabled: loopOn, loopAdapter: adapter)
   }
@@ -198,7 +187,6 @@ extension BenchPreset {
   /// value — offering it would measure the Baseline a second time.
   nonisolated func isEqualToBaseline(_ s: BenchModelSettings) -> Bool {
     if let kvFormat, kvFormat != s.kvFormat { return false }
-    if let lanes, lanes != s.lanes { return false }
     if let loopAdapterEnabled {
       if loopAdapterEnabled != s.loopAdapterEnabled { return false }
       if loopAdapterEnabled, (loopAdapter ?? s.loopAdapter) != s.loopAdapter { return false }
@@ -212,7 +200,6 @@ extension BenchPreset {
   nonisolated func reduced(against s: BenchModelSettings) -> BenchPreset {
     var r = self
     if r.kvFormat == s.kvFormat { r.kvFormat = nil }
-    if r.lanes == s.lanes { r.lanes = nil }
     if let on = r.loopAdapterEnabled, on == s.loopAdapterEnabled,
       !on || (r.loopAdapter ?? s.loopAdapter) == s.loopAdapter
     {
@@ -226,16 +213,14 @@ extension BenchPreset {
 
 /// The settings the preset axis writes, as they stand in the app config.
 /// Three live in the per-model profile (`kvFormat`, `loopAdapter`,
-/// `loopAdapterEnabled` — a model switch captures and applies them); lanes
-/// (`--max-concurrent-requests`) and `disableAne` (`--disable-ane`) are
-/// server-wide. The bench snapshots these at run start, writes per-point
-/// overrides, and puts them all back when the run ends or is cancelled.
+/// `loopAdapterEnabled` — a model switch captures and applies them);
+/// `disableAne` (`--disable-ane`) is server-wide. The bench snapshots these
+/// at run start, writes per-point overrides, and puts them all back when the
+/// run ends or is cancelled.
 struct BenchKnobs: Equatable {
   var kvFormat: String?
   var loopAdapter: String?
   var loopAdapterEnabled: Bool
-  /// `--max-concurrent-requests`; nil = the server default.
-  var lanes: Int?
   /// `--disable-ane`; server-wide spawn argument.
   var disableAne: Bool
 
@@ -243,7 +228,6 @@ struct BenchKnobs: Equatable {
     kvFormat = config.kvFormat
     loopAdapter = config.loopAdapter
     loopAdapterEnabled = config.loopAdapterEnabled
-    lanes = config.maxConcurrentRequests
     disableAne = config.disableAne
   }
 }

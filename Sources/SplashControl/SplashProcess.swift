@@ -279,10 +279,6 @@ final class SplashProcess: ObservableObject {
   var supportsNVFP4: Bool { serveSupportsNVFP4 }
   /// Whether the probed binary accepts `--loop-adapter` (splash 1.7.7+).
   var supportsLoopAdapter: Bool { serveFlags.contains("--loop-adapter") }
-  /// Whether the probed binary accepts `--max-concurrent-requests` (splash 1.7.1+).
-  var supportsMaxConcurrentRequests: Bool {
-    serveFlags.contains("--max-concurrent-requests")
-  }
 
   /// The exact command `start()` will run — surfaced in Settings so the user
   /// can see (and copy) what the app applies.
