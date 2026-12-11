@@ -8,11 +8,23 @@ import SwiftUI
 /// - Configuration and status housed in styled container cards.
 /// - Tabular results aligned with monospaced figures and clear scenario inspection.
 struct BenchSection: View {
-  @Environment(\.uiScale) private var uiScale
+  // Not private: the BenchSection extensions in BenchSetupView.swift and
+  // BenchResultsView.swift scale grid columns and frames with it.
+  @Environment(\.uiScale) var uiScale
   var f: ScaledFont { ScaledFont(s: uiScale) }
   @ObservedObject var bench: BenchmarkEngine
   /// Track expanded scenario preview per model. Keyed by model ID, value is promptID.
   @State var expandedPromptByModel: [String: String] = [:]
+  /// Configs the user has added to the run: "+ add config" snapshots the
+  /// Context + ANE pickers (the draft) into this list. Zero entries: Run takes
+  /// today's picker path unchanged; one: Run uses that chip; two or more run
+  /// as one models × configs benchmark. Setup state only — the engine
+  /// snapshots the run's configs into `runConfigs` when it starts.
+  @State var addedConfigs: [BenchConfig] = []
+  /// The stored run the Δ columns in the results compare against, chosen in
+  /// the results header. Nil = none (the default). The run on screen is
+  /// excluded from the picker's list, so it can never be its own baseline.
+  @State var compareRunAt: Date?
 
   private let promptOrder = ["instruction", "reasoning", "code_gen", "long_ctx_8k", "vision"]
 
@@ -23,6 +35,11 @@ struct BenchSection: View {
       if !ModelCatalog.installed().isEmpty || !bench.plan.isEmpty { planCard }
       if !bench.results.isEmpty {
         comparison
+        // Multi-config runs only: the scenario × config decode table the
+        // bars aggregate. Single-config runs keep their per-model blocks.
+        if isMultiConfig {
+          decodeTableCard
+        }
         resultsCard
       } else if bench.phase == .idle || bench.phase == .done {
         // `.done` counts: `run()` clears `results` but leaves the phase
@@ -236,7 +253,21 @@ struct BenchSection: View {
 
         Button {
           if bench.phase == .idle || bench.phase == .done {
-            bench.run()
+            // Zero added configs: today's picker path, byte-identical. Two or
+            // more: one benchmark over the models × configs product. Exactly
+            // one: the chip *is* the run — apply it to the pickers the engine
+            // reads, then take the picker path (assigning directly: the
+            // `setLongContext` sink would also swap the run on screen, which
+            // Run is about to replace anyway).
+            if addedConfigs.count >= 2 {
+              bench.run(configs: addedConfigs)
+            } else if let only = addedConfigs.first {
+              bench.longContextK = only.longContextK
+              bench.aneEnabled = only.aneEnabled
+              bench.run()
+            } else {
+              bench.run()
+            }
           } else {
             bench.cancel()
           }
@@ -255,6 +286,14 @@ struct BenchSection: View {
             || ((bench.phase == .idle || bench.phase == .done) && bench.selectedModels.isEmpty)
         )
         .frame(maxWidth: .infinity, alignment: .trailing)
+      }
+
+      // Two-axis setup: the CONFIGS chip row and the price of the selection.
+      // Setup-only — a run in flight shows its progress below instead, and
+      // the pickers above are locked while it runs.
+      if bench.phase == .idle || bench.phase == .done {
+        configsRow
+        costLine
       }
 
       if bench.isExternal {
@@ -314,8 +353,16 @@ struct BenchSection: View {
   }
 
   func runStatus(for model: String) -> ModelRunStatus {
-    let rows = bench.results.filter { $0.model == model }.count
-    if rows >= bench.scenarioCount || (bench.phase == .done && rows > 0) {
+    // A load-timeout point leaves one "—" row instead of its scenarios; it
+    // must not count toward a full set.
+    let rows = bench.results.filter { $0.model == model && $0.promptID != "—" }.count
+    // Complete only once the run has moved past the model: a multi-config
+    // run measures every config of one model back to back, so a full set of
+    // rows does not mean complete while its next config is still in flight.
+    if rows >= bench.scenarioCount && bench.pointProgress?.point.model != model {
+      return .completed
+    }
+    if bench.phase == .done && rows > 0 {
       return .completed
     }
     switch bench.phase {
@@ -323,14 +370,33 @@ struct BenchSection: View {
     // pattern only, so `case .loading(let m,…), .running(let m,…) where m == model`
     // would leave a loading model falling through to `.queued`.
     case .loading(let m, _, _) where m == model:
-      return .active(done: rows)
+      return .active(done: pointDone(model))
     case .running(let m, _) where m == model:
-      return .active(done: rows)
+      return .active(done: pointDone(model))
     case .idle, .done, .failed:
       return .none
     default:
       return .queued
     }
+  }
+
+  /// Scenarios already measured for the model's point in flight. Every row
+  /// carries its point's index in `order`, so this counts one point — never
+  /// more than `scenarioCount` — even when a multi-config run has already
+  /// measured other configs of the same model.
+  private func pointDone(_ model: String) -> Int {
+    guard let pp = bench.pointProgress else { return 0 }
+    return bench.results.filter { $0.model == model && $0.order == pp.index - 1 }.count
+  }
+
+  /// The denominator `pointDone` counts against: the point in flight's own
+  /// scenario set, not the run's merged one — a multi-config run issues one
+  /// long-context id per config, so the run-wide count overstates it.
+  private var pointScenarioTotal: Int {
+    guard let pp = bench.pointProgress else { return bench.scenarioCount }
+    return BenchCompare.pointScenarioIDs(
+      runScenarioIDs: bench.runScenarioIDs, longContextK: pp.point.config.longContextK
+    ).count
   }
 
   private var planCard: some View {
@@ -385,7 +451,7 @@ struct BenchSection: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
               if case .active(let done) = status {
-                Text("(\(done)/\(bench.scenarioCount))")
+                Text("(\(done)/\(pointScenarioTotal))")
                   .font(f(size: 10, design: .monospaced))
                   .foregroundStyle(.blue)
                   .lineLimit(1)
@@ -430,179 +496,14 @@ struct BenchSection: View {
     .background(Color.primary.opacity(0.02), in: RoundedRectangle(cornerRadius: 8))
   }
 
-  /// Distinct, harmonious Apple HIG palette for multi-model comparison.
-  /// Eliminates duplicated bar colors so each model has a consistent color identity.
-  func modelColor(for model: String) -> Color {
-    let idx = bench.plan.firstIndex(of: model) ?? 0
-    let palette: [Color] = [
-      Color(red: 0.04, green: 0.52, blue: 1.0),  // macOS System Blue (#0A84FF)
-      Color(red: 0.69, green: 0.32, blue: 0.87),  // macOS System Purple (#AF52DE)
-      Color(red: 1.00, green: 0.58, blue: 0.00),  // macOS System Orange (#FF9500)
-      Color(red: 0.00, green: 0.78, blue: 0.75),  // macOS System Teal (#00C7BE)
-      Color(red: 1.00, green: 0.18, blue: 0.33),  // macOS System Pink (#FF2D55)
-      Color(red: 0.35, green: 0.34, blue: 0.84),  // macOS System Indigo (#5856D6)
-    ]
-    return palette[idx % palette.count]
-  }
-
-  /// One row per scenario per model, and the side-by-side bars.
-  private var comparison: some View {
-    // Completed models only. A half-measured model would contribute a mean
-    // over 2 of 5 scenarios and be charted against 5-of-5 models as if the
-    // numbers were comparable — which is the whole point of the card.
-    let models = bench.plan.filter { runStatus(for: $0) == .completed }
-    return VStack(alignment: .leading, spacing: 14) {
-      HStack(alignment: .firstTextBaseline) {
-        Text("BENCHMARK COMPARISON")
-          .font(f(.caption2, .bold))
-          .foregroundStyle(.secondary)
-        Spacer()
-        HStack(spacing: 12) {
-          ForEach(models, id: \.self) { model in
-            HStack(spacing: 4) {
-              Circle()
-                .fill(modelColor(for: model))
-                .frame(width: 6, height: 6)
-              Text(ModelCatalog.displayName(for: model))
-                .font(f(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-            }
-          }
-        }
-      }
-      .padding(.horizontal, 4)
-
-      // A placeholder, not an empty card: hiding the whole comparison while
-      // the first model is in flight makes the page jump the moment it
-      // completes.
-      if models.isEmpty {
-        Text(
-          "No model has finished all \(bench.scenarioCount) scenarios yet — bars appear as each one completes."
-        )
-        .font(f(.caption))
-        .foregroundStyle(.tertiary)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-      } else {
-        barChart(
-          title: "Throughput (mean output tok/s — higher is better)",
-          models: models, higherIsBetter: true
-        ) { model in
-          let ok = bench.results.filter {
-            $0.model == model
-              && $0.metrics.error == nil && $0.metrics.skipped == nil
-          }
-          let tps = ok.compactMap { $0.metrics.outputTps }
-          return tps.isEmpty ? nil : tps.reduce(0, +) / Double(tps.count)
-        }
-        barChart(
-          title: "Prefill (mean TTFT in seconds — lower is better)",
-          models: models, higherIsBetter: false, unit: "s"
-        ) { model in
-          let rows = bench.results.filter {
-            $0.model == model
-              && $0.metrics.error == nil && $0.metrics.skipped == nil
-          }
-          let ttft = rows.compactMap { $0.metrics.ttft }
-          return ttft.isEmpty ? nil : ttft.reduce(0, +) / Double(ttft.count)
-        }
-        barChart(
-          title: "Memory (mean resident in GiB — lower is better)",
-          models: models, higherIsBetter: false, unit: " GiB"
-        ) { model in
-          let ok = bench.results.filter {
-            $0.model == model
-              && $0.metrics.error == nil && $0.metrics.skipped == nil
-          }
-          let mems = ok.compactMap { $0.metrics.memoryGiB }
-          return mems.isEmpty ? nil : mems.reduce(0, +) / Double(mems.count)
-        }
-        barChart(
-          title: "Load time (seconds — lower is better)",
-          models: models, higherIsBetter: false, unit: "s"
-        ) { model in
-          bench.results.first { $0.model == model && $0.loadSeconds != nil }?.loadSeconds
-        }
-      }
-    }
-    .padding(16)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-    .overlay(
-      RoundedRectangle(cornerRadius: 12)
-        .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
-    )
-  }
-
-  private func barChart(
-    title: String, models: [String],
-    higherIsBetter: Bool = true,
-    unit: String = "",
-    value: (String) -> Double?
-  ) -> some View {
-    let values = models.map { ($0, value($0)) }
-    let present = values.compactMap { $0.1 }
-    let bestValue = higherIsBetter ? present.max() : present.min()
-    let maxMagnitude = present.max() ?? 1.0
-
-    return VStack(alignment: .leading, spacing: 6) {
-      Text(title)
-        .font(f(.caption2, .semibold))
-        .foregroundStyle(.secondary)
-      if present.isEmpty || maxMagnitude == 0 {
-        Text("no data")
-          .font(f(.caption2))
-          .foregroundStyle(.tertiary)
-      } else {
-        ForEach(values, id: \.0) { model, v in
-          let isBest = (v != nil && bestValue != nil && abs(v! - bestValue!) < 0.001)
-          let frac = (v != nil && maxMagnitude > 0) ? (v! / maxMagnitude) : 0
-          let color = modelColor(for: model)
-
-          HStack(spacing: 8) {
-            HStack(spacing: 5) {
-              Circle()
-                .fill(color)
-                .frame(width: 6, height: 6)
-              Text(ModelCatalog.displayName(for: model))
-                .font(f(size: 11))
-                .lineLimit(1)
-            }
-            .frame(width: 175 * uiScale, alignment: .leading)
-
-            GeometryReader { geo in
-              RoundedRectangle(cornerRadius: 3)
-                .fill(color.opacity(isBest ? 1.0 : 0.72))
-                .frame(width: max(3, geo.size.width * frac))
-            }
-            .frame(height: 12)
-
-            HStack(spacing: 4) {
-              Text(v.map { String(format: "%.1f", $0) + unit } ?? "—")
-                .font(f(size: 11, design: .monospaced))
-                .fontWeight(isBest ? .bold : .regular)
-                .foregroundStyle(isBest ? Color.green : Color.primary)
-                .lineLimit(1)
-              if isBest && present.count > 1 {
-                Text("BEST")
-                  .font(f(size: 8, weight: .bold))
-                  .foregroundStyle(.green)
-                  .lineLimit(1)
-                  .padding(.horizontal, 3.5)
-                  .padding(.vertical, 1)
-                  .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 3))
-              }
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(width: 108 * uiScale, alignment: .trailing)
-          }
-        }
-      }
-    }
-  }
-
   func note(_ m: String, _ c: Color) -> some View {
     Text(m).font(f(.caption)).foregroundStyle(c).fixedSize(horizontal: false, vertical: true)
   }
+
+  /// Whether the run on screen varies configs — its rows carry config stamps.
+  /// The results, comparison and decode-table cards all render on this test;
+  /// only a run that varies configs stamps its rows.
+  var isMultiConfig: Bool { bench.results.contains { $0.config != nil } }
 
   private func imageLabel(_ path: String) -> String {
     (path as NSString).lastPathComponent

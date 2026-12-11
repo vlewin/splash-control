@@ -31,12 +31,24 @@ struct BenchMetrics: Codable {
 }
 
 struct BenchResult: Codable, Identifiable {
-  var id: String { "\(model)|\(promptID)" }
+  /// Row identity. Without a config this stays exactly `model|promptID` — the
+  /// shape every archive written before the config axis carries. With one the
+  /// config's parameter id is appended, so rows of a two-axis run (one model,
+  /// one scenario, several configs) stay distinct.
+  var id: String {
+    guard let config else { return "\(model)|\(promptID)" }
+    return "\(model)|\(promptID)|\(config.id)"
+  }
   let model: String
   let promptID: String
   /// Recorded per result, not read back from a single run-wide constant, so a
   /// row always shows the effort it was actually measured at.
   var effort: String
+  /// The config this row was measured under, recorded per result for the same
+  /// reason `effort` is: a two-axis run measures several configs back to back,
+  /// so the run-wide `params` cannot attribute rows. Optional — archives
+  /// written before the config axis existed carry no such key.
+  var config: BenchmarkParamKey?
   /// Seconds from switching the config to the engine reporting ready. Only
   /// set on the first prompt row of each model.
   var loadSeconds: Double?
@@ -70,22 +82,51 @@ struct BenchmarkParamKey: Codable, Hashable {
   /// `--disable-ane`. Optional because runs recorded before the picker existed
   /// cannot know it — `insert` keeps them beside `on` runs instead of merging.
   var aneEnabled: Bool?
+  /// The config set of a **multi-config** run, in run order. A run that varies
+  /// configs has no other run-level identity: two runs varying different knobs
+  /// share every other field, and so does a single-config run of the same base
+  /// settings — without this set `insert` would merge one into the other. Nil
+  /// on every single-config run, so those keys, their ids and the files they
+  /// encode to stay byte-identical with the pre-two-axis shape.
+  var configIds: [String]? = nil
 
   /// Identity of the parameter set. A joined string, not a hash: two runs that
   /// collide are indistinguishable when you are reading the file, and the
   /// numbers here are already unique enough.
   var id: String {
-    ([plan.joined(separator: ",")] + [
-      String(longContextK), visionMode, kvFormat,
-      maxMemory, maxCacheDisk, powerMode,
-      aneEnabled.map { $0 ? "ane on" : "ane off" } ?? "ane ?",
-    ])
-    .joined(separator: "|")
+    var parts =
+      ([plan.joined(separator: ",")] + [
+        String(longContextK), visionMode, kvFormat,
+        maxMemory, maxCacheDisk, powerMode,
+        aneEnabled.map { $0 ? "ane on" : "ane off" } ?? "ane ?",
+      ])
+    // A multi-config run is its config set: without this, two runs varying
+    // different knobs read as the same id in the log and on disk.
+    if let configIds { parts.append("configs: \(configIds.joined(separator: " + "))") }
+    return parts.joined(separator: "|")
   }
 
   var label: String {
-    "\(plan.count) models · \(longContextK)K · \(visionMode) · kv \(kvFormat)"
+    // A multi-config run has no single context size to name: the label carries
+    // its config set's count, as the run header does.
+    let knobs = configIds.map { "\($0.count) configs" } ?? "\(longContextK)K"
+    return "\(plan.count) models · \(knobs) · \(visionMode) · kv \(kvFormat)"
       + " · mem \(maxMemory) · disk \(maxCacheDisk) · \(powerMode)"
+  }
+
+  /// The config knobs this stamp carries, in the config axis's own wording:
+  /// "64K · ane off". What a measurement point varied, as its block header
+  /// shows it. `aneEnabled` is always set on stamped runs — the `?` fallback
+  /// only guards a hand-written archive.
+  var configLabel: String {
+    "\(longContextK)K · ane \(aneEnabled.map { $0 ? "on" : "off" } ?? "?")"
+  }
+
+  /// The stamp as the config axis's `BenchConfig`: the two varying knobs,
+  /// which is all a multi-config point's stamp carries beyond the run's
+  /// shared settings.
+  var benchConfig: BenchConfig {
+    BenchConfig(longContextK: longContextK, aneEnabled: aneEnabled ?? true)
   }
 }
 
@@ -108,9 +149,13 @@ struct BenchHistory: Codable {
   /// What the run was measured under. Optional because runs recorded before
   /// this existed have no way to know it — they are shown, just not comparable.
   var params: BenchmarkParamKey?
-  /// The ANE state each model's engine actually reported, model → stamp
-  /// ("split 41%" / "off" / "stopped"). Optional: pre-1.3.0 servers never
-  /// reported it, and neither did runs recorded before this field.
+  /// The ANE states that were actually measured: model → stamp for a
+  /// single-config run ("split 41%" / "off" / "stopped") — the pre-two-axis
+  /// shape — and "model|config" → stamp per measurement point for a
+  /// multi-config run, which varies ANE between its points and so has no
+  /// single verdict per model (`BenchmarkEngine.aneStateKey` builds both).
+  /// Optional: pre-1.3.0 servers never reported it, and neither did runs
+  /// recorded before this field.
   var aneStates: [String: String]?
 
   /// The measured states as one word: the shared state when every model agrees,
@@ -207,28 +252,63 @@ enum BenchReport {
 
   /// `results` in display order. Written on completion *and* on cancel, so a
   /// partial run is still on disk.
+  ///
+  /// A multi-config run — its rows carry config stamps — groups by
+  /// (model, config): one block per measurement point, headed with the config
+  /// it varied and its own ANE verdict. A single-config run keeps the
+  /// per-model shape, byte-identical with the pre-two-axis report.
+  /// `totalPoints` is the run's models × configs grid size: the
+  /// "ran last (hottest)" check counts measurement points, not models, and a
+  /// cancelled run's true last point may carry no rows at all. Nil falls back
+  /// to `plan.count`, the single-config shape.
   static func write(
     _ results: [BenchResult], plan: [String], longContextK: Int,
-    aneStates: [String: String] = [:],
+    aneStates: [String: String] = [:], totalPoints: Int? = nil,
     to directory: URL? = nil
   ) {
     let dir = directory ?? ModelStats.directory
+    // The row stamps say which shape this is: only a run that varies configs
+    // stamps them (`stampsConfigs`), so their presence *is* the multi-config
+    // signal — the same test the results view renders on.
+    let multiConfig = results.contains { $0.config != nil }
+    let lastOrder = (totalPoints ?? plan.count) - 1
+
+    // The config set the rows carry, in first-appearance order: a
+    // multi-config run's header names its count instead of one context size.
+    var configSet: [BenchConfig] = []
+    for r in results {
+      guard let c = r.config?.benchConfig, !configSet.contains(c) else { continue }
+      configSet.append(c)
+    }
+
     var out = ""
     let stamp = SplashLog.stamp.string(from: Date())
     out += "Splash model benchmark\n"
     out += "run    \(stamp)\n"
     out += "rules  greedy (temperature 0), effort fixed per scenario"
-    out += ", long context \(longContextK)K, prompts nonced\n"
+    if multiConfig {
+      out +=
+        ", \(configSet.count) config\(configSet.count == 1 ? "" : "s"), prompts nonced\n"
+    } else {
+      out += ", long context \(longContextK)K, prompts nonced\n"
+    }
     out +=
       "order  \(plan.enumerated().map { "\($0.offset + 1) \(ModelCatalog.displayName(for: $0.element))" }.joined(separator: "  "))\n"
-    if let last = plan.indices.last, results.contains(where: { $0.order == last }) {
+    if results.contains(where: { $0.order == lastOrder }) {
       out += "       (last in order ran on the hottest machine)\n"
     }
     out += "\n"
 
-    let models = plan.filter { m in results.contains { $0.model == m } }
-    for model in models {
-      let rows = results.filter { $0.model == model }
+    // One block per measurement point for a multi-config run; one per model
+    // for a single-config run, exactly as before.
+    let blocks: [(model: String, config: BenchmarkParamKey?, rows: [BenchResult])] =
+      multiConfig
+      ? BenchCompare.pointBlocks(results).map { ($0.model, $0.config, $0.rows) }
+      : plan.filter { m in results.contains { $0.model == m } }
+        .map { model in (model, nil, results.filter { $0.model == model }) }
+
+    for block in blocks {
+      let rows = block.rows
       let ok = rows.filter { $0.metrics.error == nil && $0.metrics.skipped == nil }
       let tps = ok.compactMap { $0.metrics.outputTps }
       let mean = tps.isEmpty ? nil : tps.reduce(0, +) / Double(tps.count)
@@ -239,7 +319,8 @@ enum BenchReport {
       let avgMem = mems.isEmpty ? nil : mems.reduce(0, +) / Double(mems.count)
       let peakMem = mems.max()
 
-      out += "\(ModelCatalog.displayName(for: model))"
+      out += ModelCatalog.displayName(for: block.model)
+      if let config = block.config { out += " · \(config.configLabel)" }
       if let mean { out += String(format: "  mean %.1f tok/s", mean) }
       if let total { out += String(format: "  total %.1fs", total) }
       if let load { out += String(format: "  load %.1fs", load) }
@@ -247,8 +328,12 @@ enum BenchReport {
       if let peakMem, let avgMem, abs(peakMem - avgMem) > 0.1 {
         out += String(format: " (peak %.1fG)", peakMem)
       }
-      if let o = rows.first?.order, o == plan.count - 1 { out += "  ran last (hottest)" }
-      if let ane = aneStates[model] { out += "  ANE \(ane)" }
+      if rows.first?.order == lastOrder { out += "  ran last (hottest)" }
+      // Per-point verdict for a multi-config run; the model-keyed entry of a
+      // single-config run (`aneStateKey` with no config is the bare model).
+      let aneKey = BenchmarkEngine.aneStateKey(
+        model: block.model, config: block.config?.benchConfig)
+      if let ane = aneStates[aneKey] { out += "  ANE \(ane)" }
       out += "\n"
       out +=
         "  "
@@ -287,7 +372,7 @@ enum BenchReport {
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
       try out.write(to: dir.appendingPathComponent(filename), atomically: true, encoding: .utf8)
       SplashLog.shared.log(
-        "bench_report_written path=\(dir.appendingPathComponent(filename).path) models=\(models.count) rows=\(results.count)"
+        "bench_report_written path=\(dir.appendingPathComponent(filename).path) blocks=\(blocks.count) rows=\(results.count)"
       )
     } catch {
       SplashLog.shared.log("bench_report_failed error=\(error)")

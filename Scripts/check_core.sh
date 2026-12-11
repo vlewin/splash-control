@@ -42,6 +42,9 @@ lint_check() {
     fi
 }
 BENCH=Sources/SplashControl/BenchView.swift
+# The bar chart moved to its own file with the comparison card (BenchView was
+# over the ~600-line ceiling); its lints follow the code.
+BENCHCMP=Sources/SplashControl/BenchComparisonView.swift
 
 # 1. The Context control. Both halves regressed independently: the label wrapped
 #    one character per line, and the centre column drifted off the card's
@@ -61,9 +64,9 @@ lint_check "ANE: picker has a pinned width" \
 # 2. Bar-chart values and the [BEST] badge. 82 pt could not hold "10.7 GiB" plus
 #    the badge and wrapped it into two lines.
 lint_check "bar chart value has lineLimit(1)" \
-    "grep -A 4 'Text(v.map { String(format:' '$BENCH' | grep -q 'lineLimit(1)'"
+    "grep -A 4 'Text(v.map { String(format:' '$BENCHCMP' | grep -q 'lineLimit(1)'"
 lint_check "BEST badge has lineLimit(1)" \
-    "grep -A 3 'Text(\"BEST\")' '$BENCH' | grep -q 'lineLimit(1)'"
+    "grep -A 3 'Text(\"BEST\")' '$BENCHCMP' | grep -q 'lineLimit(1)'"
 
 # 3. The configuration row is three columns, not two spacers: equal flexible
 #    wings around a rigid centre. Two Spacers put the centre half a button-width
@@ -2467,6 +2470,7 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/StatsModel.swift \
   Sources/SplashControl/ModelBenchmark.swift \
   Sources/SplashControl/BenchmarkArchive.swift \
+  Sources/SplashControl/BenchCompare.swift \
   Sources/SplashControl/SplashLog.swift \
   Sources/SplashControl/SplashProcess.swift \
   Sources/SplashControl/UpdateManager.swift \

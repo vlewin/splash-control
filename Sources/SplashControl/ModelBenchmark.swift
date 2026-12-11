@@ -289,6 +289,44 @@ enum BenchRules {
   }
 }
 
+// MARK: - Two-axis plan
+
+/// The knobs a measurement point varies. Everything else a
+/// `BenchmarkParamKey` carries is read from the live settings when the point's
+/// stamp is built — a model switch applies that model's saved profile, so only
+/// the knobs a run truly varies belong here.
+struct BenchConfig: Hashable {
+  /// Long-context scenario size in thousands of tokens, the same unit as
+  /// `BenchRules.LongContext.options`.
+  var longContextK: Int
+  /// `true` = "the engine decides" (no `--disable-ane`), `false` = request the
+  /// split off — the same meaning as the run-wide ANE picker.
+  var aneEnabled: Bool
+
+  /// Identity of the varying knobs: the part of a point's key that differs
+  /// between two configs today. A run gains a third varying knob by adding it
+  /// here, or two runs varying it would share one `configIds` entry.
+  var id: String { "\(longContextK)K · ane \(aneEnabled ? "on" : "off")" }
+}
+
+/// One cell of the models × configs grid: the model to serve, measured under
+/// one config.
+struct BenchPoint: Hashable {
+  let model: String
+  let config: BenchConfig
+}
+
+/// Where the run stands in the grid: the point in flight and its position.
+/// Published beside `Phase` instead of inside it — `Phase.loading`'s shape is
+/// what the existing views bind — so a two-axis UI can render
+/// "model · config, n/m" from one value.
+struct BenchPointProgress: Equatable {
+  let point: BenchPoint
+  /// 1-based, the same numbering `Phase.loading` carries.
+  let index: Int
+  let total: Int
+}
+
 // MARK: - Engine
 
 @MainActor
@@ -302,6 +340,9 @@ final class BenchmarkEngine: ObservableObject {
   }
 
   @Published private(set) var phase: Phase = .idle
+  /// The measurement point in flight — (model, config) and its position among
+  /// the run's points — or nil when no run is in flight.
+  @Published private(set) var pointProgress: BenchPointProgress?
   @Published private(set) var results: [BenchResult] = []
   @Published private(set) var plan: [String] = []
   /// Set by the picker in BenchView. Not private(set): the view owns choosing it.
@@ -340,6 +381,10 @@ final class BenchmarkEngine: ObservableObject {
   /// Prompt text per scenario for the run in flight, saved with the results so
   /// the inspector can show what was actually asked.
   private var runPrompts: [String: String] = [:]
+  /// The configs the run in flight varies. One entry on the picker's path
+  /// (today's only caller); more on a two-axis run. `saveReport` keys the
+  /// stored run with them.
+  private var runConfigs: [BenchConfig] = []
   /// Power mode at the start of the run. Probed once (it has a 60 s cache) and
   /// stored with the results, because "which power mode was this measured under"
   /// is part of what makes a throughput number mean something.
@@ -353,8 +398,8 @@ final class BenchmarkEngine: ObservableObject {
   /// found it and needs no restore restart.
   private var originalMaxContext: String?
   /// The `--disable-ane` a run replaced, or nil when it replaced nothing —
-  /// the same shape as `originalMaxContext`: the flag is spawn-time, so the
-  /// first model's forced restart applies it and the restore re-spawns.
+  /// the same shape as `originalMaxContext`: the flag is spawn-time, so a move
+  /// only reaches the engine through a re-spawn, and the restore re-spawns.
   private var originalDisableAne: Bool?
 
   init(config: ConfigStore, process: SplashProcess, stats: StatsModel, history: ModelStats) {
@@ -433,6 +478,12 @@ final class BenchmarkEngine: ObservableObject {
   /// read as complete.
   var scenarioCount: Int { max(runPrompts.count, 1) }
 
+  /// The scenario ids the run on screen issued, sorted — the source of truth
+  /// for what a single measurement point is expected to produce. A
+  /// multi-config run issues one long-context id per config, so this set is
+  /// larger than any point's own (see `BenchCompare.pointScenarioIDs`).
+  var runScenarioIDs: [String] { runPrompts.keys.sorted() }
+
   /// Header badge. **Never empty and never conditional**: with no run it says
   /// so, because a badge that vanishes takes the header's layout with it —
   /// switching to an unmeasured context size used to collapse the whole row.
@@ -442,8 +493,17 @@ final class BenchmarkEngine: ObservableObject {
     }
     let stamp = SplashLog.stamp.string(from: at)
       .replacingOccurrences(of: "T", with: " ").prefix(19)
-    var text = "Last run: \(stamp) · \(longContextK)K ctx · \(measuredModelCount) models"
-    if let run = runs.first(where: { $0.finishedAt == at }), let ane = run.aneSummary {
+    let run = runs.first(where: { $0.finishedAt == at })
+    var text = "Last run: \(stamp)"
+    // A multi-config run has no single context size to claim: the badge names
+    // its config set, as the stored-run label does.
+    if let count = run?.params?.configIds?.count {
+      text += " · \(count) configs"
+    } else {
+      text += " · \(longContextK)K ctx"
+    }
+    text += " · \(measuredModelCount) models"
+    if let ane = run?.aneSummary {
       text += " · ANE \(ane)"
     }
     return text
@@ -566,6 +626,58 @@ final class BenchmarkEngine: ObservableObject {
     return pool.filter { $0 != current } + [current]
   }
 
+  /// The measurement points of a models × configs run, in run order:
+  /// model-major, every config of one model back to back.
+  ///
+  /// Why that grouping. No grouping wins on restart *count*: neighbouring
+  /// points are distinct cells, so every step of any walk moves at least one
+  /// axis, and a moved axis costs one re-spawn (`--max-context` and
+  /// `--disable-ane` are spawn arguments, a model change re-spawns through the
+  /// tray's sink). What the grouping decides is *when* the config axis moves:
+  /// model-major moves it inside one model's block, where a long-context step
+  /// the saved cap already covers costs no re-spawn at all, and a step that
+  /// does raise the cap rides the same re-spawn as the next model switch.
+  /// Config-major walks the config axis across model switches instead, paying
+  /// a switch at every block boundary even when the knobs moved nothing.
+  /// Model-major also keeps each model's configs as nearest thermal
+  /// neighbours — the comparison the config axis exists for — and leaves the
+  /// model axis exactly as `plan(installed:selected:current:)` orders it: the
+  /// model in service goes last, so the run ends on the user's model.
+  nonisolated static func points(models: [String], configs: [BenchConfig]) -> [BenchPoint] {
+    models.flatMap { model in configs.map { BenchPoint(model: model, config: $0) } }
+  }
+
+  /// Whether a run stamps its rows with the config they were measured under.
+  /// Only a run that varies configs does: a single-config run's rows, row ids
+  /// and archive entry must stay byte-identical with the pre-two-axis shape,
+  /// so its results keep `config: nil`.
+  nonisolated static func stampsConfigs(configCount: Int) -> Bool {
+    configCount > 1
+  }
+
+  /// The setup "Re-run with…" pre-fills from a stored run: its models and the
+  /// config set it varied. A multi-config run carries its configs in the row
+  /// stamps; a single-config or legacy run (no params, no configIds) falls back
+  /// to the run's own context size and the recorded ANE intent, defaulting to
+  /// `on` when no run ever recorded one. Pure, so the mapping is testable
+  /// without an archive on disk.
+  nonisolated static func rerunSetup(
+    from run: BenchHistory
+  ) -> (models: [String], configs: [BenchConfig]) {
+    var configs: [BenchConfig] = []
+    for r in run.results {
+      guard let config = r.config?.benchConfig, !configs.contains(config) else { continue }
+      configs.append(config)
+    }
+    if configs.isEmpty {
+      configs = [
+        BenchConfig(
+          longContextK: run.longContextK, aneEnabled: run.params?.aneEnabled ?? true)
+      ]
+    }
+    return (run.plan, configs)
+  }
+
   var canRun: Bool {
     (phase == .idle || phase == .done) && !isExternal && !selectedModels.isEmpty
   }
@@ -589,7 +701,19 @@ final class BenchmarkEngine: ObservableObject {
     return serving != config.config.model
   }
 
+  /// The picker's path: one config — the long-context picker and the ANE
+  /// toggle — so the run varies nothing, its rows carry no per-row config and
+  /// its archive entry stays byte-identical with the pre-two-axis shape.
   func run() {
+    run(configs: [BenchConfig(longContextK: longContextK, aneEnabled: aneEnabled)])
+  }
+
+  /// Runs the models × configs product: one measurement point per cell, in
+  /// `points(models:configs:)`'s order, each point's rows stamped with the
+  /// config it was measured under. A single-config run stamps none (see
+  /// `stampsConfigs`). An empty list measures nothing and touches no state.
+  func run(configs: [BenchConfig]) {
+    guard !configs.isEmpty else { return }
     guard !isExternal else {
       phase = .failed(
         "The server on port \(config.config.port) was not started by this tray, so the tray will not switch its model. Use Hard Restart in the menu to hand it over, then run the benchmark."
@@ -602,7 +726,7 @@ final class BenchmarkEngine: ObservableObject {
       )
       return
     }
-    guard aneEnabled || process.supportsDisableAne else {
+    guard configs.allSatisfy({ $0.aneEnabled || process.supportsDisableAne }) else {
       phase = .failed(
         "This splash binary predates 1.3.0, so it has no Neural Engine split to disable — "
           + "its prefill always runs on the GPU. Pick “on” (its only mode) to benchmark it."
@@ -614,27 +738,34 @@ final class BenchmarkEngine: ObservableObject {
     aneStates = [:]
     lastRunAt = nil
     cancelled = false
+    pointProgress = nil
     // Remember the active model before running so it can be restored if needed.
     originalServingModel = stats.latest?.instance?.model ?? config.config.model
     // Real requests, synthetic prompts: keep them out of the serving history.
     history.isSuppressed = true
-    let plan = buildPlan()
-    self.plan = plan
+    let models = buildPlan()
+    self.plan = models
+    runConfigs = configs
     let nonce = String(UUID().uuidString.prefix(8))
-    let prompts = BenchRules.prompts(nonce: nonce, longContextK: longContextK)
+    // Every config's prompts, merged by scenario id: ids that differ between
+    // configs (long_ctx_32k vs long_ctx_64k) keep their own entry, ids shared
+    // by all configs (instruction, reasoning, …) are the same text anyway.
     runPrompts = [:]
-    for p in prompts { runPrompts[p.id] = p.text }
-    provisionContextIfNeeded()
-    provisionAneIfNeeded()
+    for cfg in configs {
+      for p in BenchRules.prompts(nonce: nonce, longContextK: cfg.longContextK) {
+        runPrompts[p.id] = p.text
+      }
+    }
+    let points = BenchmarkEngine.points(models: models, configs: configs)
     task = Task { [weak self] in
-      await self?.execute(plan: plan, prompts: prompts)
+      await self?.execute(points: points, nonce: nonce)
     }
   }
 
-  /// Context cap this run needs: the long-context scenario, never below what
-  /// the user configured.
-  private var neededContextK: Int {
-    Self.neededContextK(scenarioK: longContextK, configured: config.config.maxContext)
+  /// Context cap a measurement point needs: its long-context scenario, never
+  /// below what the user configured.
+  private func neededContextK(scenarioK: Int) -> Int {
+    Self.neededContextK(scenarioK: scenarioK, configured: config.config.maxContext)
   }
 
   /// **A raise, never a cut.** Capping a 32K scenario at 32K would shrink the
@@ -654,26 +785,31 @@ final class BenchmarkEngine: ObservableObject {
     return k
   }
 
-  /// Raises `--max-context` for the run in flight, remembering what to put back.
+  /// Raises `--max-context` to `wanted` for the point in flight, remembering
+  /// what to put back when the run ends.
   ///
-  /// `--max-context` is a **spawn argument** (`SplashProcess.start`), so
-  /// writing the config does not by itself change the running server: the new
-  /// value reaches the engine through the first model's forced `hardRestart`
-  /// in `execute`. That restart is load-bearing for a 256K scenario — without
-  /// it the run would measure against the old cap and every long-context row
-  /// would come back `context_length_exceeded` again.
-  private func provisionContextIfNeeded() {
-    let wanted = neededContextK
+  /// Returns whether the saved setting moved: the flag is a **spawn argument**
+  /// (`SplashProcess.start`), so a moved value reaches the engine only through
+  /// a re-spawn, and the caller decides whether one is due. The original is
+  /// captured on the first move only — later points of the same run must not
+  /// overwrite the value the restore puts back.
+  ///
+  /// **A raise, never a cut** (see `neededContextK`): a point whose need the
+  /// saved cap already covers moves nothing, so a run whose configs all fit
+  /// the cap leaves the server exactly as it found it.
+  @discardableResult
+  private func provisionContext(toWanted wanted: Int) -> Bool {
     let current = Self.contextK(config.config.maxContext)
     guard let current, current < wanted else {
       SplashLog.shared.log(
         "bench_context_cap_enough cap="
           + (current.map { "\($0)K" } ?? "auto") + " need=\(wanted)K")
-      return
+      return false
     }
-    originalMaxContext = config.config.maxContext
+    if originalMaxContext == nil { originalMaxContext = config.config.maxContext }
     config.config.maxContext = "\(wanted)K"
     SplashLog.shared.log("bench_context_provisioned from=\(current)K to=\(wanted)K")
+    return true
   }
 
   /// Puts the cap back and re-spawns, so the engine actually runs with it
@@ -710,16 +846,32 @@ final class BenchmarkEngine: ObservableObject {
     return state
   }
 
-  /// Sets `--disable-ane` for the run in flight, remembering what to put back.
-  /// Reaches the engine through the first model's forced `hardRestart`, exactly
-  /// like the context cap; a selection matching the config touches nothing.
-  private func provisionAneIfNeeded() {
-    let current = config.config.disableAne
-    guard let wanted = Self.aneProvision(selectedOn: aneEnabled, configuredDisableAne: current)
-    else { return }
-    originalDisableAne = current
+  /// The archive key for one measured ANE verdict: the bare model for a
+  /// single-config run — the pre-two-axis shape, so old archives decode
+  /// unchanged — or "model|config" for a multi-config run's per-point
+  /// verdicts: a run that varies ANE has no single verdict per model, and a
+  /// model-keyed map would keep only its last point's.
+  nonisolated static func aneStateKey(model: String, config: BenchConfig?) -> String {
+    guard let config else { return model }
+    return "\(model)|\(config.id)"
+  }
+
+  /// Sets `--disable-ane` for the point in flight, remembering what to put
+  /// back when the run ends. Returns whether the saved setting moved — like
+  /// the context cap it is a spawn argument, so only a re-spawn applies a
+  /// moved value. The original is captured on the first move only, for the
+  /// same reason `provisionContext` does it: the restore must put back the
+  /// value the run found, not an intermediate point's.
+  @discardableResult
+  private func provisionAne(toSelectedOn selectedOn: Bool) -> Bool {
+    guard
+      let wanted = Self.aneProvision(
+        selectedOn: selectedOn, configuredDisableAne: config.config.disableAne)
+    else { return false }
+    if originalDisableAne == nil { originalDisableAne = config.config.disableAne }
     config.config.disableAne = wanted
     SplashLog.shared.log("bench_ane_provisioned disable=\(wanted)")
+    return true
   }
 
   /// Puts the value back and re-spawns, so the engine actually runs with it
@@ -755,6 +907,7 @@ final class BenchmarkEngine: ObservableObject {
     history.isSuppressed = false
     saveReport()
     if case .failed = phase {} else { phase = .idle }
+    pointProgress = nil
     Task { [weak self] in
       await self?.restoreServingModelIfNeeded()
       await self?.restoreContextIfNeeded()
@@ -762,28 +915,50 @@ final class BenchmarkEngine: ObservableObject {
     }
   }
 
-  private func execute(plan: [String], prompts: [BenchPrompt]) async {
+  private func execute(points: [BenchPoint], nonce: String) async {
     defer { history.isSuppressed = false }
     runPowerMode = PowerMode.name(await PowerMode.current())
-    for (i, model) in plan.enumerated() {
+    let stamps = BenchmarkEngine.stampsConfigs(configCount: runConfigs.count)
+    for (i, point) in points.enumerated() {
       if cancelled { return }
-      phase = .loading(model: model, index: i + 1, total: plan.count)
+      let model = point.model
+      pointProgress = BenchPointProgress(point: point, index: i + 1, total: points.count)
+      phase = .loading(model: model, index: i + 1, total: points.count)
 
-      // The tray's own switch path: this persists the config and triggers
-      // hardRestart, so the server is re-spawned as `splash serve --model
-      // <id>` and stays a child of this app.
+      // This point's knobs, written before the restart that has to pick them
+      // up: both are spawn arguments, so a written value reaches the engine
+      // only through a re-spawn.
+      let contextMoved = provisionContext(
+        toWanted: neededContextK(scenarioK: point.config.longContextK))
+      let aneMoved = provisionAne(toSelectedOn: point.config.aneEnabled)
+      // The stamp this point's rows carry: the run's plan, the live settings
+      // as this point sees them, and the knobs this point varies.
+      let stamp =
+        stamps
+        ? paramKey(longContextK: point.config.longContextK, aneEnabled: point.config.aneEnabled)
+        : nil
+
       let loadStart = Date()
       if i == 0 {
-        // Force a cold engine for the first model. Setting config.model
-        // only restarts when the value actually *changes*, so a single
-        // installed model (or a `current` not in installed) would leave
-        // the bench measuring an already-warm process. There is no cache
-        // -clear endpoint in splash, so a fresh `splash serve` process is
-        // the only way to start from an empty KV cache.
+        // Force a cold engine for the first point. Setting config.model only
+        // restarts when the value actually *changes*, so a single installed
+        // model (or a `current` not in installed) would leave the bench
+        // measuring an already-warm process. There is no cache-clear endpoint
+        // in splash, so a fresh `splash serve` process is the only way to
+        // start from an empty KV cache. The forced restart also applies
+        // whatever the first point's provisioning wrote — load-bearing for a
+        // 256K scenario, without which every long-context row would come
+        // back `context_length_exceeded` against the old cap.
         config.setModel(model)
         await process.hardRestart(serving: model, force: true)
-      } else {
+      } else if model != points[i - 1].model {
+        // The tray's config sink re-spawns on a model change, and the spawn
+        // reads the knobs written above — one restart covers both axes.
         config.setModel(model)
+      } else if contextMoved || aneMoved {
+        // Same model, spawn-time knobs moved: only an explicit re-spawn puts
+        // the new values under the engine.
+        await process.hardRestart(serving: model, force: true)
       }
       guard await waitUntilReady(model: model) else {
         if cancelled { return }
@@ -791,6 +966,7 @@ final class BenchmarkEngine: ObservableObject {
           BenchResult(
             model: model, promptID: "—",
             effort: BenchRules.reasoningEffort,
+            config: stamp,
             order: i, metrics: BenchMetrics(error: "load timeout")))
         continue
       }
@@ -801,14 +977,21 @@ final class BenchmarkEngine: ObservableObject {
       // Ground truth for the stamp: the same /status snapshot that reported
       // ready carries the engine's ANE verdict for this model. Per model on
       // purpose — the split is calibrated per Mac+model+build, so one plan
-      // can honestly hold "split 41%" and "off" at once.
+      // can honestly hold "split 41%" and "off" at once. A multi-config run
+      // varies ANE between its points, so its verdicts are keyed per
+      // (model, config) point instead: a model-keyed entry would keep only
+      // the last point's verdict for every config of the model.
       if let ane = stats.latest?.aneFfn, ane.state != nil {
-        aneStates[model] = Self.aneLabel(ane)
+        let key = BenchmarkEngine.aneStateKey(
+          model: model, config: stamps ? point.config : nil)
+        aneStates[key] = Self.aneLabel(ane)
       }
+      let prompts = BenchRules.prompts(nonce: nonce, longContextK: point.config.longContextK)
       for (n, prompt) in prompts.enumerated() {
         if cancelled { return }
         phase = .running(model: model, prompt: prompt.id)
         var r = await measure(model: model, prompt: prompt, order: i)
+        r.config = stamp
         if n == 0 {
           r.loadSeconds = loadSeconds
           r.loadMemoryGiB = loadMemory
@@ -816,6 +999,7 @@ final class BenchmarkEngine: ObservableObject {
         results.append(r)
       }
     }
+    pointProgress = nil
     saveReport()
     phase = .done
     // Restore the user's active serving model if it was not the last model in the benchmark run.
@@ -834,27 +1018,52 @@ final class BenchmarkEngine: ObservableObject {
   /// one is for pasting, the other is for reloading into the UI.
   private func saveReport() {
     guard !results.isEmpty else { return }
-    BenchReport.write(results, plan: plan, longContextK: longContextK, aneStates: aneStates)
+    // A multi-config run's run-level key leads with its first config — the
+    // baseline — and carries the whole config set, so `insert` neither merges
+    // two runs that vary different knobs nor lets a single-config run of the
+    // same base settings replace one. A single-config run leaves `configIds`
+    // nil: its key stays byte-identical with the pre-two-axis shape.
+    let first = runConfigs.first
+    // The stored run's context size is the baseline config's, consistent with
+    // params: the picker's value would claim one size for a run that measured
+    // several.
+    let baseK = first?.longContextK ?? longContextK
+    BenchReport.write(
+      results, plan: plan, longContextK: baseK, aneStates: aneStates,
+      totalPoints: plan.count * max(runConfigs.count, 1))
     lastRunAt = Date()
-    let params = BenchmarkParamKey(
-      plan: plan, longContextK: longContextK, visionMode: visionMode,
-      kvFormat: config.config.kvFormat ?? "server default",
-      maxMemory: config.config.maxMemory ?? "auto",
-      maxCacheDisk: (config.config.maxCacheDisk?.isEmpty == false
-        && config.config.maxCacheDisk != "0")
-        ? config.config.maxCacheDisk! : "off",
-      powerMode: runPowerMode, aneEnabled: aneEnabled)
+    let params = paramKey(
+      longContextK: first?.longContextK ?? longContextK,
+      aneEnabled: first?.aneEnabled ?? aneEnabled,
+      configIds: runConfigs.count > 1 ? runConfigs.map { $0.id } : nil)
     var archive = BenchArchive.load()
     archive.insert(
       BenchHistory(
         finishedAt: lastRunAt ?? Date(), plan: plan,
-        longContextK: longContextK, results: results,
+        longContextK: baseK, results: results,
         prompts: runPrompts, params: params,
         aneStates: aneStates.isEmpty ? nil : aneStates))
     archive.save()
     runs = archive.runs
     selectedRunAt = lastRunAt
     SplashLog.shared.log("bench_run_saved params=\(params.id) stored_sets=\(runs.count)")
+  }
+
+  /// The parameter key the run — or one of its measurement points — carries:
+  /// the run's plan and the live settings as of the call, with the knobs
+  /// given. `configIds` belongs to a multi-config run's run-level key only;
+  /// a point's own stamp leaves it nil.
+  private func paramKey(
+    longContextK: Int, aneEnabled: Bool, configIds: [String]? = nil
+  ) -> BenchmarkParamKey {
+    BenchmarkParamKey(
+      plan: plan, longContextK: longContextK, visionMode: visionMode,
+      kvFormat: config.config.kvFormat ?? "server default",
+      maxMemory: config.config.maxMemory ?? "auto",
+      maxCacheDisk: (config.config.maxCacheDisk?.isEmpty == false
+        && config.config.maxCacheDisk != "0")
+        ? config.config.maxCacheDisk! : "off",
+      powerMode: runPowerMode, aneEnabled: aneEnabled, configIds: configIds)
   }
 
   /// What the run could measure visually. `--language-only` wins over an

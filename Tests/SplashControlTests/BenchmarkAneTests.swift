@@ -82,3 +82,35 @@ func planSelectiveSingleModelMatchingCurrent() {
   let plan = BenchmarkEngine.plan(installed: installed, selected: selected, current: "modelB")
   #expect(plan == ["modelB"])
 }
+
+// MARK: - Per-point ANE states (multi-config runs)
+
+@Test("ane state key: single-config runs keep the model key, points key on model|config")
+func aneStateKeyRules() {
+  // The pre-two-axis shape: the bare model, so old archives decode unchanged.
+  #expect(BenchmarkEngine.aneStateKey(model: "m1", config: nil) == "m1")
+  // A multi-config point: the verdict belongs to (model, config), because a
+  // run varying ANE has no single verdict per model.
+  #expect(
+    BenchmarkEngine.aneStateKey(
+      model: "m1", config: BenchConfig(longContextK: 64, aneEnabled: false))
+      == "m1|64K · ane off")
+}
+
+@Test("per-point ane states round-trip the archive, and the summary still derives")
+func aneStatesPerPointRoundTrip() throws {
+  // Both key shapes in one run: the field is the same optional dictionary,
+  // so nothing migrates — old model-keyed files decode as they always did
+  // (the fixture test pins a whole old file), and the new per-point keys
+  // ride the same encoding.
+  let states = ["m1": "off", "m1|64K · ane on": "split 41%", "m2": "on"]
+  let run = BenchHistory(
+    finishedAt: Date(timeIntervalSinceReferenceDate: 100), plan: ["m1", "m2"],
+    longContextK: 32, results: [], prompts: [:], params: nil, aneStates: states)
+  let decoded = try JSONDecoder().decode(
+    BenchHistory.self, from: JSONEncoder().encode(run))
+  #expect(decoded.aneStates == states)
+  // The summary reads over whatever keys the run carries: the verdicts
+  // disagree, so the run reads mixed.
+  #expect(decoded.aneSummary == "mixed")
+}

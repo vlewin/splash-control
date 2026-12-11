@@ -1,0 +1,58 @@
+{
+  "runs": [
+    {
+      "finishedAt": 818640000.0,
+      "plan": ["test-model-a", "test-model-b"],
+      "longContextK": 32,
+      "results": [
+        {
+          "model": "test-model-a",
+          "promptID": "instruction",
+          "effort": "low",
+          "order": 0,
+          "metrics": {
+            "promptTps": 1890.5,
+            "outputTps": 231.25,
+            "promptTokens": 12,
+            "completionTokens": 34,
+            "reasoningTokens": 10,
+            "cacheN": 8,
+            "finishReason": "stop",
+            "contentChars": 12,
+            "memoryGiB": 19.2
+          },
+          "output": "Hello there."
+        },
+        {
+          "model": "test-model-b",
+          "promptID": "long_ctx_32k",
+          "effort": "high",
+          "loadSeconds": 42.5,
+          "loadMemoryGiB": 21.0,
+          "order": 1,
+          "metrics": {
+            "error": "load timeout"
+          }
+        }
+      ],
+      "prompts": {
+        "instruction": "Reply with one word.",
+        "long_ctx_32k": "Count to twenty."
+      },
+      "params": {
+        "plan": ["test-model-a", "test-model-b"],
+        "longContextK": 32,
+        "visionMode": "none",
+        "kvFormat": "q8_0",
+        "maxMemory": "16G",
+        "maxCacheDisk": "8G",
+        "powerMode": "balanced",
+        "aneEnabled": true
+      },
+      "aneStates": {
+        "test-model-a": "split 41%",
+        "test-model-b": "off"
+      }
+    }
+  ]
+}

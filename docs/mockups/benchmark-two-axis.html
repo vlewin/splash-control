@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Benchmark · Two-axis comparison UI mockup</title>
+<style>
+  :root {
+    --primary: #0A84FF; --secondary: #5E5CE6; --success: #30D158;
+    --warning: #FF9F0A; --danger: #FF453A;
+    --bg: #1c1c1e; --card: #2c2c2e; --tile: #3a3a3c;
+    --text: #f5f5f7; --text2: #98989d; --text3: #6c6c70;
+    --border: rgba(255,255,255,0.08);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 32px; width: 1080px; margin: 0 auto;
+  }
+  h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: var(--text2); margin-bottom: 24px; }
+  .concept {
+    background: rgba(10,132,255,.08); border: 1px solid rgba(10,132,255,.35);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 32px; font-size: 13px;
+  }
+  .concept b { color: var(--primary); }
+  .proposal { margin-bottom: 56px; }
+  .proposal-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+  .proposal-head h2 { font-size: 16px; }
+  .tag {
+    font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    padding: 2px 8px; border-radius: 999px; text-transform: uppercase;
+  }
+  .tag.a { background: rgba(10,132,255,.15); color: var(--primary); }
+  .tag.b { background: rgba(94,92,230,.18); color: #a7a5f5; }
+  .tag.c { background: rgba(255,159,10,.15); color: var(--warning); }
+  .tag.d { background: rgba(48,209,88,.15); color: var(--success); }
+  .note { color: var(--text2); font-size: 12px; margin-bottom: 14px; max-width: 900px; }
+  .note b { color: var(--text); }
+
+  .window { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .titlebar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .titlebar .t { color: var(--text2); font-size: 12px; margin-left: 8px; }
+  .body { padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+
+  .card { background: var(--card); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 16px; }
+  .card-title { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--text2); text-transform: uppercase; margin-bottom: 12px; }
+
+  .config { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .field { display: flex; align-items: center; gap: 8px; }
+  .field label { color: var(--text2); font-size: 12px; }
+  .select { background: var(--tile); border: 1px solid var(--border); color: var(--text); border-radius: 7px; padding: 4px 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+  .select::after { content: "▾"; color: var(--text3); font-size: 10px; }
+  .toggle { width: 34px; height: 20px; border-radius: 999px; background: var(--tile); position: relative; display: inline-block; }
+  .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+  .toggle.on { background: var(--success); }
+  .toggle.on::after { left: 16px; }
+
+  .axisrow { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+  .axisrow:last-of-type { margin-bottom: 0; }
+  .axislabel { width: 70px; padding-top: 6px; font-size: 10px; font-weight: 700; letter-spacing: .07em; color: var(--text3); text-transform: uppercase; flex-shrink: 0; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .chip { background: var(--tile); border: 1px solid rgba(48,209,88,.5); border-radius: 8px; padding: 6px 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 8px; }
+  .chip .num { background: var(--success); color: #000; border-radius: 4px; font-size: 10px; font-weight: 700; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+  .chip.cfg { border-color: rgba(94,92,230,.6); }
+  .chip.cfg .num { background: var(--secondary); color: #fff; }
+  .chip.add { border-style: dashed; border-color: var(--border); color: var(--text3); }
+  .chip .held { font-size: 10px; color: var(--text3); }
+  .chip .changed { font-size: 10px; color: var(--warning); font-weight: 600; }
+
+  .cost { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text2); }
+  .cost .est { color: var(--text); font-weight: 600; }
+  .cost .warn { color: var(--warning); }
+
+  .runrow { display: flex; align-items: center; gap: 12px; }
+  .menu { background: var(--tile); border: 1px solid var(--border); border-radius: 8px; padding: 4px; min-width: 340px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  .menu-item { padding: 5px 10px; border-radius: 5px; font-size: 12px; display: flex; justify-content: space-between; gap: 12px; color: var(--text2); }
+  .menu-item.sel { background: var(--primary); color: #fff; }
+  .menu-item .sep { border-top: 1px solid var(--border); margin: 4px 0; }
+  .btn { background: var(--primary); color: #fff; border-radius: 7px; padding: 5px 14px; font-size: 12px; font-weight: 600; }
+  .btn.ghost { background: transparent; border: 1px solid var(--border); color: var(--text2); font-weight: 400; }
+
+  .steps { display: flex; flex-direction: column; gap: 6px; }
+  .step { display: flex; align-items: center; gap: 10px; background: var(--tile); border-radius: 8px; padding: 7px 12px; font-size: 12px; }
+  .step .state { width: 70px; font-size: 10px; font-weight: 700; letter-spacing: .05em; }
+  .step .state.done { color: var(--success); }
+  .step .state.now { color: var(--primary); }
+  .step .state.wait { color: var(--text3); }
+
+  .legend { display: flex; gap: 16px; margin-bottom: 10px; flex-wrap: wrap; }
+  .legend span { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text2); }
+  .swatch { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { text-align: left; font-size: 10px; font-weight: 700; letter-spacing: .06em; color: var(--text3); text-transform: uppercase; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.04); font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: none; }
+  .pill { font-size: 9px; font-weight: 700; letter-spacing: .05em; padding: 2px 7px; border-radius: 999px; }
+  .pill.done { background: rgba(48,209,88,.15); color: var(--success); }
+  .model-head { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; flex-wrap: wrap; }
+  .model-head:first-child { margin-top: 0; }
+  .model-head .name { font-weight: 600; font-size: 13px; }
+  .model-head .cfg { font-size: 11px; color: var(--text3); background: var(--tile); border-radius: 5px; padding: 2px 8px; }
+  .model-head .cfg .changed { color: var(--warning); font-weight: 600; }
+  .delta-up { color: var(--success); font-weight: 600; }
+  .delta-down { color: var(--danger); font-weight: 600; }
+  .delta-flat { color: var(--text3); }
+  .baseline-tag { font-size: 10px; color: var(--text3); }
+</style>
+</head>
+<body>
+
+<h1>Benchmark · one primitive: the measurement point</h1>
+<p class="sub">Two-axis comparison — model × config. Model-vs-model and settings-vs-settings are the same experiment.</p>
+
+<div class="concept">
+  A <b>measurement point</b> = (model, config). Model-vs-model is the case where every point
+  shares one config; settings-vs-settings is the case where they share one model. The setup is
+  two chip rows, the results are one block per point, and a chosen baseline turns them into Δ columns.
+</div>
+
+<!-- ============ SETUP ============ -->
+<div class="proposal">
+  <div class="proposal-head">
+    <h2>Setup — two axes, cartesian product, explicit price</h2>
+    <span class="tag a">unified entry point</span>
+  </div>
+  <p class="note">
+    Selecting on both axes is the factorial; selecting one gives the classic comparison. The cost line
+    prices the selection before it runs. In this state: <b>2 models × 1 config</b> (model-vs-model) —
+    the CONFIGS row holds one preset because only one is selected.
+  </p>
+  <div class="window">
+    <div class="titlebar">
+      <span class="dot" style="background:#FF5F57"></span><span class="dot" style="background:#FEBC2E"></span><span class="dot" style="background:#28C840"></span>
+      <span class="t">Statistics — Benchmark</span>
+    </div>
+    <div class="body">
+      <div class="card">
+        <div class="card-title">Benchmark configuration</div>
+        <div class="config">
+          <div class="field"><label>Context:</label><span class="select">256K</span></div>
+          <div class="field"><label>ANE:</label><span class="toggle on"></span></div>
+        </div>
+        <div class="axisrow">
+          <span class="axislabel">Models</span>
+          <div class="chips">
+            <span class="chip"><span class="num">1</span>Qwen4 35B A3B · UD-Q4_K_M</span>
+            <span class="chip"><span class="num">2</span>Inkling 2 Mini · UD-Q4_K_M</span>
+            <span class="chip add">+ add model</span>
+          </div>
+        </div>
+        <div class="axisrow">
+          <span class="axislabel">Configs</span>
+          <div class="chips">
+            <span class="chip cfg"><span class="num">1</span>Default <span class="held">· loop off · 2 lanes · kv int8</span></span>
+            <span class="chip add">+ new config…</span>
+          </div>
+        </div>
+        <div class="cost">
+          <span>2 models × 1 config =</span><span class="est">2 measurement points ≈ 30–40 min</span>
+          <span class="warn">· 2 × 2 would be 4 points ≈ 60–80 min</span>
+        </div>
+      </div>
+      <div class="runrow"><span class="btn">Run Benchmark</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ USE CASE A ============ -->
+<div class="proposal">
+  <div class="proposal-head">
+    <h2>Use case A — model vs model</h2>
+    <span class="tag a">one config held</span>
+  </div>
+  <p class="note">
+    The existing experience, unchanged in feel: one block per model, chart series per model. The block
+    header now also names the <b>held</b> config, so the reader knows what was constant. A baseline can
+    still be picked from the run menu for Δ columns.
+  </p>
+  <div class="window">
+    <div class="titlebar">
+      <span class="dot" style="background:#FF5F57"></span><span class="dot" style="background:#FEBC2E"></span><span class="dot" style="background:#28C840"></span>
+      <span class="t">Statistics — Benchmark · Qwen4 vs Inkling · Default config</span>
+    </div>
+    <div class="body">
+      <div class="runrow">
+        <div class="menu">
+          <div class="menu-item sel"><span>Qwen4 vs Inkling · Default · 256K</span><span>✓</span></div>
+          <div class="menu-item"><span>Qwen4 · loop off vs loop on (t3)</span><span></span></div>
+        </div>
+        <span class="btn">Run Benchmark</span><span class="btn ghost">Compare against…</span>
+      </div>
+      <div class="card">
+        <div class="card-title">Scenario breakdown</div>
+        <div class="model-head"><span class="name">Qwen4 35B A3B</span><span class="cfg">held: Default · 256K · ANE on</span><span class="pill done">COMPLETED</span></div>
+        <table>
+          <tr><th>Scenario</th><th>Decode</th><th>TTFT p50</th><th>Prefill</th><th>Peak mem</th></tr>
+          <tr><td>instruction</td><td>231 tok/s</td><td>0.20 s</td><td>1 890 tok/s</td><td>19.2 GiB</td></tr>
+          <tr><td>code_gen</td><td>229 tok/s</td><td>0.19 s</td><td>1 885 tok/s</td><td>19.3 GiB</td></tr>
+        </table>
+        <div class="model-head"><span class="name">Inkling 2 Mini</span><span class="cfg">held: Default · 256K · ANE on</span><span class="pill done">COMPLETED</span></div>
+        <table>
+          <tr><th>Scenario</th><th>Decode</th><th>TTFT p50</th><th>Prefill</th><th>Peak mem</th></tr>
+          <tr><td>instruction</td><td>278 tok/s</td><td>0.12 s</td><td>2 640 tok/s</td><td>9.8 GiB</td></tr>
+          <tr><td>code_gen</td><td>275 tok/s</td><td>0.11 s</td><td>2 610 tok/s</td><td>9.9 GiB</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ USE CASE B ============ -->
+<div class="proposal">
+  <div class="proposal-head">
+    <h2>Use case B — settings vs settings (loop on/off)</h2>
+    <span class="tag b">one model held · Δ columns</span>
+  </div>
+  <p class="note">
+    One Run button measured both configs back to back. The breakdown shows one block per
+    <b>measurement point</b>: the baseline first, then the comparison with <b>Δ vs baseline</b> columns —
+    the changed knob is highlighted in each header, held variables stay grey (attribution made visible).
+    Direction-aware colours: faster decode green, slower red, memory neutral.
+  </p>
+  <div class="window">
+    <div class="titlebar">
+      <span class="dot" style="background:#FF5F57"></span><span class="dot" style="background:#FEBC2E"></span><span class="dot" style="background:#28C840"></span>
+      <span class="t">Statistics — Benchmark · Qwen4 · loop off vs on</span>
+    </div>
+    <div class="body">
+      <div class="card">
+        <div class="card-title">Benchmark comparison — decode tok/s</div>
+        <div class="legend">
+          <span><span class="swatch" style="background:var(--primary)"></span>loop off <span class="baseline-tag">(baseline)</span></span>
+          <span><span class="swatch" style="background:var(--secondary)"></span>loop on · t3</span>
+        </div>
+        <table>
+          <tr><th>Scenario</th><th>loop off</th><th>loop on</th><th>Δ</th></tr>
+          <tr><td>instruction</td><td>231 tok/s</td><td>178 tok/s</td><td class="delta-down">−23%</td></tr>
+          <tr><td>code_gen</td><td>229 tok/s</td><td>179 tok/s</td><td class="delta-down">−22%</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <div class="card-title">Scenario breakdown</div>
+        <div class="model-head"><span class="name">Qwen4 35B A3B</span><span class="cfg">baseline: Default <span class="changed">loop off</span></span><span class="pill done">COMPLETED</span></div>
+        <table>
+          <tr><th>Scenario</th><th>Decode</th><th>TTFT p50</th><th>Prefill</th><th>Peak mem</th></tr>
+          <tr><td>instruction</td><td>231 tok/s</td><td>0.20 s</td><td>1 890 tok/s</td><td>19.2 GiB</td></tr>
+          <tr><td>code_gen</td><td>229 tok/s</td><td>0.19 s</td><td>1 885 tok/s</td><td>19.3 GiB</td></tr>
+          <tr><td>long_context</td><td>188 tok/s</td><td>2.1 s</td><td>1 740 tok/s</td><td>22.7 GiB</td></tr>
+        </table>
+        <div class="model-head"><span class="name">Qwen4 35B A3B</span><span class="cfg">held: 256K · ANE on · <span class="changed">changed: loop on · t3</span></span><span class="pill done">COMPLETED</span></div>
+        <table>
+          <tr><th>Scenario</th><th>Decode</th><th class="delta">Δ</th><th>TTFT p50</th><th class="delta">Δ</th><th>Prefill</th><th class="delta">Δ</th><th>Peak mem</th><th class="delta">Δ</th></tr>
+          <tr>
+            <td>instruction</td>
+            <td>178 tok/s</td><td class="delta-down">−23%</td>
+            <td>0.21 s</td><td class="delta-down">+5%</td>
+            <td>1 620 tok/s</td><td class="delta-down">−14%</td>
+            <td>19.4 GiB</td><td class="delta-flat">+0.2</td>
+          </tr>
+          <tr>
+            <td>code_gen</td>
+            <td>179 tok/s</td><td class="delta-down">−22%</td>
+            <td>0.20 s</td><td class="delta-flat">+1%</td>
+            <td>1 630 tok/s</td><td class="delta-down">−14%</td>
+            <td>19.5 GiB</td><td class="delta-flat">+0.2</td>
+          </tr>
+          <tr>
+            <td>long_context</td>
+            <td>152 tok/s</td><td class="delta-down">−19%</td>
+            <td>1.9 s</td><td class="delta-up">−10%</td>
+            <td>1 480 tok/s</td><td class="delta-down">−15%</td>
+            <td>23.1 GiB</td><td class="delta-flat">+0.4</td>
+          </tr>
+        </table>
+        <p class="note" style="margin:10px 0 0">
+          Loop costs ~20% decode and buys its quality gain — the trade-off reads in one glance.
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ RUN STATE ============ -->
+<div class="proposal">
+  <div class="proposal-head">
+    <h2>Run state — measurement points as steps</h2>
+    <span class="tag c">progress</span>
+  </div>
+  <p class="note">
+    Progress lists every measurement point, each labelled model · config, so the user always sees which
+    cell of the grid is executing and what still waits.
+  </p>
+  <div class="window">
+    <div class="titlebar">
+      <span class="dot" style="background:#FF5F57"></span><span class="dot" style="background:#FEBC2E"></span><span class="dot" style="background:#28C840"></span>
+      <span class="t">Statistics — Benchmark · running</span>
+    </div>
+    <div class="body">
+      <div class="card">
+        <div class="card-title">Running (1/2)</div>
+        <div class="steps">
+          <div class="step"><span class="state done">COMPLETED</span><span>Qwen4 35B A3B · loop off <span class="held" style="color:var(--text3)">(baseline)</span></span></div>
+          <div class="step"><span class="state now">RUNNING (3/5)</span><span>Qwen4 35B A3B · loop on · t3</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ ITERATE ============ -->
+<div class="proposal">
+  <div class="proposal-head">
+    <h2>Iterate — re-run with one knob moved</h2>
+    <span class="tag d">the loop closes</span>
+  </div>
+  <p class="note">
+    From any stored run, “Re-run with…” pre-fills the setup with one knob changed. This is the
+    cheapest action in the app: tuning becomes a loop, not an event. “Compare against…” picks the
+    baseline for Δ columns.
+  </p>
+  <div class="window">
+    <div class="titlebar">
+      <span class="dot" style="background:#FF5F57"></span><span class="dot" style="background:#FEBC2E"></span><span class="dot" style="background:#28C840"></span>
+      <span class="t">Statistics — Benchmark · stored run menu</span>
+    </div>
+    <div class="body">
+      <div class="runrow">
+        <div class="menu">
+          <div class="menu-item sel"><span>Qwen4 · loop off vs loop on (t3)</span><span>✓</span></div>
+          <div class="menu-item"><span>Qwen4 vs Inkling · Default</span><span></span></div>
+          <div class="sep"></div>
+          <div class="menu-item"><span>Compare against…</span><span></span></div>
+          <div class="menu-item"><span>Re-run with loop off</span><span></span></div>
+          <div class="menu-item"><span>Re-run with 4 lanes</span><span></span></div>
+          <div class="menu-item"><span>Re-run with kv int8</span><span></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="sub">
+  Storage is unchanged: each run is already an archive entry keyed by its parameter set. The UI adds
+  two chip rows, a cost line, Δ columns and the re-run menu — no new persistence concept.
+</p>
+
+</body>
+</html>
