@@ -69,7 +69,10 @@ struct BenchPreset: Codable, Hashable, Identifiable {
   }
 
   /// The chip / header label: the name, plus the knobs when it sets any.
-  var label: String { summary.isEmpty ? name : "\(name) · \(summary)" }
+  var label: String {
+    if summary.isEmpty { return name }
+    return name.isEmpty ? summary : "\(name) · \(summary)"
+  }
 
   /// The loop knob's wording: "loop on" with the folder's variant attached
   /// ("loop on · t3"), or "loop off".

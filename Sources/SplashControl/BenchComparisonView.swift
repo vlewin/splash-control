@@ -73,7 +73,7 @@ extension BenchSection {
                 .fill(modelColor(for: model))
                 .frame(width: 6, height: 6)
               Text(ModelCatalog.displayName(for: model))
-                .font(f(size: 10, weight: .medium))
+                .font(f(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
             }
           }
@@ -159,6 +159,10 @@ extension BenchSection {
   /// charted, the same honesty rule the per-model card applies.
   private var pointItems: [BarItem] {
     let inFlight = bench.pointProgress.map { $0.index - 1 }
+    // One model: the bars differ only by config, so they take the decode
+    // table's config colours and drop the repeated model name.
+    let tables = BenchCompare.decodeTables(bench.results, plan: bench.plan)
+    let singleModel = Set(bench.results.map(\.model)).count == 1
     return BenchCompare.pointBlocks(bench.results).compactMap { block in
       // Every point issues the run's prompt set — context is a run-wide
       // picker, not a per-point knob.
@@ -168,11 +172,15 @@ extension BenchSection {
         BenchCompare.pointBlockComplete(
           block, expected: expected, inFlightOrder: inFlight, runDone: bench.phase == .done)
       else { return nil }
+      let configLabel = block.config?.configLabel ?? "—"
+      let column =
+        tables.first { $0.model == block.model }?.columns
+        .firstIndex { $0.configLabel == configLabel } ?? 0
       return BarItem(
         model: block.model,
-        label:
-          "\(ModelCatalog.displayName(for: block.model)) · \(block.config?.configLabel ?? "—")",
-        color: modelColor(for: block.model),
+        label: singleModel
+          ? configLabel : "\(ModelCatalog.displayName(for: block.model)) · \(configLabel)",
+        color: singleModel ? configColor(column) : modelColor(for: block.model),
         rows: block.rows
       )
     }
@@ -211,14 +219,14 @@ extension BenchSection {
                 .fill(color)
                 .frame(width: 6, height: 6)
               Text(item.label)
-                .font(f(size: 11))
+                .font(f(size: 13))
                 .lineLimit(1)
                 // Multi-config labels ("model · config") overflow the column;
                 // middle truncation keeps the config — the bar's differentiator —
                 // readable. Single-config labels keep today's tail truncation.
                 .truncationMode(isMultiConfig ? .middle : .tail)
             }
-            .frame(width: 175 * uiScale, alignment: .leading)
+            .frame(width: 260 * uiScale, alignment: .leading)
 
             GeometryReader { geo in
               RoundedRectangle(cornerRadius: 3)
@@ -229,13 +237,13 @@ extension BenchSection {
 
             HStack(spacing: 4) {
               Text(v.map { String(format: "%.1f", $0) + unit } ?? "—")
-                .font(f(size: 11, design: .monospaced))
+                .font(f(size: 13).monospacedDigit())
                 .fontWeight(isBest ? .bold : .regular)
                 .foregroundStyle(isBest ? Color.green : Color.primary)
                 .lineLimit(1)
               if isBest && present.count > 1 {
                 Text("BEST")
-                  .font(f(size: 8, weight: .bold))
+                  .font(f(size: 10, weight: .bold))
                   .foregroundStyle(.green)
                   .lineLimit(1)
                   .padding(.horizontal, 3.5)
@@ -277,12 +285,12 @@ extension BenchSection {
                 .fill(configColor(i))
                 .frame(width: 6, height: 6)
               Text(config.configLabel)
-                .font(f(size: 10, weight: .medium))
+                .font(f(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
               if i == 0 {
                 Text("(baseline)")
-                  .font(f(size: 10))
+                  .font(f(size: 12))
                   .foregroundStyle(.tertiary)
                   .lineLimit(1)
               }
@@ -309,31 +317,31 @@ extension BenchSection {
   /// cell reads "—" — a scenario the config skipped, errored on, or has not
   /// measured yet has no number.
   private func modelDecodeTable(_ table: BenchCompare.DecodeTable) -> some View {
-    VStack(alignment: .leading, spacing: 3) {
+    VStack(alignment: .leading, spacing: 6) {
       Text(ModelCatalog.displayName(for: table.model))
-        .font(f(.subheadline, .semibold))
+        .font(f(size: 13, weight: .semibold))
         .lineLimit(1)
         .padding(.top, 4)
 
       HStack(spacing: 0) {
         Text("SCENARIO")
-          .font(f(size: 9, weight: .bold))
+          .font(f(size: 10, weight: .bold))
           .foregroundStyle(.tertiary)
-          .frame(width: 96, alignment: .leading)
+          .frame(maxWidth: .infinity, alignment: .leading)
           .lineLimit(1)
         ForEach(Array(table.columns.enumerated()), id: \.offset) { i, config in
           Text(config.configLabel.uppercased())
-            .font(f(size: 9, weight: .bold))
+            .font(f(size: 10, weight: .bold))
             .foregroundStyle(configColor(i))
-            .frame(width: 100 * uiScale, alignment: .trailing)
+            .frame(width: 110, alignment: .trailing)
             .lineLimit(1)
           // The Δ column trails every config but the baseline: the baseline
           // column is the reference, it carries no delta of its own.
           if i > 0 {
             Text("Δ")
-              .font(f(size: 9, weight: .bold))
+              .font(f(size: 10, weight: .bold))
               .foregroundStyle(.tertiary)
-              .frame(width: 40 * uiScale, alignment: .trailing)
+              .frame(width: 64, alignment: .trailing)
               .lineLimit(1)
           }
         }
@@ -342,24 +350,24 @@ extension BenchSection {
       ForEach(table.rows) { row in
         HStack(spacing: 0) {
           Text(row.scenarioID)
-            .font(f(size: 10, design: .monospaced))
+            .font(f(size: 13))
             .foregroundStyle(.primary)
-            .frame(width: 96, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .lineLimit(1)
           ForEach(Array(row.cells.enumerated()), id: \.offset) { i, cell in
             Group {
               if let cell {
                 Text(String(format: "%.1f", cell.tps))
-                  .font(f(size: 10, design: .monospaced))
+                  .font(f(size: 13).monospacedDigit())
                   .fontWeight(cell.best ? .bold : .regular)
                   .foregroundStyle(cell.best ? Color.green : Color.primary)
               } else {
                 Text("—")
-                  .font(f(size: 10, design: .monospaced))
+                  .font(f(size: 13).monospacedDigit())
                   .foregroundStyle(.tertiary)
               }
             }
-            .frame(width: 100 * uiScale, alignment: .trailing)
+            .frame(width: 110, alignment: .trailing)
             .lineLimit(1)
             if i > 0 {
               decodeDeltaCell(row.deltas[i])
@@ -390,9 +398,9 @@ extension BenchSection {
       ink = AnyShapeStyle(.tertiary)
     }
     return Text(text)
-      .font(f(size: 10, design: .monospaced))
+      .font(f(size: 13).monospacedDigit())
       .foregroundStyle(ink)
-      .frame(width: 40 * uiScale, alignment: .trailing)
+      .frame(width: 64, alignment: .trailing)
       .lineLimit(1)
   }
 
