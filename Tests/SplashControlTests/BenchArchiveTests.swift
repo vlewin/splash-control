@@ -122,9 +122,9 @@ func paramsOmitConfigIdsWhenNil() throws {
 func multiConfigLabelNamesTheConfigSet() {
   var params = sampleConfig()
   params.configIds = [
-    BenchConfig(longContextK: 32, aneEnabled: true).id,
-    BenchConfig(longContextK: 64, aneEnabled: true).id,
-    BenchConfig(longContextK: 128, aneEnabled: false).id,
+    BenchPreset(id: "pa", name: "A").id,
+    BenchPreset(id: "pb", name: "B").id,
+    BenchPreset(id: "pc", name: "C").id,
   ]
   #expect(params.label.contains("· 3 configs ·"))
   #expect(!params.label.contains("32K"))
@@ -144,14 +144,8 @@ func insertKeysMultiConfigRunsOnTheirConfigSet() throws {
   }
   // Two config sets that share every other run-level field — the case a
   // single `params` comparison cannot tell apart.
-  let setA = [
-    BenchConfig(longContextK: 32, aneEnabled: true).id,
-    BenchConfig(longContextK: 64, aneEnabled: true).id,
-  ]
-  let setB = [
-    BenchConfig(longContextK: 32, aneEnabled: false).id,
-    BenchConfig(longContextK: 64, aneEnabled: false).id,
-  ]
+  let setA = ["pa", "pb"]
+  let setB = ["pc", "pd"]
 
   var archive = BenchArchive()
   archive.insert(run(setA, at: 100))
@@ -166,4 +160,37 @@ func insertKeysMultiConfigRunsOnTheirConfigSet() throws {
   archive.insert(run(setA, at: 400))
   #expect(archive.runs.count == 3)
   #expect(archive.runs.first?.finishedAt == Date(timeIntervalSinceReferenceDate: 400))
+}
+
+@Test("a row's preset stamps round-trip, and the config id carries the preset id")
+func presetStampRoundTrips() throws {
+  var config = sampleConfig()
+  config.preset = BenchPreset(id: "abc-123", name: "loop on", lanes: 2)
+  let result = sampleResult(config: config)
+  // The row id gains the preset's id: two rows of one model and scenario
+  // measured under different presets stay distinct.
+  #expect(result.id.contains("abc-123"))
+  let decoded = try JSONDecoder().decode(
+    BenchResult.self, from: JSONEncoder().encode(result))
+  #expect(decoded.config == config)
+  #expect(decoded.config?.preset == config.preset)
+}
+
+@Test("an interim stamp without a preset key decodes as preset-less")
+func interimStampDecodesTolerantly() throws {
+  // The interim wrong-implementation stamps were never released, but a file
+  // carrying that shape (a `config` key with no `preset` inside) must still
+  // decode rather than throw: the knob it varied reads as absent.
+  let json = """
+    {"model":"m1","promptID":"instruction","effort":"low","order":0,
+     "metrics":{"outputTps":1},
+     "config":{"plan":["m1"],"longContextK":32,"visionMode":"none","kvFormat":"q8_0",
+     "maxMemory":"auto","maxCacheDisk":"off","powerMode":"balanced","aneEnabled":true}}
+    """
+  let result = try JSONDecoder().decode(BenchResult.self, from: Data(json.utf8))
+  #expect(result.config?.preset == nil)
+  #expect(result.config?.configIds == nil)
+  // The label falls back to the run-wide knobs the stamp carries, so an
+  // interim file still reads as something.
+  #expect(result.config?.configLabel == "32K · ane on")
 }

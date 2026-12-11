@@ -160,9 +160,10 @@ extension BenchSection {
   private var pointItems: [BarItem] {
     let inFlight = bench.pointProgress.map { $0.index - 1 }
     return BenchCompare.pointBlocks(bench.results).compactMap { block in
+      // Every point issues the run's prompt set — context is a run-wide
+      // picker, not a per-point knob.
       let expected = BenchCompare.pointScenarioIDs(
-        runScenarioIDs: bench.runScenarioIDs,
-        longContextK: block.config?.longContextK ?? bench.longContextK)
+        runScenarioIDs: bench.runScenarioIDs, longContextK: bench.longContextK)
       guard
         BenchCompare.pointBlockComplete(
           block, expected: expected, inFlightOrder: inFlight, runDone: bench.phase == .done)
@@ -326,6 +327,15 @@ extension BenchSection {
             .foregroundStyle(configColor(i))
             .frame(width: 100 * uiScale, alignment: .trailing)
             .lineLimit(1)
+          // The Δ column trails every config but the baseline: the baseline
+          // column is the reference, it carries no delta of its own.
+          if i > 0 {
+            Text("Δ")
+              .font(f(size: 9, weight: .bold))
+              .foregroundStyle(.tertiary)
+              .frame(width: 40 * uiScale, alignment: .trailing)
+              .lineLimit(1)
+          }
         }
       }
 
@@ -336,7 +346,7 @@ extension BenchSection {
             .foregroundStyle(.primary)
             .frame(width: 96, alignment: .leading)
             .lineLimit(1)
-          ForEach(Array(row.cells.enumerated()), id: \.offset) { _, cell in
+          ForEach(Array(row.cells.enumerated()), id: \.offset) { i, cell in
             Group {
               if let cell {
                 Text(String(format: "%.1f", cell.tps))
@@ -351,9 +361,46 @@ extension BenchSection {
             }
             .frame(width: 100 * uiScale, alignment: .trailing)
             .lineLimit(1)
+            if i > 0 {
+              decodeDeltaCell(row.deltas[i])
+            }
           }
         }
       }
+    }
+  }
+
+  /// One decode Δ cell: the signed percent of the baseline config's decode —
+  /// higher is better, so up is green and down red — or the absolute move
+  /// when the baseline is zero and has no percent. "—" when either config
+  /// lacks the scenario's number.
+  private func decodeDeltaCell(_ delta: BenchCompare.Delta?) -> some View {
+    let tone = delta.map { BenchCompare.tone(of: $0, metric: .decode) }
+    let text: String
+    let ink: AnyShapeStyle
+    if let delta {
+      if let percent = delta.percent {
+        text = String(format: "%+.0f%%", percent)
+      } else {
+        text = (delta.absolute >= 0 ? "+" : "-") + String(format: "%.1f", abs(delta.absolute))
+      }
+      ink = AnyShapeStyle(deltaToneColor(tone))
+    } else {
+      text = "—"
+      ink = AnyShapeStyle(.tertiary)
+    }
+    return Text(text)
+      .font(f(size: 10, design: .monospaced))
+      .foregroundStyle(ink)
+      .frame(width: 40 * uiScale, alignment: .trailing)
+      .lineLimit(1)
+  }
+
+  private func deltaToneColor(_ tone: BenchCompare.Tone?) -> Color {
+    switch tone {
+    case .better: return .green
+    case .worse: return .red
+    default: return .secondary
     }
   }
 }

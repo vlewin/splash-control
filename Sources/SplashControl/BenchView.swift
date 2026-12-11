@@ -15,12 +15,30 @@ struct BenchSection: View {
   @ObservedObject var bench: BenchmarkEngine
   /// Track expanded scenario preview per model. Keyed by model ID, value is promptID.
   @State var expandedPromptByModel: [String: String] = [:]
-  /// Configs the user has added to the run: "+ add config" snapshots the
-  /// Context + ANE pickers (the draft) into this list. Zero entries: Run takes
-  /// today's picker path unchanged; one: Run uses that chip; two or more run
-  /// as one models × configs benchmark. Setup state only — the engine
-  /// snapshots the run's configs into `runConfigs` when it starts.
-  @State var addedConfigs: [BenchConfig] = []
+  /// The run's per-model variant chips: model → the presets its row
+  /// carries, in chip order. Every chip is one measurement point beside
+  /// the model's Baseline. Setup state only — the engine snapshots the
+  /// plan when the run starts.
+  @State var variantsByModel: [String: [BenchPreset]] = [:]
+  /// The flat preset set the results-side "Re-run with…" pre-fill writes
+  /// (`BenchResultsView.applyRerun`, owned by the results task). The flat
+  /// list is the old shared-axis shape: assigning it gives every selected
+  /// model the same variants — exactly the run it replays (models ×
+  /// presets). The setup UI itself reads and writes `variantsByModel`.
+  var addedConfigs: [BenchPreset] {
+    get { bench.plannedModels.flatMap { variantsByModel[$0] ?? [] } }
+    nonmutating set {
+      var next: [String: [BenchPreset]] = [:]
+      for model in bench.plannedModels { next[model] = newValue }
+      variantsByModel = next
+    }
+  }
+  /// The open popover editor: a variant chip's knobs, or the row's "+
+  /// variant" chip for a fresh editor. One at a time — a second opening
+  /// replaces the first.
+  @State var chipEditor: BenchChipEditorItem?
+  /// The model whose Baseline chip has its read-only popover open.
+  @State var baselineInfoModel: String?
   /// The stored run the Δ columns in the results compare against, chosen in
   /// the results header. Nil = none (the default). The run on screen is
   /// excluded from the picker's list, so it can never be its own baseline.
@@ -32,7 +50,9 @@ struct BenchSection: View {
     VStack(alignment: .leading, spacing: 16) {
       head
       configCard
-      if !ModelCatalog.installed().isEmpty || !bench.plan.isEmpty { planCard }
+      // The run-state card only while a run is in flight; the setup's chip
+      // rows inside configCard replace the old checkbox grid.
+      if isRunInFlight { planCard }
       if !bench.results.isEmpty {
         comparison
         // Multi-config runs only: the scenario × config decode table the
@@ -55,7 +75,9 @@ struct BenchSection: View {
     }
     // Only the results block swaps, and only between two fixed-size states.
     .animation(.easeInOut(duration: 0.2), value: bench.results.isEmpty)
-    // Re-point the ANE picker at the saved value and sync available models each time the tab is opened.
+    // Re-point the ANE stamp (no picker anymore — the value only stamps the
+    // run's parameter key) at the saved Settings value, and sync the
+    // available models each time the tab is opened.
     .onAppear {
       bench.syncAneEnabled()
       bench.syncAvailableModels()
@@ -185,35 +207,42 @@ struct BenchSection: View {
 
   private var configCard: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text("BENCHMARK CONFIGURATION")
-        .font(f(.caption2, .bold))
-        .foregroundStyle(.secondary)
+      // While a run is in flight the card collapses to one read-only line
+      // (mockup § Run state) — the setup rows and pickers are hidden, not
+      // locked, and return when the run finishes, fails or is cancelled.
+      if isRunInFlight {
+        collapsedConfigLine
+      } else {
+        Text("BENCHMARK CONFIGURATION")
+          .font(f(.caption2, .bold))
+          .foregroundStyle(.secondary)
 
-      // Three columns, not two spacers. Equal flexible wings around a rigid centre
-      // put the picker on the card's true midpoint whatever the buttons'
-      // widths are (they differ by ~35 pt, which skewed it), and `.fixedSize()`
-      // on the centre makes it non-negotiable in the other direction: as a
-      // flexible member between two spacers it was offered 2.67 pt for its
-      // label after the rigid 228 pt picker took the rest, and SwiftUI wrapped
-      // "Context:" one character per line.
-      HStack(spacing: 0) {
-        Button {
-          pickImage()
-        } label: {
-          // "(Optional)" moved to the help: the row funds its width for the
-          // ANE picker, and the help already opens with "Optional.".
-          Label(
-            bench.imagePath.map { imageLabel($0) } ?? "Add Image",
-            systemImage: "photo")
-        }
-        .controlSize(.regular)
-        .disabled(bench.isExternal || (bench.phase != .idle && bench.phase != .done))
-        .help(
-          "Optional. Adds a 5th vision prompt, applied to every model. Without it that prompt is skipped."
-        )
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // Three columns, not two spacers. Equal flexible wings around a rigid centre
+        // put the picker on the card's true midpoint whatever the buttons'
+        // widths are (they differ by ~35 pt, which skewed it), and `.fixedSize()`
+        // on the centre makes it non-negotiable in the other direction: as a
+        // flexible member between two spacers it was offered 2.67 pt for its
+        // label after the rigid 228 pt picker took the rest, and SwiftUI wrapped
+        // "Context:" one character per line.
+        HStack(spacing: 0) {
+          Button {
+            pickImage()
+          } label: {
+            // "(Optional)" lives in the help, which opens with "Optional.".
+            Label(
+              bench.imagePath.map { imageLabel($0) } ?? "Add Image",
+              systemImage: "photo")
+          }
+          .controlSize(.regular)
+          .disabled(bench.isExternal || (bench.phase != .idle && bench.phase != .done))
+          .help(
+            "Optional. Adds a 5th vision prompt, applied to every model. Without it that prompt is skipped."
+          )
+          .frame(maxWidth: .infinity, alignment: .leading)
 
-        HStack(spacing: 12) {
+          // The one run-wide knob left: Context. ANE travels per point
+          // (`BenchPreset.aneEnabled`) — every other knob is attached to the
+          // model that actually has it.
           HStack(spacing: 8) {
             Text("Context:")
               .font(f(.subheadline))
@@ -231,95 +260,66 @@ struct BenchSection: View {
             .help("Size of the long-context scenario (KV cache stress test).")
           }
           .fixedSize()
-          HStack(spacing: 8) {
-            Text("ANE:")
-              .font(f(.subheadline))
-              .foregroundStyle(.secondary)
-              .lineLimit(1)
-            FixedSegmented(
-              width: 100, titles: ["on", "off"], values: [true, false],
-              selection: $bench.aneEnabled
-            )
-            .frame(width: 100 * uiScale)
-            .disabled(bench.phase != .idle && bench.phase != .done)
-            .help(
-              "Neural Engine prefill split for this run. on = the 1.3.0 default, "
-                + "the engine decides; off = force --disable-ane (GPU-only prefill). "
-                + "Preselected from your Settings value, which is restored after the run; "
-                + "the measured state is stamped on the results instead.")
-          }
-        }
-        .fixedSize()
 
-        Button {
-          if bench.phase == .idle || bench.phase == .done {
-            // Zero added configs: today's picker path, byte-identical. Two or
-            // more: one benchmark over the models × configs product. Exactly
-            // one: the chip *is* the run — apply it to the pickers the engine
-            // reads, then take the picker path (assigning directly: the
-            // `setLongContext` sink would also swap the run on screen, which
-            // Run is about to replace anyway).
-            if addedConfigs.count >= 2 {
-              bench.run(configs: addedConfigs)
-            } else if let only = addedConfigs.first {
-              bench.longContextK = only.longContextK
-              bench.aneEnabled = only.aneEnabled
-              bench.run()
+          Button {
+            if bench.phase == .idle || bench.phase == .done {
+              // Every chip is one measurement point: each model's Baseline
+              // plus its own variants, models in row order. `run(plan:)`
+              // filters the variants a model cannot honour and returns them.
+              bench.run(
+                plan: bench.plannedModels.map { (model: $0, variants: variantsOf($0)) }
+              )
             } else {
-              bench.run()
+              bench.cancel()
             }
-          } else {
-            bench.cancel()
+          } label: {
+            if bench.phase == .idle || bench.phase == .done {
+              Label("Run Benchmark", systemImage: "play.fill")
+            } else {
+              Label("Cancel", systemImage: "stop.fill")
+            }
           }
-        } label: {
-          if bench.phase == .idle || bench.phase == .done {
-            Label("Run Benchmark", systemImage: "play.fill")
-          } else {
-            Label("Cancel", systemImage: "stop.fill")
-          }
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(bench.phase == .idle || bench.phase == .done ? .blue : .red)
-        .controlSize(.regular)
-        .disabled(
-          bench.isExternal
-            || ((bench.phase == .idle || bench.phase == .done) && bench.selectedModels.isEmpty)
-        )
-        .frame(maxWidth: .infinity, alignment: .trailing)
-      }
-
-      // Two-axis setup: the CONFIGS chip row and the price of the selection.
-      // Setup-only — a run in flight shows its progress below instead, and
-      // the pickers above are locked while it runs.
-      if bench.phase == .idle || bench.phase == .done {
-        configsRow
-        costLine
-      }
-
-      if bench.isExternal {
-        HStack(spacing: 8) {
-          Image(systemName: "exclamationmark.triangle.fill")
-            .foregroundStyle(.orange)
-          Text(
-            "Server not owned by this tray — use Restart Server in the menu bar first to benchmark installed models."
+          .buttonStyle(.borderedProminent)
+          .tint(bench.phase == .idle || bench.phase == .done ? .blue : .red)
+          .controlSize(.regular)
+          .disabled(
+            bench.isExternal
+              || ((bench.phase == .idle || bench.phase == .done) && bench.selectedModels.isEmpty)
           )
-          .font(f(.caption))
-          .foregroundStyle(.orange)
+          .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-      }
 
-      if bench.phase != .idle && bench.phase != .done {
-        HStack(spacing: 10) {
-          ProgressView()
-            .controlSize(.small)
-          statusLine
+        // Two-axis setup: one row per model — the axes meeting per model —
+        // and the price of the selection. Setup-only: while a run is in
+        // flight the collapsed line above replaces everything.
+        modelRows
+        costLine
+
+        if bench.isExternal {
+          HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .foregroundStyle(.orange)
+            Text(
+              "Server not owned by this tray — use Restart Server in the menu bar first to benchmark installed models."
+            )
+            .font(f(.caption))
+            .foregroundStyle(.orange)
+          }
+          .padding(10)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+
+        if bench.phase != .idle && bench.phase != .done {
+          HStack(spacing: 10) {
+            ProgressView()
+              .controlSize(.small)
+            statusLine
+          }
+          .padding(10)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+        }
       }
     }
     .padding(16)
@@ -389,18 +389,20 @@ struct BenchSection: View {
     return bench.results.filter { $0.model == model && $0.order == pp.index - 1 }.count
   }
 
-  /// The denominator `pointDone` counts against: the point in flight's own
-  /// scenario set, not the run's merged one — a multi-config run issues one
-  /// long-context id per config, so the run-wide count overstates it.
+  /// The denominator `pointDone` counts against: every point issues the
+  /// run's prompt set (the context size is a run-wide picker), so it is the
+  /// run's scenario count.
   private var pointScenarioTotal: Int {
-    guard let pp = bench.pointProgress else { return bench.scenarioCount }
-    return BenchCompare.pointScenarioIDs(
-      runScenarioIDs: bench.runScenarioIDs, longContextK: pp.point.config.longContextK
+    BenchCompare.pointScenarioIDs(
+      runScenarioIDs: bench.runScenarioIDs, longContextK: bench.longContextK
     ).count
   }
 
+  /// The run-state card: one step per model of the plan in flight, each
+  /// labelled with its status. It replaces the old checkbox grid — choosing
+  /// the models is the setup's MODELS chip row now; this card only follows a
+  /// run that has started.
   private var planCard: some View {
-    let isRunning = bench.phase != .idle && bench.phase != .done
     // One flexible column per ~220 pt of chip: the grid wraps into as many
     // rows as the window needs. A flat HStack of fixedSize buttons was the
     // only child wider than the window, and SwiftUI centred that overflow,
@@ -411,82 +413,50 @@ struct BenchSection: View {
         Text("SELECTED MODELS:")
           .font(f(size: 10, weight: .bold))
           .foregroundStyle(.secondary)
-        Text(
-          isRunning ? "\(bench.plan.count) in run order" : "\(bench.selectedModels.count) selected"
-        )
-        .font(f(size: 10, design: .monospaced))
-        .foregroundStyle(.tertiary)
+        Text("\(bench.plan.count) in run order")
+          .font(f(size: 10, design: .monospaced))
+          .foregroundStyle(.tertiary)
       }
 
-      if isRunning {
-        // One step per model rather than a flat "1 · name  2 · name" line:
-        // the run is sequential, so the row should show which model is in
-        // flight and not just what the order is. The number carries the
-        // order, so no arrows are needed between chips.
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
-          ForEach(Array(bench.plan.enumerated()), id: \.element) { idx, model in
-            let status = runStatus(for: model)
-            HStack(spacing: 4) {
-              switch status {
-              case .completed:
-                Image(systemName: "checkmark.circle.fill")
-                  .font(f(size: 11))
-                  .foregroundStyle(.green)
-              case .active:
-                ProgressView()
-                  .controlSize(.mini)
-              case .queued, .none:
-                Text("\(idx + 1)")
-                  .font(f(size: 10, weight: .bold, design: .monospaced))
-                  .foregroundStyle(.tertiary)
-              }
-              Text(ModelCatalog.displayName(for: model))
-                .font(f(size: 11, design: .monospaced))
-                .fontWeight(status.isActive ? .bold : .regular)
-                .foregroundStyle(
-                  status == .completed
-                    ? Color.secondary.opacity(0.8)
-                    : (status.isActive ? Color.primary : Color.secondary.opacity(0.55))
-                )
+      // One step per model rather than a flat "1 · name  2 · name" line:
+      // the run is sequential, so the row should show which model is in
+      // flight and not just what the order is. The number carries the
+      // order, so no arrows are needed between chips.
+      LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
+        ForEach(Array(bench.plan.enumerated()), id: \.element) { idx, model in
+          let status = runStatus(for: model)
+          HStack(spacing: 4) {
+            switch status {
+            case .completed:
+              Image(systemName: "checkmark.circle.fill")
+                .font(f(size: 11))
+                .foregroundStyle(.green)
+            case .active:
+              ProgressView()
+                .controlSize(.mini)
+            case .queued, .none:
+              Text("\(idx + 1)")
+                .font(f(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(.tertiary)
+            }
+            Text(ModelCatalog.displayName(for: model))
+              .font(f(size: 11, design: .monospaced))
+              .fontWeight(status.isActive ? .bold : .regular)
+              .foregroundStyle(
+                status == .completed
+                  ? Color.secondary.opacity(0.8)
+                  : (status.isActive ? Color.primary : Color.secondary.opacity(0.55))
+              )
+              .lineLimit(1)
+              .truncationMode(.middle)
+            if case .active(let done) = status {
+              Text("(\(done)/\(pointScenarioTotal))")
+                .font(f(size: 10, design: .monospaced))
+                .foregroundStyle(.blue)
                 .lineLimit(1)
-                .truncationMode(.middle)
-              if case .active(let done) = status {
-                Text("(\(done)/\(pointScenarioTotal))")
-                  .font(f(size: 10, design: .monospaced))
-                  .foregroundStyle(.blue)
-                  .lineLimit(1)
-              }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
           }
-        }
-      } else {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
-          ForEach(ModelCatalog.installed(), id: \.self) { model in
-            let isSelected = bench.selectedModels.contains(model)
-            Button {
-              if isSelected {
-                bench.selectedModels.remove(model)
-              } else {
-                bench.selectedModels.insert(model)
-              }
-            } label: {
-              HStack(spacing: 4) {
-                Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                  .font(f(size: 11))
-                  .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                Text(ModelCatalog.displayName(for: model))
-                  .font(f(size: 11, design: .monospaced))
-                  .foregroundStyle(isSelected ? Color.primary : Color.secondary.opacity(0.6))
-                  .lineLimit(1)
-                  .truncationMode(.middle)
-              }
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(model)
-          }
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
     }
@@ -494,6 +464,16 @@ struct BenchSection: View {
     .padding(.vertical, 8)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(Color.primary.opacity(0.02), in: RoundedRectangle(cornerRadius: 8))
+  }
+
+  /// A run is in flight: the setup rows give way to the run-state card and
+  /// the run-wide pickers lock. `.failed` is not in flight — the setup stays
+  /// editable so the selection can be fixed and run again.
+  var isRunInFlight: Bool {
+    switch bench.phase {
+    case .loading, .running: return true
+    case .idle, .done, .failed: return false
+    }
   }
 
   func note(_ m: String, _ c: Color) -> some View {

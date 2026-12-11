@@ -82,13 +82,15 @@ struct BenchmarkParamKey: Codable, Hashable {
   /// `--disable-ane`. Optional because runs recorded before the picker existed
   /// cannot know it — `insert` keeps them beside `on` runs instead of merging.
   var aneEnabled: Bool?
-  /// The config set of a **multi-config** run, in run order. A run that varies
-  /// configs has no other run-level identity: two runs varying different knobs
-  /// share every other field, and so does a single-config run of the same base
-  /// settings — without this set `insert` would merge one into the other. Nil
-  /// on every single-config run, so those keys, their ids and the files they
-  /// encode to stay byte-identical with the pre-two-axis shape.
+  /// The run's preset set, in run order: the ordered preset ids. A run's
+  /// identity includes them — two runs over different preset sets are
+  /// different experiments even when every other field matches. Optional:
+  /// runs recorded before the preset axis existed carry no such key.
   var configIds: [String]? = nil
+  /// The preset this row was measured under — the snapshot as measured
+  /// (name + knobs), so a preset renamed or deleted since leaves the archive
+  /// readable. Only a multi-preset run stamps its rows; nil elsewhere.
+  var preset: BenchPreset? = nil
 
   /// Identity of the parameter set. A joined string, not a hash: two runs that
   /// collide are indistinguishable when you are reading the file, and the
@@ -100,33 +102,28 @@ struct BenchmarkParamKey: Codable, Hashable {
         maxMemory, maxCacheDisk, powerMode,
         aneEnabled.map { $0 ? "ane on" : "ane off" } ?? "ane ?",
       ])
-    // A multi-config run is its config set: without this, two runs varying
-    // different knobs read as the same id in the log and on disk.
+    // A multi-preset run is its preset set: without this, two runs varying
+    // different presets read as the same id in the log and on disk. The id,
+    // not the label: a rename must not rewrite history.
     if let configIds { parts.append("configs: \(configIds.joined(separator: " + "))") }
+    if let preset { parts.append("preset \(preset.id)") }
     return parts.joined(separator: "|")
   }
 
   var label: String {
-    // A multi-config run has no single context size to name: the label carries
-    // its config set's count, as the run header does.
-    let knobs = configIds.map { "\($0.count) configs" } ?? "\(longContextK)K"
+    // A multi-preset run has no single knob set to name: the label carries
+    // its preset count, as the run header does.
+    let knobs =
+      configIds.flatMap { $0.count > 1 ? "\($0.count) configs" : nil } ?? "\(longContextK)K"
     return "\(plan.count) models · \(knobs) · \(visionMode) · kv \(kvFormat)"
       + " · mem \(maxMemory) · disk \(maxCacheDisk) · \(powerMode)"
   }
 
-  /// The config knobs this stamp carries, in the config axis's own wording:
-  /// "64K · ane off". What a measurement point varied, as its block header
-  /// shows it. `aneEnabled` is always set on stamped runs — the `?` fallback
-  /// only guards a hand-written archive.
+  /// The stamp as the config axis's label: the preset's own ("loop on · t3"),
+  /// or — for a stamp recorded before the preset axis — the run-wide knobs it
+  /// carries, so an interim file still reads as something.
   var configLabel: String {
-    "\(longContextK)K · ane \(aneEnabled.map { $0 ? "on" : "off" } ?? "?")"
-  }
-
-  /// The stamp as the config axis's `BenchConfig`: the two varying knobs,
-  /// which is all a multi-config point's stamp carries beyond the run's
-  /// shared settings.
-  var benchConfig: BenchConfig {
-    BenchConfig(longContextK: longContextK, aneEnabled: aneEnabled ?? true)
+    preset?.label ?? "\(longContextK)K · ane \(aneEnabled.map { $0 ? "on" : "off" } ?? "?")"
   }
 }
 
@@ -150,10 +147,10 @@ struct BenchHistory: Codable {
   /// this existed have no way to know it — they are shown, just not comparable.
   var params: BenchmarkParamKey?
   /// The ANE states that were actually measured: model → stamp for a
-  /// single-config run ("split 41%" / "off" / "stopped") — the pre-two-axis
-  /// shape — and "model|config" → stamp per measurement point for a
-  /// multi-config run, which varies ANE between its points and so has no
-  /// single verdict per model (`BenchmarkEngine.aneStateKey` builds both).
+  /// single-preset run ("split 41%" / "off" / "stopped") — the per-model
+  /// shape — and "model|preset" → stamp per measurement point for a
+  /// multi-preset run, whose loop adapter changes what the engine computes
+  /// (`BenchmarkEngine.aneStateKey` builds both).
   /// Optional: pre-1.3.0 servers never reported it, and neither did runs
   /// recorded before this field.
   var aneStates: [String: String]?
@@ -273,11 +270,11 @@ enum BenchReport {
     let multiConfig = results.contains { $0.config != nil }
     let lastOrder = (totalPoints ?? plan.count) - 1
 
-    // The config set the rows carry, in first-appearance order: a
-    // multi-config run's header names its count instead of one context size.
-    var configSet: [BenchConfig] = []
+    // The presets the rows carry, in first-appearance order: a multi-preset
+    // run's header names its count instead of one context size.
+    var configSet: [BenchPreset] = []
     for r in results {
-      guard let c = r.config?.benchConfig, !configSet.contains(c) else { continue }
+      guard let c = r.config?.preset, !configSet.contains(c) else { continue }
       configSet.append(c)
     }
 
@@ -329,10 +326,10 @@ enum BenchReport {
         out += String(format: " (peak %.1fG)", peakMem)
       }
       if rows.first?.order == lastOrder { out += "  ran last (hottest)" }
-      // Per-point verdict for a multi-config run; the model-keyed entry of a
-      // single-config run (`aneStateKey` with no config is the bare model).
+      // Per-point verdict for a multi-preset run; the model-keyed entry of a
+      // single-preset run (`aneStateKey` with no preset is the bare model).
       let aneKey = BenchmarkEngine.aneStateKey(
-        model: block.model, config: block.config?.benchConfig)
+        model: block.model, preset: block.config?.preset)
       if let ane = aneStates[aneKey] { out += "  ANE \(ane)" }
       out += "\n"
       out +=

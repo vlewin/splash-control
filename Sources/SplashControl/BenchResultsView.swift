@@ -48,11 +48,10 @@ extension BenchSection {
           modelBlock(model, bench.results.filter { $0.model == model })
         }
       } else {
-        // The run's baseline config is the first measurement point's — the
-        // config every held/changed label is measured against.
-        let baselineConfig = blocks.first?.config?.benchConfig
+        // Every held/changed label and Δ column of a model's points measures
+        // against that model's first point — the run's "Baseline" for it.
         ForEach(blocks) { block in
-          pointBlock(block, baselineConfig: baselineConfig)
+          pointBlock(block, baseline: BenchCompare.baselineBlock(for: block, in: blocks))
         }
       }
     }
@@ -112,8 +111,8 @@ extension BenchSection {
     .menuStyle(.borderlessButton)
     .frame(width: 220 * uiScale, alignment: .leading)
     .help(
-      "Compare the rows on screen against a stored run: Δ columns appear under "
-        + "TOK/S, PREFILL, TTFT and MEM, coloured by direction."
+      "Compare the rows on screen against a stored run: Δ columns appear "
+        + "beside DECODE, TTFT, PREFILL and PEAK MEM, coloured by direction."
     )
   }
 
@@ -125,10 +124,10 @@ extension BenchSection {
   }
 
   /// "Re-run with…" — pre-fills the setup from the stored run on screen: its
-  /// models and config set as chips for a multi-config run, the Context + ANE
-  /// pickers for a single-config one. Pre-fills only — no run starts until
-  /// the user presses Run Benchmark (docs/mockups/benchmark-two-axis.html,
-  /// "Iterate — re-run with one knob moved").
+  /// models and preset set as chips for a multi-preset run, the run-wide
+  /// pickers otherwise. Pre-fills only — no run starts until the user presses
+  /// Run Benchmark (docs/mockups/benchmark-two-axis.html, "Iterate — re-run
+  /// with one knob moved").
   private var rerunMenu: some View {
     let busy = bench.phase != .idle && bench.phase != .done
     return Menu {
@@ -160,18 +159,16 @@ extension BenchSection {
     )
   }
 
-  /// Pre-fills the setup from a stored run. The pickers are assigned directly:
-  /// the `setLongContext` sink would also swap the run on screen, which a
-  /// pre-fill must not do. One config belongs to the pickers; two or more
-  /// become chips, so Run takes the models × configs path.
+  /// Pre-fills the setup from a stored run. The run-wide pickers are assigned
+  /// from the run's own recorded values (the `setLongContext` sink would also
+  /// swap the run on screen, which a pre-fill must not do); two or more
+  /// presets become chips, so Run takes the models × presets path.
   private func applyRerun(from run: BenchHistory) {
-    let setup = BenchmarkEngine.rerunSetup(from: run)
+    let setup = BenchmarkEngine.rerunSetup(from: run, presetsAvailable: bench.presets)
     bench.selectedModels = Set(setup.models)
-    if let base = setup.configs.first {
-      bench.longContextK = base.longContextK
-      bench.aneEnabled = base.aneEnabled
-    }
-    addedConfigs = setup.configs.count > 1 ? setup.configs : []
+    bench.longContextK = run.longContextK
+    bench.aneEnabled = run.params?.aneEnabled ?? bench.aneEnabled
+    addedConfigs = setup.presets.count > 1 ? setup.presets : []
   }
 
   /// Status pill beside a model's name in the breakdown. `fixedSize()` so it
@@ -228,19 +225,30 @@ extension BenchSection {
           .frame(width: 8, height: 8)
         Text(ModelCatalog.displayName(for: model))
           .font(f(.subheadline, .semibold))
+          .lineLimit(1)
+          .truncationMode(.middle)
         statusBadge(for: model)
-        if let ane = bench.aneStates[model] {
+        // A single-config run holds one config run-wide: the chip names it
+        // the way a measurement point's does, so every block header shows
+        // its config (docs/mockups/benchmark-two-axis.html, "Use case A").
+        configChip(held: "Baseline · \(bench.longContextK)K", changed: nil)
+        // ANE only applies where the knob exists — the label would be a
+        // claim the model does not carry anywhere else.
+        if let ane = bench.aneStates[model],
+          BenchKnob.supportedKnobs(for: model).contains(.ane)
+        {
           Text("ANE \(ane)")
             .font(f(.caption2))
             .foregroundStyle(.tertiary)
         }
-        blockSummary(rows)
+        blockMean(rows)
         if let o = rows.first?.order, o == bench.plan.count - 1 {
           Text("(ran last, hottest)")
             .font(f(.caption2))
             .foregroundStyle(.tertiary)
         }
       }
+      blockMeta(rows)
       if runStatus(for: model) == .queued {
         Text("Waiting for the previous model to finish and unload from memory.")
           .font(f(.caption))
@@ -254,6 +262,8 @@ extension BenchSection {
       if let activePromptID = expandedPromptByModel[model],
         let result = rows.first(where: { $0.promptID == activePromptID })
       {
+        scenarioDetailRow(result)
+          .transition(.opacity)
         scenarioPreviewBox(model: model, result: result)
           .transition(.opacity.combined(with: .move(edge: .top)))
       }
@@ -268,49 +278,57 @@ extension BenchSection {
   }
 
   /// One measurement point of a multi-config run: the model's rows under one
-  /// config, headed "model · config" with the held/changed labels against the
-  /// run's first config. Single-config runs never reach here — they render
-  /// per model, exactly as before.
+  /// preset, headed by the model's name with the held/changed chip against
+  /// the model's baseline point. Single-preset runs never reach here — they
+  /// render per model, exactly as before.
   private func pointBlock(
-    _ block: BenchCompare.PointBlock, baselineConfig: BenchConfig?
+    _ block: BenchCompare.PointBlock, baseline: BenchCompare.PointBlock?
   ) -> some View {
     let color = modelColor(for: block.model)
     let expansionKey = "point-\(block.order)"
+    // The model's first point is its Baseline: it leads the held list and
+    // carries no in-run Δ — the model's later points diff against it.
+    let isBaselinePoint = baseline?.order == block.order
 
     return VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
         Circle()
           .fill(color)
           .frame(width: 8, height: 8)
-        Text(
-          "\(ModelCatalog.displayName(for: block.model)) · \(block.config?.configLabel ?? "—")"
-        )
-        .font(f(.subheadline, .semibold))
-        .lineLimit(1)
-        .truncationMode(.middle)
+        // The name alone — the chip carries the config, so the header never
+        // names the same knobs twice (docs/mockups/benchmark-two-axis.html,
+        // "Use case B" model heads).
+        Text(ModelCatalog.displayName(for: block.model))
+          .font(f(.subheadline, .semibold))
+          .lineLimit(1)
+          .truncationMode(.middle)
         pointStatusBadge(block)
-        heldChangedChip(block, baselineConfig: baselineConfig)
+        heldChangedChip(block, baseline: baseline, isBaselinePoint: isBaselinePoint)
         // The point's own ANE verdict: a model-keyed entry would be the run's
-        // last ANE point, not this block's config.
+        // last ANE point, not this block's preset. Hidden where the model
+        // carries no ANE knob — the label would be a claim it does not carry.
         if let ane = bench.aneStates[
-          BenchmarkEngine.aneStateKey(model: block.model, config: block.config?.benchConfig)
-        ] {
+          BenchmarkEngine.aneStateKey(model: block.model, preset: block.config?.preset)
+        ], BenchKnob.supportedKnobs(for: block.model).contains(.ane) {
           Text("ANE \(ane)")
             .font(f(.caption2))
             .foregroundStyle(.tertiary)
         }
-        blockSummary(block.rows)
+        blockMean(block.rows)
         if bench.results.last?.order == block.order {
           Text("(ran last, hottest)")
             .font(f(.caption2))
             .foregroundStyle(.tertiary)
         }
       }
+      blockMeta(block.rows)
       grid(block.rows, expansionKey: expansionKey)
 
       if let activePromptID = expandedPromptByModel[expansionKey],
         let result = block.rows.first(where: { $0.promptID == activePromptID })
       {
+        scenarioDetailRow(result)
+          .transition(.opacity)
         scenarioPreviewBox(model: expansionKey, result: result)
           .transition(.opacity.combined(with: .move(edge: .top)))
       }
@@ -324,14 +342,41 @@ extension BenchSection {
     )
   }
 
-  /// The summary figures a block's header carries after its status: mean
-  /// decode tok/s, memory, wall time, load. Shared by the per-model and the
-  /// per-point headers so both read identically.
+  /// The first line's figures a block's header carries after its status: the
+  /// mean decode tok/s. The memory/total/load figures moved to the second
+  /// line (`blockMeta`) so the header never wraps the model name. Shared by
+  /// the per-model and the per-point headers so both read identically.
   @ViewBuilder
-  private func blockSummary(_ rows: [BenchResult]) -> some View {
+  private func blockMean(_ rows: [BenchResult]) -> some View {
     let ok = rows.filter { $0.metrics.error == nil && $0.metrics.skipped == nil }
     let outTps = ok.compactMap { $0.metrics.outputTps }
     let mean = outTps.isEmpty ? nil : outTps.reduce(0, +) / Double(outTps.count)
+
+    if let mean {
+      Text(String(format: "mean %.1f tok/s", mean))
+        .font(f(.caption, .medium))
+        .foregroundStyle(.primary)
+    }
+  }
+
+  /// The second line of a block's header: memory avg/peak, total wall time
+  /// and load, in caption tertiary — the figures that used to crowd the
+  /// model name onto a wrapping first line. Shared by the per-model and the
+  /// per-point headers so both read identically.
+  @ViewBuilder
+  private func blockMeta(_ rows: [BenchResult]) -> some View {
+    if let text = blockMetaText(rows) {
+      Text(text)
+        .font(f(.caption))
+        .foregroundStyle(.tertiary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  /// The figures `blockMeta` renders, one " · "-joined line; nil when the
+  /// block has nothing measured to report.
+  private func blockMetaText(_ rows: [BenchResult]) -> String? {
+    let ok = rows.filter { $0.metrics.error == nil && $0.metrics.skipped == nil }
 
     let times = ok.compactMap { $0.metrics.elapsed }
     let total = times.isEmpty ? nil : times.reduce(0, +)
@@ -340,54 +385,71 @@ extension BenchSection {
     let avgMem = mems.isEmpty ? nil : mems.reduce(0, +) / Double(mems.count)
     let peakMem = mems.max()
 
-    if let mean {
-      Text(String(format: "mean %.1f tok/s", mean))
-        .font(f(.caption, .medium))
-        .foregroundStyle(.primary)
-    }
+    var parts: [String] = []
     if let avgMem, let peakMem {
-      Text(String(format: "· mem avg %.1fG (peak %.1fG)", avgMem, peakMem))
-        .font(f(.caption))
-        .foregroundStyle(.secondary)
+      parts.append(String(format: "mem avg %.1fG (peak %.1fG)", avgMem, peakMem))
     }
     if let total {
-      Text(String(format: "· total %.1fs", total))
-        .font(f(.caption))
-        .foregroundStyle(.secondary)
+      parts.append(String(format: "total %.1fs", total))
     }
     if let load = rows.first?.loadSeconds {
-      Text(String(format: "· load %.1fs", load))
-        .font(f(.caption))
-        .foregroundStyle(.tertiary)
+      parts.append(String(format: "load %.1fs", load))
+    }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+  }
+
+  /// The "held: … / changed: …" chip a block header carries — attribution
+  /// made visible: what stayed, what this point moved. The run-wide context
+  /// is held by every point; the model's first point leads the list with
+  /// "Baseline". The preset's knobs split against the baseline point's
+  /// preset; a stamp that predates the preset axis reads as its own label.
+  private func heldChangedChip(
+    _ block: BenchCompare.PointBlock, baseline: BenchCompare.PointBlock?,
+    isBaselinePoint: Bool
+  ) -> some View {
+    let baselinePreset = baseline?.config?.preset
+    let knobLabels = block.config?.preset.flatMap { preset in
+      baselinePreset.map { BenchCompare.configChangeLabels(base: $0, to: preset) }
+    }
+    let held: [String]
+    let changed: String?
+    if let knobLabels {
+      held =
+        (isBaselinePoint ? ["Baseline"] : []) + ["\(bench.longContextK)K"]
+        + (knobLabels.held.isEmpty ? [] : [knobLabels.held])
+      changed = isBaselinePoint ? nil : (knobLabels.changed.isEmpty ? nil : knobLabels.changed)
+    } else if let config = block.config {
+      held = [config.configLabel]
+      changed = nil
+    } else {
+      held = []
+      changed = nil
+    }
+    return Group {
+      if !held.isEmpty || changed != nil {
+        configChip(held: held.joined(separator: " · "), changed: changed)
+      }
     }
   }
 
-  /// "held: … / changed: …" against the run's first config — attribution made
-  /// visible: what stayed, what this block moved.
-  private func heldChangedChip(
-    _ block: BenchCompare.PointBlock, baselineConfig: BenchConfig?
-  ) -> some View {
-    let labels = block.config.flatMap { config in
-      baselineConfig.map { BenchCompare.configChangeLabels(base: $0, to: config.benchConfig) }
-    }
-    return Group {
-      if let labels {
-        HStack(spacing: 4) {
-          Text("held: \(labels.held)")
-            .foregroundStyle(.tertiary)
-          if !labels.changed.isEmpty {
-            Text("· changed: \(labels.changed)")
-              .foregroundStyle(.orange)
-              .fontWeight(.semibold)
-          }
-        }
-        .font(f(.caption2))
-        .lineLimit(1)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 4))
+  /// The config chip of a block header: "held: …" in tertiary, the optional
+  /// "· changed: …" in warning semibold — DESIGN.md § 2.4: changed values
+  /// inside a chip use warning semibold; held values text-tertiary.
+  private func configChip(held: String, changed: String?) -> some View {
+    HStack(spacing: 4) {
+      Text("held: \(held)")
+        .foregroundStyle(.tertiary)
+      if let changed {
+        Text("· changed: \(changed)")
+          .foregroundStyle(.orange)
+          .fontWeight(.semibold)
       }
     }
+    .font(f(.caption2))
+    .lineLimit(1)
+    .padding(.horizontal, 6)
+    .padding(.vertical, 2)
+    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 4))
   }
 
   /// Where one measurement-point block stands. A block exists only once its
@@ -410,11 +472,10 @@ extension BenchSection {
 
   @ViewBuilder
   private func pointStatusBadge(_ block: BenchCompare.PointBlock) -> some View {
-    // The point's own scenario set, not the run's: a multi-config run issues
-    // one long-context id per config, so the run-wide set is larger.
+    // Every point issues the run's prompt set — the context size is a
+    // run-wide picker, not a per-point knob.
     let expected = BenchCompare.pointScenarioIDs(
-      runScenarioIDs: bench.runScenarioIDs,
-      longContextK: block.config?.longContextK ?? bench.longContextK)
+      runScenarioIDs: bench.runScenarioIDs, longContextK: bench.longContextK)
     switch pointStatus(block, expected: expected) {
     case .completed:
       pill("COMPLETED", .green)

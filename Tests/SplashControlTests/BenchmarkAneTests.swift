@@ -4,21 +4,9 @@ import Testing
 
 @testable import SplashControl
 
-// The bench's ANE extension: the provision decision (picker intent vs the
-// saved value — only a real difference may touch the config, and only then
-// may the restore re-spawn) and the stamp format a run carries per model.
-
-@Test("ane provision: selection matches the config -> nothing changes")
-func aneProvisionNoOp() {
-  #expect(BenchmarkEngine.aneProvision(selectedOn: true, configuredDisableAne: false) == nil)
-  #expect(BenchmarkEngine.aneProvision(selectedOn: false, configuredDisableAne: true) == nil)
-}
-
-@Test("ane provision: selection differs -> the value the run must use")
-func aneProvisionChanges() {
-  #expect(BenchmarkEngine.aneProvision(selectedOn: false, configuredDisableAne: false) == true)
-  #expect(BenchmarkEngine.aneProvision(selectedOn: true, configuredDisableAne: true) == false)
-}
+// The bench's ANE extension: the stamp a run carries per model and the
+// archive keying that keeps per-point verdicts apart. (The run-wide ANE
+// provisioning decision is gone — ANE travels per point as a preset knob.)
 
 @Test("ane summary: one word when the models agree, mixed when they do not")
 func aneSummaryDerives() {
@@ -85,16 +73,14 @@ func planSelectiveSingleModelMatchingCurrent() {
 
 // MARK: - Per-point ANE states (multi-config runs)
 
-@Test("ane state key: single-config runs keep the model key, points key on model|config")
+@Test("ane state key: single-config runs keep the model key, points key on model|preset")
 func aneStateKeyRules() {
-  // The pre-two-axis shape: the bare model, so old archives decode unchanged.
-  #expect(BenchmarkEngine.aneStateKey(model: "m1", config: nil) == "m1")
-  // A multi-config point: the verdict belongs to (model, config), because a
-  // run varying ANE has no single verdict per model.
-  #expect(
-    BenchmarkEngine.aneStateKey(
-      model: "m1", config: BenchConfig(longContextK: 64, aneEnabled: false))
-      == "m1|64K · ane off")
+  // The pre-preset shape: the bare model, so old archives decode unchanged.
+  #expect(BenchmarkEngine.aneStateKey(model: "m1", preset: nil) == "m1")
+  // A multi-config point: the verdict belongs to (model, preset), keyed by the
+  // preset's stable id — a rename must not rewrite history.
+  let preset = BenchPreset(id: "abc-123", name: "loop on", loopAdapterEnabled: true)
+  #expect(BenchmarkEngine.aneStateKey(model: "m1", preset: preset) == "m1|abc-123")
 }
 
 @Test("per-point ane states round-trip the archive, and the summary still derives")
@@ -103,7 +89,7 @@ func aneStatesPerPointRoundTrip() throws {
   // so nothing migrates — old model-keyed files decode as they always did
   // (the fixture test pins a whole old file), and the new per-point keys
   // ride the same encoding.
-  let states = ["m1": "off", "m1|64K · ane on": "split 41%", "m2": "on"]
+  let states = ["m1": "off", "m1|abc-123": "split 41%", "m2": "on"]
   let run = BenchHistory(
     finishedAt: Date(timeIntervalSinceReferenceDate: 100), plan: ["m1", "m2"],
     longContextK: 32, results: [], prompts: [:], params: nil, aneStates: states)

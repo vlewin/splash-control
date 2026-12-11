@@ -7,11 +7,14 @@ import Testing
 // per-model shape, and a multi-config run groups by (model, config) with the
 // hottest-machine check counting measurement points instead of models.
 
-private func stamp(_ longContextK: Int, aneEnabled: Bool = true) -> BenchmarkParamKey {
+private let presetA = BenchPreset(id: "pa", name: "A", lanes: 2)
+private let presetB = BenchPreset(id: "pb", name: "B", lanes: 4, kvFormat: "int8")
+
+private func stamp(_ preset: BenchPreset) -> BenchmarkParamKey {
   BenchmarkParamKey(
-    plan: ["alpha", "beta"], longContextK: longContextK, visionMode: "none",
+    plan: ["alpha", "beta"], longContextK: 32, visionMode: "none",
     kvFormat: "q8_0", maxMemory: "auto", maxCacheDisk: "off",
-    powerMode: "balanced", aneEnabled: aneEnabled)
+    powerMode: "balanced", aneEnabled: true, preset: preset)
 }
 
 private func row(
@@ -59,35 +62,35 @@ func singleConfigReport() throws {
 
 @Test("multi-config report: one block per (model, config), each with its own ANE verdict")
 func multiConfigReport() throws {
-  let c32 = stamp(32)
-  let c64 = stamp(64, aneEnabled: false)
   let text = try reportText(
     [
-      row("alpha", "instruction", order: 0, config: c32),
-      row("alpha", "instruction", order: 1, config: c64),
-      row("beta", "instruction", order: 2, config: c32),
-      row("beta", "instruction", order: 3, config: c64),
+      row("alpha", "instruction", order: 0, config: stamp(presetA)),
+      row("alpha", "instruction", order: 1, config: stamp(presetB)),
+      row("beta", "instruction", order: 2, config: stamp(presetA)),
+      row("beta", "instruction", order: 3, config: stamp(presetB)),
     ],
     plan: ["alpha", "beta"], longContextK: 32,
+    // Per-point verdicts keyed model|preset id (`aneStateKey`'s multi shape).
     aneStates: [
-      "alpha|32K · ane on": "split 41%", "alpha|64K · ane off": "off",
-      "beta|32K · ane on": "on", "beta|64K · ane off": "stopped",
+      "alpha|pa": "split 41%", "alpha|pb": "off",
+      "beta|pa": "on", "beta|pb": "stopped",
     ],
     totalPoints: 4)
   // The header names the config set, not one context size.
   #expect(text.contains("2 configs, prompts nonced"))
   #expect(!text.contains("long context 32K"))
-  // One block per measurement point, headed model · config.
+  // One block per measurement point, headed model · preset label.
   #expect(occurrences(text, "\n  prompt") == 4)
-  #expect(text.contains("alpha · 32K · ane on  mean 100.0 tok/s  ANE split 41%"))
-  #expect(text.contains("alpha · 64K · ane off  mean 100.0 tok/s  ANE off"))
-  #expect(text.contains("beta · 32K · ane on  mean 100.0 tok/s  ANE on"))
+  #expect(text.contains("alpha · A · 2 lanes  mean 100.0 tok/s  ANE split 41%"))
+  #expect(text.contains("alpha · B · 4 lanes · kv int8  mean 100.0 tok/s  ANE off"))
+  #expect(text.contains("beta · A · 2 lanes  mean 100.0 tok/s  ANE on"))
   // The hottest check counts points: with 4 points the flag lands on the
   // order-3 block — a plan.count-based check would have looked for order 1
   // and flagged the wrong point (or none).
   #expect(occurrences(text, "ran last (hottest)") == 1)
   #expect(
-    text.contains("beta · 64K · ane off  mean 100.0 tok/s  ran last (hottest)  ANE stopped"))
+    text.contains(
+      "beta · B · 4 lanes · kv int8  mean 100.0 tok/s  ran last (hottest)  ANE stopped"))
   #expect(text.contains("(last in order ran on the hottest machine)"))
 }
 
@@ -96,10 +99,10 @@ func multiConfigReportCancelled() throws {
   // Cancelled after the first point: the run's true last point (order 1)
   // carries no rows, so no block may claim "ran last (hottest)".
   let text = try reportText(
-    [row("alpha", "instruction", order: 0, config: stamp(32))],
+    [row("alpha", "instruction", order: 0, config: stamp(presetA))],
     plan: ["alpha"], longContextK: 32, totalPoints: 2)
   #expect(occurrences(text, "ran last (hottest)") == 0)
   #expect(!text.contains("(last in order ran on the hottest machine)"))
   // The single point that did run still gets its own verdict and config.
-  #expect(text.contains("alpha · 32K · ane on  mean 100.0 tok/s"))
+  #expect(text.contains("alpha · A · 2 lanes  mean 100.0 tok/s"))
 }

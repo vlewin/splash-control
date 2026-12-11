@@ -9,12 +9,13 @@ import Testing
 // decision. The views only render what these decide.
 
 private func key(
-  _ longContextK: Int, aneEnabled: Bool? = true, plan: [String] = ["m1"]
+  _ longContextK: Int, aneEnabled: Bool? = true, plan: [String] = ["m1"],
+  preset: BenchPreset? = nil
 ) -> BenchmarkParamKey {
   BenchmarkParamKey(
     plan: plan, longContextK: longContextK, visionMode: "none",
     kvFormat: "q8_0", maxMemory: "auto", maxCacheDisk: "off",
-    powerMode: "balanced", aneEnabled: aneEnabled)
+    powerMode: "balanced", aneEnabled: aneEnabled, preset: preset)
 }
 
 private func row(
@@ -66,10 +67,11 @@ func pointBlocksEmptyRun() {
   #expect(BenchCompare.pointBlocks([]).isEmpty)
 }
 
-@Test("pointScenarioIDs: shared scenarios plus the point's own long-context id")
+@Test("pointScenarioIDs: the run's scenarios survive the filter")
 func pointScenarioIdsFilter() {
-  // A 32K + 64K run issues both long-context ids; one point only covers its
-  // own, so the run-wide set must not be the point's completeness bar.
+  // Every point issues the run's prompt set (context is a run-wide picker),
+  // so the filter over the run's own long-context id keeps it whole. A
+  // foreign long-context id — one the run never issued — drops out.
   let issued = ["instruction", "reasoning", "code_gen", "long_ctx_32k", "long_ctx_64k", "vision"]
   #expect(
     BenchCompare.pointScenarioIDs(runScenarioIDs: issued, longContextK: 32)
@@ -77,41 +79,41 @@ func pointScenarioIdsFilter() {
   #expect(
     BenchCompare.pointScenarioIDs(runScenarioIDs: issued, longContextK: 64)
       == ["instruction", "reasoning", "code_gen", "long_ctx_64k", "vision"])
-  // A single-config run's set is the whole issued set.
-  #expect(
-    BenchCompare.pointScenarioIDs(
-      runScenarioIDs: ["instruction", "long_ctx_32k"], longContextK: 32)
-      == ["instruction", "long_ctx_32k"])
 }
 
 // MARK: - Held / changed labels
 
-@Test("held/changed: the baseline config holds everything, changes nothing")
+private let basePreset = BenchPreset(
+  id: "p1", name: "Base", loopAdapterEnabled: false, lanes: 4, kvFormat: "int8")
+
+@Test("held/changed: the baseline preset holds everything, changes nothing")
 func configChangeLabelsBaseline() {
-  let base = BenchConfig(longContextK: 32, aneEnabled: true)
-  let labels = BenchCompare.configChangeLabels(base: base, to: base)
-  #expect(labels.held == "32K · ane on")
+  let labels = BenchCompare.configChangeLabels(base: basePreset, to: basePreset)
+  #expect(labels.held == "loop off · 4 lanes · kv int8")
   #expect(labels.changed == "")
 }
 
 @Test("held/changed: each knob is held or changed on its own")
 func configChangeLabelsPerKnob() {
-  let base = BenchConfig(longContextK: 32, aneEnabled: true)
-  // Only the long-context size moved.
-  let ctx = BenchCompare.configChangeLabels(
-    base: base, to: BenchConfig(longContextK: 64, aneEnabled: true))
-  #expect(ctx.held == "ane on")
-  #expect(ctx.changed == "64K")
-  // Only the ANE state moved.
-  let ane = BenchCompare.configChangeLabels(
-    base: base, to: BenchConfig(longContextK: 32, aneEnabled: false))
-  #expect(ane.held == "32K")
-  #expect(ane.changed == "ane off")
-  // Both moved.
-  let both = BenchCompare.configChangeLabels(
-    base: base, to: BenchConfig(longContextK: 256, aneEnabled: false))
-  #expect(both.held == "")
-  #expect(both.changed == "256K · ane off")
+  // Only the lanes moved.
+  let lanes = BenchCompare.configChangeLabels(
+    base: basePreset,
+    to: BenchPreset(id: "p2", name: "X", loopAdapterEnabled: false, lanes: 2, kvFormat: "int8"))
+  #expect(lanes.held == "loop off · kv int8")
+  #expect(lanes.changed == "2 lanes")
+  // The loop moved on, to the folder's t3 variant.
+  let loop = BenchCompare.configChangeLabels(
+    base: basePreset,
+    to: BenchPreset(
+      id: "p3", name: "X", loopAdapterEnabled: true, loopAdapter: "OWNER/REPO:mlx/default_t3",
+      lanes: 4, kvFormat: "int8"))
+  #expect(loop.held == "4 lanes · kv int8")
+  #expect(loop.changed == "loop on · t3")
+  // A knob the preset leaves unset carries no wording: "leave as current".
+  let sparse = BenchCompare.configChangeLabels(
+    base: basePreset, to: BenchPreset(id: "p4", name: "X", lanes: 4))
+  #expect(sparse.held == "4 lanes")
+  #expect(sparse.changed == "")
 }
 
 // MARK: - Baseline matching
@@ -141,7 +143,7 @@ func baselineMatchConfigRules() {
     BenchCompare.baselineMatch(for: row("m1", "instruction", config: a32Off), in: baseline)
       == nil)
 
-  // One side carries no config — a pre-two-axis row that cannot know the
+  // One side carries no config — a pre-preset row that cannot know the
   // knobs: it matches on model + scenario alone rather than being refused.
   let bare = run([row("m1", "instruction")])
   #expect(
@@ -149,12 +151,98 @@ func baselineMatchConfigRules() {
   #expect(
     BenchCompare.baselineMatch(for: row("m1", "instruction"), in: run([row("m1", "instruction", config: a32)]))
       != nil)
+
+  // Both sides carry the same run-wide knobs but different presets: the
+  // preset id must match too, or the Δ would compare different measurements.
+  let pa = key(32, preset: BenchPreset(id: "pa", name: "A"))
+  let pb = key(32, preset: BenchPreset(id: "pb", name: "B"))
+  let presetBaseline = run([row("m1", "instruction", config: pa)])
+  #expect(
+    BenchCompare.baselineMatch(for: row("m1", "instruction", config: pa), in: presetBaseline)
+      != nil)
+  #expect(
+    BenchCompare.baselineMatch(for: row("m1", "instruction", config: pb), in: presetBaseline)
+      == nil)
 }
 
 @Test("baselineMatch: no rows at all match nothing")
 func baselineMatchMissingRows() {
   let baseline = run([])
   #expect(BenchCompare.baselineMatch(for: row("m1", "instruction"), in: baseline) == nil)
+}
+
+// MARK: - Per-model baseline and in-run Δ baseline
+
+@Test("baselineBlock: a model's first point is its baseline; later points are not")
+func baselineBlockPerModel() {
+  let c1 = key(32)
+  let c2 = key(64)
+  let blocks = [
+    BenchCompare.PointBlock(order: 0, model: "m1", config: c1, rows: []),
+    BenchCompare.PointBlock(order: 1, model: "m2", config: c2, rows: []),
+    BenchCompare.PointBlock(order: 2, model: "m1", config: c2, rows: []),
+  ]
+  // The baseline point is its own model's baseline block…
+  #expect(BenchCompare.baselineBlock(for: blocks[0], in: blocks)?.order == 0)
+  // …and so is every later point of the same model measured against it.
+  #expect(BenchCompare.baselineBlock(for: blocks[2], in: blocks)?.order == 0)
+  #expect(BenchCompare.baselineBlock(for: blocks[1], in: blocks)?.order == 1)
+}
+
+@Test("inRunBaseline: a later point's row matches its model's first point's row")
+func inRunBaselineMatchesFirstPoint() {
+  let c1 = key(32, preset: BenchPreset(id: "p1", name: "Base"))
+  let c2 = key(32, preset: BenchPreset(id: "p2", name: "Loop"))
+  let results = [
+    row("m1", "instruction", order: 0, config: c1),
+    row("m1", "code_gen", order: 0, config: c1),
+    row("m1", "instruction", order: 1, config: c2),
+    row("m1", "code_gen", order: 1, config: c2),
+  ]
+  let base = BenchCompare.inRunBaseline(for: results[2], in: results)
+  #expect(base?.order == 0)
+  #expect(base?.promptID == "instruction")
+  // The baseline point's own rows are the reference, not the compared.
+  #expect(BenchCompare.inRunBaseline(for: results[0], in: results) == nil)
+  // A model with a single point has nothing to compare inside the run —
+  // stamped or not.
+  let single = [row("m2", "instruction", order: 0, config: c1)]
+  #expect(BenchCompare.inRunBaseline(for: single[0], in: single) == nil)
+  let plain = [row("m1", "instruction"), row("m1", "code_gen")]
+  #expect(BenchCompare.inRunBaseline(for: plain[0], in: plain) == nil)
+}
+
+@Test("inRunBaseline: a scenario the baseline point never measured reads nil")
+func inRunBaselineMissingScenario() {
+  let c1 = key(32)
+  let c2 = key(64)
+  let results = [
+    row("m1", "instruction", order: 0, config: c1),
+    row("m1", "code_gen", order: 1, config: c2),
+  ]
+  #expect(BenchCompare.inRunBaseline(for: results[1], in: results) == nil)
+}
+
+@Test("comparisonBaseline: a stored run replaces the in-run baseline, no fallback")
+func comparisonBaselineStoredReplaces() {
+  let c1 = key(32, preset: BenchPreset(id: "p1", name: "Base"))
+  let c2 = key(32, preset: BenchPreset(id: "p2", name: "Loop"))
+  let results = [
+    row("m1", "instruction", order: 0, config: c1),
+    row("m1", "instruction", order: 1, config: c2),
+  ]
+  // No stored run: the in-run baseline.
+  #expect(
+    BenchCompare.comparisonBaseline(for: results[1], in: results, stored: nil)?.order == 0)
+  // Stored and matching: the stored row wins over the in-run one.
+  let storedRun = run([row("m1", "instruction", outputTps: 200)])
+  #expect(
+    BenchCompare.comparisonBaseline(for: results[1], in: results, stored: storedRun)
+      != nil)
+  // Stored and matching nothing: nil — the pick replaces the in-run
+  // baseline, it does not fall back to it.
+  #expect(
+    BenchCompare.comparisonBaseline(for: results[1], in: results, stored: run([])) == nil)
 }
 
 // MARK: - Delta math
@@ -212,6 +300,23 @@ func toneFlatBand() {
   #expect(BenchCompare.tone(of: .init(absolute: -5, percent: nil), direction: .higherIsBetter) == .worse)
 }
 
+@Test("tone per metric: decode/prefill up, TTFT down, memory never verdicts")
+func tonePerMetric() {
+  let up = BenchCompare.Delta(absolute: 20, percent: 10)
+  let down = BenchCompare.Delta(absolute: -20, percent: -10)
+  // Decode and prefill reward the higher number…
+  #expect(BenchCompare.tone(of: up, metric: .decode) == .better)
+  #expect(BenchCompare.tone(of: down, metric: .decode) == .worse)
+  #expect(BenchCompare.tone(of: up, metric: .prefill) == .better)
+  #expect(BenchCompare.tone(of: down, metric: .prefill) == .worse)
+  // …TTFT the lower one.
+  #expect(BenchCompare.tone(of: down, metric: .ttft) == .better)
+  #expect(BenchCompare.tone(of: up, metric: .ttft) == .worse)
+  // Memory carries no verdict: flat however the number moves.
+  #expect(BenchCompare.tone(of: up, metric: .memory) == .flat)
+  #expect(BenchCompare.tone(of: down, metric: .memory) == .flat)
+}
+
 // MARK: - Point completeness
 
 @Test("pointBlockComplete: full coverage completes; the in-flight point and shortfalls do not")
@@ -257,6 +362,29 @@ func decodeTableShape() {
   #expect(table.rows[0].cells[1] == nil)  // missing cell reads nil
   #expect(table.rows[1].cells[0]?.tps == 231)
   #expect(table.rows[1].cells[1]?.tps == 178)
+}
+
+@Test("decodeTables: deltas run against the row's baseline column, nil for it")
+func decodeTableDeltas() {
+  let c1 = key(32)
+  let c2 = key(64)
+  let results = [
+    row("m1", "instruction", order: 0, config: c1, outputTps: 231),
+    row("m1", "instruction", order: 1, config: c2, outputTps: 178),
+    row("m1", "code_gen", order: 0, config: c1, outputTps: 229),
+    // m1 · c2 carries no code_gen row — its delta stays nil.
+  ]
+  let rows = BenchCompare.decodeTables(results, plan: ["m1"]).first?.rows ?? []
+  #expect(rows.map(\.scenarioID) == ["instruction", "code_gen"])
+  let instruction = rows[0]
+  // The baseline column carries no delta of its own…
+  #expect(instruction.deltas[0] == nil)
+  // …and the comparison column reads shown − baseline.
+  let expectedDelta = Double(178) - Double(231)
+  #expect(instruction.deltas[1]?.absolute == expectedDelta)
+  let codeGen = rows[1]
+  #expect(codeGen.deltas[0] == nil)
+  #expect(codeGen.deltas[1] == nil)
 }
 
 @Test("decodeTables: skipped and errored rows leave no cell, even with a number")

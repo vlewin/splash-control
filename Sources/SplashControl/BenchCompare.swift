@@ -39,12 +39,10 @@ enum BenchCompare {
     return blocks
   }
 
-  /// The scenario ids one measurement point of long-context size `k` is
-  /// expected to produce, from the run's issued prompt ids: the shared
-  /// scenarios plus that point's own long-context id. A multi-config run
-  /// issues one long-context id per config, so the run-wide prompt set is
-  /// larger than any single point's — a block is complete only when its own
-  /// set is covered, not the run's.
+  /// The scenario ids one measurement point is expected to produce, from the
+  /// run's issued prompt ids: the shared scenarios plus the run's own
+  /// long-context id. Every point issues the run's set — the context size is
+  /// a run-wide picker — so this filters to exactly what the run issued.
   nonisolated static func pointScenarioIDs(
     runScenarioIDs: [String], longContextK: Int
   ) -> [String] {
@@ -66,24 +64,42 @@ enum BenchCompare {
     return !expected.isEmpty && expected.allSatisfy(measured.contains)
   }
 
+  /// The point block a model's labels and in-run Δ columns measure against:
+  /// the model's first point in run order — the run's "Baseline" for that
+  /// model. For the baseline point itself this is the block, so `order`
+  /// equality is how a caller asks "is this the model's baseline point?".
+  nonisolated static func baselineBlock(
+    for block: PointBlock, in blocks: [PointBlock]
+  ) -> PointBlock? {
+    blocks.first { $0.model == block.model }
+  }
+
   // MARK: - Held / changed labels
 
   /// The "held: … / changed: …" labels a measurement-point block's header
-  /// shows, relative to the run's first (baseline) config. Pure over the
-  /// config's two varying fields: a run gains a third knob by extending both
-  /// lists here.
+  /// shows, relative to the run's first (baseline) preset. Pure over the
+  /// preset's knobs: a knob the point's preset leaves unset is left to the
+  /// current settings and carries no wording here — the run-wide held values
+  /// (context, ANE) are the view's to compose.
   nonisolated static func configChangeLabels(
-    base: BenchConfig, to other: BenchConfig
+    base: BenchPreset, to other: BenchPreset
   ) -> (held: String, changed: String) {
     var held: [String] = []
     var changed: [String] = []
-    if base.longContextK == other.longContextK {
-      held += ["\(other.longContextK)K"]
-    } else {
-      changed += ["\(other.longContextK)K"]
+    func place(_ text: String, _ same: Bool) {
+      if same { held.append(text) } else { changed.append(text) }
     }
-    let ane = other.aneEnabled ? "ane on" : "ane off"
-    if base.aneEnabled == other.aneEnabled { held += [ane] } else { changed += [ane] }
+    if let on = other.loopAdapterEnabled {
+      let text = BenchPreset.loopWord(enabled: on, adapter: other.loopAdapter)
+      let same = base.loopAdapterEnabled == on && base.loopAdapter == other.loopAdapter
+      place(text, same)
+    }
+    if let lanes = other.lanes {
+      place("\(lanes) lanes", base.lanes == lanes)
+    }
+    if let kv = other.kvFormat {
+      place("kv \(kv)", base.kvFormat == kv)
+    }
     return (held.joined(separator: " · "), changed.joined(separator: " · "))
   }
 
@@ -91,9 +107,10 @@ enum BenchCompare {
 
   /// The baseline row a shown row is compared against: same model, same
   /// scenario, and — when **both** runs record a config — the same measured
-  /// knobs (long-context size + ANE state). A row without a config comes
-  /// from a pre-two-axis archive, which cannot know the knobs; it matches on
-  /// model + scenario alone rather than being refused outright.
+  /// knobs (run-wide context + ANE, and the same preset by id: a rename must
+  /// not break the match). A row without a config comes from a pre-preset
+  /// archive, which cannot know the knobs; it matches on model + scenario
+  /// alone rather than being refused outright.
   nonisolated static func baselineMatch(
     for result: BenchResult, in baseline: BenchHistory
   ) -> BenchResult? {
@@ -106,13 +123,43 @@ enum BenchCompare {
   nonisolated static func configMatch(_ a: BenchmarkParamKey?, _ b: BenchmarkParamKey?) -> Bool {
     guard let a, let b else { return true }
     return a.longContextK == b.longContextK && a.aneEnabled == b.aneEnabled
+      && a.preset?.id == b.preset?.id
+  }
+
+  // MARK: - In-run baseline
+
+  /// The row a shown row's in-run Δ measures against: the same model's first
+  /// (baseline) point's row for the same scenario. Nil when the model carries
+  /// a single point — the run holds no second measurement of it — nil for the
+  /// baseline point's own rows (they are the reference, not the compared),
+  /// and nil when the baseline point has no row for the scenario.
+  nonisolated static func inRunBaseline(
+    for result: BenchResult, in results: [BenchResult]
+  ) -> BenchResult? {
+    let modelRows = results.filter { $0.model == result.model }
+    guard let baselineOrder = modelRows.map(\.order).min(),
+      baselineOrder != result.order
+    else { return nil }
+    return modelRows.first { $0.order == baselineOrder && $0.promptID == result.promptID }
+  }
+
+  /// The row a shown row's Δ measures against, whichever baseline is in play:
+  /// the stored run's match when one is chosen — it **replaces** the in-run
+  /// baseline entirely, so a chosen run that lacks the row reads as no Δ
+  /// rather than falling back — else the row's model's first point's row for
+  /// the same scenario.
+  nonisolated static func comparisonBaseline(
+    for result: BenchResult, in results: [BenchResult], stored: BenchHistory?
+  ) -> BenchResult? {
+    if let stored { return baselineMatch(for: result, in: stored) }
+    return inRunBaseline(for: result, in: results)
   }
 
   // MARK: - Delta math
 
   /// Whether a metric moves toward or away from the better end when it rises:
-  /// decode and prefill tok/s are higher-is-better, TTFT and memory are
-  /// lower-is-better.
+  /// decode and prefill tok/s are higher-is-better, TTFT is lower-is-better.
+  /// (Memory carries no direction at all — see `DeltaMetric`.)
   enum Direction {
     case higherIsBetter
     case lowerIsBetter
@@ -155,6 +202,41 @@ enum BenchCompare {
     }
   }
 
+  /// The four metrics the Δ columns carry, and the verdict each earns:
+  /// decode and prefill reward higher tok/s, TTFT rewards lower seconds, and
+  /// memory earns no verdict — extra resident memory is not a regression, so
+  /// its Δ stays neutral ink whatever the move (the mockup's `delta-flat`).
+  enum DeltaMetric: Hashable {
+    case decode, prefill, ttft, memory
+
+    /// The row metric the Δ reads — the view and the tests name the same
+    /// column.
+    var keyPath: KeyPath<BenchResult, Double?> {
+      switch self {
+      case .decode: return \.metrics.outputTps
+      case .prefill: return \.metrics.promptTps
+      case .ttft: return \.metrics.ttft
+      case .memory: return \.metrics.memoryGiB
+      }
+    }
+
+    /// The direction the metric's verdict runs in; nil = neutral, no verdict.
+    var direction: Direction? {
+      switch self {
+      case .decode, .prefill: return .higherIsBetter
+      case .ttft: return .lowerIsBetter
+      case .memory: return nil
+      }
+    }
+  }
+
+  /// The Δ column's tone for one metric: a neutral metric (memory) is always
+  /// flat — no verdict — however the number moves.
+  nonisolated static func tone(of delta: Delta, metric: DeltaMetric) -> Tone {
+    guard let direction = metric.direction else { return .flat }
+    return tone(of: delta, direction: direction)
+  }
+
   // MARK: - Scenario × config decode table
 
   /// One model's scenario × config decode table: rows are the scenarios the
@@ -175,6 +257,10 @@ enum BenchCompare {
       /// Parallel to `columns`; nil when no ok row covers the cell — the
       /// scenario is missing, skipped or errored for that config.
       let cells: [Cell?]
+      /// Parallel to `cells`: the row's decode Δ against its baseline column
+      /// (the first config). Nil for the baseline column itself — it is the
+      /// reference — and wherever either side has no number.
+      let deltas: [Delta?]
     }
 
     struct Cell: Equatable {
@@ -202,20 +288,39 @@ enum BenchCompare {
       var scenarioIDs: [String] = []
       for r in rows where !scenarioIDs.contains(r.promptID) { scenarioIDs.append(r.promptID) }
 
-      let tableRows = scenarioIDs.map { scenarioID in
-        let rawCells: [Double?] = columns.map { column in
-          rows.first {
-            $0.promptID == scenarioID && $0.config == column
-              && $0.metrics.error == nil && $0.metrics.skipped == nil
-          }?.metrics.outputTps
-        }
-        let best = rawCells.compactMap { $0 }.max()
-        return DecodeTable.Row(
-          scenarioID: scenarioID,
-          cells: rawCells.map { value in value.map { DecodeTable.Cell(tps: $0, best: $0 == best) } }
-        )
+      let tableRows = scenarioIDs.map {
+        decodeTableRow($0, columns: columns, rows: rows)
       }
       return DecodeTable(model: model, columns: columns, rows: tableRows)
     }
+  }
+
+  /// One scenario row of a decode table: its cells and their Δ against the
+  /// row's baseline column (the first config). Split out of `decodeTables` —
+  /// the type checker needs the smaller body.
+  private nonisolated static func decodeTableRow(
+    _ scenarioID: String, columns: [BenchmarkParamKey], rows: [BenchResult]
+  ) -> DecodeTable.Row {
+    let rawCells: [Double?] = columns.map { column in
+      rows.first {
+        $0.promptID == scenarioID && $0.config == column
+          && $0.metrics.error == nil && $0.metrics.skipped == nil
+      }?.metrics.outputTps
+    }
+    let best = rawCells.compactMap { $0 }.max()
+    // Nil for the baseline column itself — it is the reference — and
+    // wherever either side has no number.
+    var deltas: [Delta?] = Array(repeating: nil, count: rawCells.count)
+    let baselineTps = rawCells.first ?? nil
+    for i in rawCells.indices where i > 0 {
+      deltas[i] = delta(shown: rawCells[i], baseline: baselineTps)
+    }
+    return DecodeTable.Row(
+      scenarioID: scenarioID,
+      cells: rawCells.map { value in
+        value.map { DecodeTable.Cell(tps: $0, best: $0 == best) }
+      },
+      deltas: deltas
+    )
   }
 }
