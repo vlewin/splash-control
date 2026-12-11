@@ -51,7 +51,7 @@ verify: ## all hard gates: check + test + lint, every one green
 scan: ## security scan: semgrep + qlty + shellcheck + gitleaks, mandatory before opening a PR
 	bash Scripts/scan.sh
 
-scan-rules: ## print the current semgrep registry ruleset sha256 (update the pin)
+scan-rules: ## show semgrep-rules changes since the pinned commit (to move the pin)
 	bash Scripts/scan.sh --refresh
 
 pre-pr: ## everything a PR needs: fmt, then verify, then scan

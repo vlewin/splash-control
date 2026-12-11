@@ -2,44 +2,47 @@
 # Security scan gate. The PR pipeline runs this same file, so a green local run
 # is a green PR run.
 #
-# Semgrep's registry ruleset is not vendored: the Semgrep Rules License forbids
-# redistributing the rules. It is downloaded per run and checked against the
-# sha256 pinned below, so a green run cannot turn red because Semgrep edited a
-# rule upstream. A mismatch means: read the new rules, then `make scan-rules`.
+# Semgrep's rules are not vendored: the Semgrep Rules License forbids
+# redistributing them. Each run fetches semgrep/semgrep-rules at the commit
+# pinned below; a git commit id is content-addressed, so the rules can never
+# change under a green run (the old registry URL served different versions
+# per CDN edge and broke the pin repeatedly). Upgrading is deliberate:
+# `make scan-rules` shows the latest commit and the rule changes, review them,
+# then move the pin.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-RULES_URL="https://semgrep.dev/c/auto"
-# `/c/auto` redirects to `/c/p/default`, which CloudFront caches per edge.
-# Two reviewed versions are currently in circulation; both are safe. Any
-# other hash still stops the scan for review.
-RULES_SHA256="f97ec09a5b1878f70d682f47977c67651ca5b8aaba2a114af9c365aec6b1e5b6"
-RULES_SHA256_PREVIOUS="9c76333af7c9555a45560d8398cf5fa03432d8f86ca4e458eac3686599fd8f1b"
+RULES_REPO="https://github.com/semgrep/semgrep-rules"
+RULES_COMMIT="8eb1ac1eaf0926a8b0434a68552f74edcda40db4"
+# The language trees that apply to this repo (Swift, shell, CI/YAML, JSON,
+# and generic secret patterns).
+RULES_DIRS=(swift bash generic yaml json)
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL --retry 3 "$RULES_URL" -o "$tmp/rules.yaml"
-
-if command -v sha256sum >/dev/null 2>&1; then
-  actual="$(sha256sum "$tmp/rules.yaml" | cut -d' ' -f1)"
-else
-  actual="$(shasum -a 256 "$tmp/rules.yaml" | cut -d' ' -f1)"
-fi
+git -C "$tmp" init -q src
+git -C "$tmp/src" fetch -q --depth 1 "$RULES_REPO" "$RULES_COMMIT"
+git -C "$tmp/src" checkout -q FETCH_HEAD
+# Rule files only: skip test fixtures and non-rule YAML.
+mkdir "$tmp/rules"
+( cd "$tmp/src" && find "${RULES_DIRS[@]}" -type f \( -name '*.yaml' -o -name '*.yml' \) ! -name '*.test.*' ) |
+  while read -r f; do
+    if grep -q '^rules:' "$tmp/src/$f"; then
+      mkdir -p "$tmp/rules/$(dirname "$f")"
+      cp "$tmp/src/$f" "$tmp/rules/$f"
+    fi
+  done
 
 if [ "${1:-}" = "--refresh" ]; then
-  echo "ruleset sha256: $actual"
-  echo "pin it in RULES_SHA256 once a scan against it is green"
-  semgrep scan --config "$tmp/rules.yaml" --error .
+  latest="$(git ls-remote "$RULES_REPO" refs/heads/develop | cut -f1)"
+  echo "pinned $RULES_COMMIT, latest develop $latest"
+  git -C "$tmp/src" fetch -q --depth 1 "$RULES_REPO" "$latest"
+  git -C "$tmp/src" diff --stat "$RULES_COMMIT" "$latest" -- "${RULES_DIRS[@]}" | tail -20
+  echo "review the diff, then set RULES_COMMIT=$latest and run make scan"
   exit
 fi
 
-if [ "$actual" != "$RULES_SHA256" ] && [ "$actual" != "$RULES_SHA256_PREVIOUS" ]; then
-  echo "semgrep ruleset changed upstream: expected $RULES_SHA256 (or the reviewed previous $RULES_SHA256_PREVIOUS), got $actual." >&2
-  echo "Review the new rules against this repo, then run 'make scan-rules'." >&2
-  exit 1
-fi
-
-semgrep scan --config "$tmp/rules.yaml" --error .
+semgrep scan --config "$tmp/rules" --error .
 qlty check --all
 shellcheck Scripts/*.sh
 # Two different surfaces: history catches a secret that was committed then
