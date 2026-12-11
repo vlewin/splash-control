@@ -1,0 +1,52 @@
+---
+name: orchestrate-local-agents
+description: How the orchestrator splits work and briefs local splash agents (Qwen3.8 Flash / Qwen4 35B). Load before delegating any task; implementing agents never need it.
+---
+
+# Orchestrating local agents
+
+Delegated agents run on the local splash server (`splash/default`). They are
+fast per token but have small working memory: they stop early, lose track in
+long threads, and repeat expensive checks. Design every task for that.
+
+## 1. Task size
+- One concern, at most ~3 files, ~15 minutes. "Engine helper + its tests" is
+  one task; "the view that uses it" is the next.
+- A fix after a review is a **new** small task with a fresh context, never more
+  messages into a long-running thread. Mid-task steering only to unblock
+  (e.g. point at a tool), never to add scope.
+- Parallel agents only when their file sets are disjoint; name both sets in
+  both briefs. Only one of them runs builds at a time.
+
+## 2. Brief template (~15 lines)
+1. Goal in one sentence, plus "done when" (observable).
+2. Files you own / files you must not touch.
+3. Exact signatures to call or add (copy them from the code; no "find the API").
+4. The 3–5 DESIGN.md / AGENTS.md rules that apply, pasted — not "read DESIGN.md".
+5. For UI: the one mockup section or a crop path, not the whole mockup.
+6. Commands: iterate with `make test-bench [FILTER=…]`; finish with `make app`.
+7. Fixed lines: "Never end your turn while a command runs." "No commit, no
+   push, no git writes." "Never stop the splash server; never start a benchmark."
+8. Report: 3–5 lines (what changed, gate output, open risk).
+
+## 3. Who verifies what
+- Agent: builds, targeted tests (`make test-bench`), `make app`.
+- Orchestrator, after every task: `make verify` once, `make reload-ui`,
+  `make screenshot VIEW=<tab> SUB=<sub-tab>`, then side-by-side with the
+  approved mockup (DESIGN.md §4). Each difference is fixed or accepted by
+  the user. Menus/popovers that System Events cannot open: ask the user.
+- Never accept "done" from the report alone: check the diff exists and the
+  gate output is real.
+
+## 4. Failure handling
+- Agent ended early / says "running in background": verify the tree yourself;
+  finish small remainders directly, otherwise re-delegate a narrower task.
+- Two failed attempts at the same task: stop, re-think the split or the spec.
+- AX/UI automation dead-ends: never let an agent spend more than one turn on
+  it — add or fix a Make target instead.
+
+## 5. Learnings (one line per real mistake)
+- Briefs must point at the approved mockup as THE spec and the orchestrator
+  must compare against it; summarizing it from memory built the wrong axis.
+- Accepting a design-system deviation from an agent without the user
+  silently degraded the UI; such choices go to the user.

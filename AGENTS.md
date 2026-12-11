@@ -270,6 +270,8 @@ CLI surface with `<cmd> --help`.
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — runtime schema, model gates, dot, process layer: § 2 locked stack + subprocess isolation, § 3 dot states, § 4 runtime contract.
 - **[DESIGN.md](DESIGN.md)** — read before touching/verifying SwiftUI: § 1–2 tokens, § 2.11 layout, § 2.9 heights, § 2.7 bars, § 4 screenshots.
 
+- **[.agents/skills/orchestrate-local-agents](.agents/skills/orchestrate-local-agents/SKILL.md)** — only when delegating work to other agents.
+
 ## 14. Report format
 
 Precedence: §14 governs task-report shape; ponytail governs diff size only.
