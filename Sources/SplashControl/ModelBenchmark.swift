@@ -289,195 +289,29 @@ enum BenchRules {
   }
 }
 
-// MARK: - Results
+// MARK: - Two-axis plan
 
-struct BenchMetrics: Codable {
-  var ttft: Double?  // s, derived (prefill + 1 token), not streamed
-  /// Wall clock for this one request. Not derivable from `timings`, which
-  /// covers the engine's own accounting and not the HTTP round trip.
-  var elapsed: Double?
-  var promptTps: Double?  // timings.prompt_per_second
-  var outputTps: Double?  // timings.predicted_per_second
-  var promptTokens: Int?
-  /// Reasoning **plus** answer: `completion_tokens` cannot be read as answer
-  /// length. Measured: code_gen reported 3121 out, of which 2445 was reasoning
-  /// and 676 the answer.
-  var completionTokens: Int?
-  /// The thinking part of `completionTokens`.
-  var reasoningTokens: Int?
-  var cacheN: Int?
-  var skipped: String?  // set instead of erroring when a rule doesn't apply
-  var error: String?
-  /// `stop` or `length` from the server. `length` means the answer was cut off
-  /// by max_tokens, so the row is not a complete answer.
-  var finishReason: String?
-  /// Characters of visible answer, excluding reasoning. 0 means the budget was
-  /// consumed entirely by thinking — the failure mode effort tuning exists to
-  /// avoid.
-  var contentChars: Int?
-  /// Resident memory in GiB at scenario completion.
-  var memoryGiB: Double?
-}
+// The configs axis carries `BenchPreset` — a named preset of server settings
+// (BenchPreset.swift). Context size stays a run-wide picker: provisioned
+// once per run. ANE is a per-point knob like the rest — a variant carries
+// `aneEnabled`, and the run restores the server-wide setting when it ends.
 
-struct BenchResult: Codable, Identifiable {
-  var id: String { "\(model)|\(promptID)" }
+/// One cell of the models × configs grid: the model to serve, measured under
+/// one preset.
+struct BenchPoint: Hashable {
   let model: String
-  let promptID: String
-  /// Recorded per result, not read back from a single run-wide constant, so a
-  /// row always shows the effort it was actually measured at.
-  var effort: String
-  /// Seconds from switching the config to the engine reporting ready. Only
-  /// set on the first prompt row of each model.
-  var loadSeconds: Double?
-  /// Memory in GiB resident immediately after loading weights, before any prompts ran.
-  var loadMemoryGiB: Double?
-  /// Position in the run order. Recorded so the last-run model — which goes
-  /// onto the hottest machine — is identifiable in the data rather than
-  /// silently penalised.
-  var order: Int
-  var metrics: BenchMetrics
-  /// The model's answer, truncated. Present so the scenario inspector can show
-  /// what was produced and not only how fast it arrived — an empty or
-  /// truncated answer is exactly what a throughput number hides.
-  var output: String?
+  let config: BenchPreset
 }
 
-/// The parameters a run was measured under. Throughput, TTFT and memory are only
-/// comparable against a run configured the same way, so this is what the archive
-/// keys on: re-running an identical set replaces that one entry, and a run under
-/// different settings is kept beside it rather than overwriting a baseline.
-struct BenchmarkParamKey: Codable, Hashable {
-  var plan: [String]
-  var longContextK: Int
-  /// "none" · "image_attached" · "language_only"
-  var visionMode: String
-  var kvFormat: String
-  var maxMemory: String
-  var maxCacheDisk: String
-  var powerMode: String
-  /// The ANE split the run requested: `true` = engine decides, `false` =
-  /// `--disable-ane`. Optional because runs recorded before the picker existed
-  /// cannot know it — `insert` keeps them beside `on` runs instead of merging.
-  var aneEnabled: Bool?
-
-  /// Identity of the parameter set. A joined string, not a hash: two runs that
-  /// collide are indistinguishable when you are reading the file, and the
-  /// numbers here are already unique enough.
-  var id: String {
-    ([plan.joined(separator: ",")] + [
-      String(longContextK), visionMode, kvFormat,
-      maxMemory, maxCacheDisk, powerMode,
-      aneEnabled.map { $0 ? "ane on" : "ane off" } ?? "ane ?",
-    ])
-    .joined(separator: "|")
-  }
-
-  var label: String {
-    "\(plan.count) models · \(longContextK)K · \(visionMode) · kv \(kvFormat)"
-      + " · mem \(maxMemory) · disk \(maxCacheDisk) · \(powerMode)"
-  }
-}
-
-/// One completed run, on disk.
-///
-/// A run takes 15–20 minutes across three models and long-context scenarios, and
-/// it used to exist only in memory: quitting the app threw it away and the only
-/// record was `bench-report.txt`, which had to be opened in a terminal. This is
-/// that file's structured twin, loaded back into the UI on launch.
-struct BenchHistory: Codable {
-  var finishedAt: Date
-  var plan: [String]
-  var longContextK: Int
-  var results: [BenchResult]
-  /// Prompt text per scenario, keyed by `BenchPrompt.id`. Stored **once** for
-  /// the run rather than per result, because every model is measured with the
-  /// identical nonced prompt — duplicating it per row would multiply a
-  /// 64K-token prompt by three.
-  var prompts: [String: String]
-  /// What the run was measured under. Optional because runs recorded before
-  /// this existed have no way to know it — they are shown, just not comparable.
-  var params: BenchmarkParamKey?
-  /// The ANE state each model's engine actually reported, model → stamp
-  /// ("split 41%" / "off" / "stopped"). Optional: pre-1.3.0 servers never
-  /// reported it, and neither did runs recorded before this field.
-  var aneStates: [String: String]?
-
-  /// The measured states as one word: the shared state when every model agrees,
-  /// "mixed" otherwise, nil when the server never reported any.
-  var aneSummary: String? {
-    guard let aneStates, !aneStates.isEmpty else { return nil }
-    let states = Set(
-      aneStates.values.map { $0.split(separator: " ").first.map(String.init) ?? "unreported" }
-    )
-    guard states.count == 1, let state = states.first else { return "mixed" }
-    return state
-  }
-
-  /// What the run measured, in one line. Used for the stored-run menu.
-  var humanSummary: String {
-    var s = params?.label ?? "unattributed run · \(plan.count) models · \(longContextK)K"
-    if let ane = aneSummary { s += " · ANE \(ane)" }
-    return s
-  }
-}
-
-/// Every run on disk, newest first.
-struct BenchArchive: Codable {
-  var runs: [BenchHistory]
-
-  init(runs: [BenchHistory] = []) { self.runs = runs }
-
-  nonisolated static let filename = "bench-archive.json"
-  nonisolated static var url: URL { ModelStats.directory.appendingPathComponent(filename) }
-
-  /// Imports the single-run file this replaced, so a baseline measured before
-  /// the archive existed survives the upgrade instead of being dropped.
-  private static var legacyURL: URL {
-    ModelStats.directory.appendingPathComponent("bench-history.json")
-  }
-
-  static func load() -> BenchArchive {
-    if let data = try? Data(contentsOf: url),
-      let archive = try? JSONDecoder().decode(BenchArchive.self, from: data)
-    {
-      return archive.sorted()
-    }
-    guard let data = try? Data(contentsOf: legacyURL),
-      let legacy = try? JSONDecoder().decode(BenchHistory.self, from: data)
-    else {
-      return BenchArchive()
-    }
-    return BenchArchive(runs: [legacy]).sorted()
-  }
-
-  func save() {
-    do {
-      try FileManager.default.createDirectory(
-        at: ModelStats.directory, withIntermediateDirectories: true)
-      let data = try JSONEncoder().encode(self)
-      try data.write(to: Self.url, options: .atomic)
-      SplashLog.shared.log("bench_archive_written path=\(Self.url.path) runs=\(runs.count)")
-    } catch {
-      SplashLog.shared.log("bench_archive_failed error=\(error)")
-    }
-  }
-
-  /// A run whose parameter set matches replaces its own entry; anything else is
-  /// appended.
-  mutating func insert(_ run: BenchHistory) {
-    if let i = runs.firstIndex(where: { $0.params == run.params }) {
-      runs[i] = run
-    } else {
-      runs.append(run)
-    }
-    self = sorted()
-  }
-
-  var latest: BenchHistory? { runs.first }
-
-  private func sorted() -> BenchArchive {
-    BenchArchive(runs: runs.sorted { $0.finishedAt > $1.finishedAt })
-  }
+/// Where the run stands in the grid: the point in flight and its position.
+/// Published beside `Phase` instead of inside it — `Phase.loading`'s shape is
+/// what the existing views bind — so a two-axis UI can render
+/// "model · config, n/m" from one value.
+struct BenchPointProgress: Equatable {
+  let point: BenchPoint
+  /// 1-based, the same numbering `Phase.loading` carries.
+  let index: Int
+  let total: Int
 }
 
 // MARK: - Engine
@@ -493,6 +327,9 @@ final class BenchmarkEngine: ObservableObject {
   }
 
   @Published private(set) var phase: Phase = .idle
+  /// The measurement point in flight — (model, config) and its position among
+  /// the run's points — or nil when no run is in flight.
+  @Published private(set) var pointProgress: BenchPointProgress?
   @Published private(set) var results: [BenchResult] = []
   @Published private(set) var plan: [String] = []
   /// Set by the picker in BenchView. Not private(set): the view owns choosing it.
@@ -500,10 +337,11 @@ final class BenchmarkEngine: ObservableObject {
   /// Long-context scenario size in thousands of tokens. Prompt size is a
   /// property of the machine and the model, not of a scenario.
   @Published var longContextK: Int = BenchRules.LongContext.options[0]
-  /// Whether the run requests the ANE split (`false` = `--disable-ane`). The
-  /// second run-wide knob. Preselected from the saved config, and `on` means
-  /// "the engine decides" — its 1.3.0 default — so the *measured* state, not
-  /// this intent, is what the results are stamped with.
+  /// Whether the ANE intent the run-level picker holds (`false` =
+  /// `--disable-ane`). No longer provisioned run-wide — ANE travels per
+  /// point (`BenchPreset.aneEnabled`) — so this value only stamps the run's
+  /// parameter key; the *measured* state each point carries (the engine's
+  /// own verdict in `aneStates`) is what the results are stamped with.
   @Published var aneEnabled: Bool = true
   /// The ANE state each model's engine reported, model → stamp. Ground truth
   /// for the results on screen: a run requested `on` may still measure `off`
@@ -520,6 +358,10 @@ final class BenchmarkEngine: ObservableObject {
   @Published private(set) var selectedRunAt: Date?
   /// Set of installed model IDs chosen to run in the benchmark.
   @Published var selectedModels: Set<String> = []
+  /// The selectable presets. Saved presets are gone — `Default` is the only
+  /// preset that exists — and the results-side "Re-run with…" still resolves
+  /// a legacy run's recorded config ids against this list.
+  var presets: [BenchPreset] { [BenchPreset.defaultPreset] }
 
   private let config: ConfigStore
   private let process: SplashProcess
@@ -531,6 +373,19 @@ final class BenchmarkEngine: ObservableObject {
   /// Prompt text per scenario for the run in flight, saved with the results so
   /// the inspector can show what was actually asked.
   private var runPrompts: [String: String] = [:]
+  /// The presets the run in flight varies. One entry on the picker's path
+  /// (today's only caller); more on a two-axis run. `saveReport` keys the
+  /// stored run with them.
+  private var runPresets: [BenchPreset] = []
+  /// How many measurement points the run in flight holds. Per-model variant
+  /// lists make this differ from models × presets, so the archive carries
+  /// the real count rather than a product.
+  private var runPointCount = 0
+  /// The spawn knobs at the start of the run (including `disableAne`) and
+  /// the per-model profiles the model switches capture into — the settings a
+  /// finished or cancelled run puts back. nil outside a run.
+  private var originalKnobs: BenchKnobs?
+  private var originalProfiles: [String: ModelProfile]?
   /// Power mode at the start of the run. Probed once (it has a 60 s cache) and
   /// stored with the results, because "which power mode was this measured under"
   /// is part of what makes a throughput number mean something.
@@ -543,10 +398,6 @@ final class BenchmarkEngine: ObservableObject {
   /// provisions one, so a 32K/64K/128K run leaves the server exactly as it
   /// found it and needs no restore restart.
   private var originalMaxContext: String?
-  /// The `--disable-ane` a run replaced, or nil when it replaced nothing —
-  /// the same shape as `originalMaxContext`: the flag is spawn-time, so the
-  /// first model's forced restart applies it and the restore re-spawns.
-  private var originalDisableAne: Bool?
 
   init(config: ConfigStore, process: SplashProcess, stats: StatsModel, history: ModelStats) {
     self.config = config
@@ -574,6 +425,66 @@ final class BenchmarkEngine: ObservableObject {
       let filtered = selectedModels.intersection(Set(installed))
       selectedModels = filtered.isEmpty ? Set(installed) : filtered
     }
+  }
+
+  // MARK: - Preset editor support
+
+  /// The binary gate the editor's KV menu applies: `nvfp4` is offered only
+  /// when the splash binary carries it. The Qwen4-family gate is per-model
+  /// and lives in `resolvePreset`, which skips at run time the points a
+  /// preset cannot honour.
+  var supportsNVFP4: Bool { process.supportsNVFP4 }
+
+  /// The loop adapter folders the editor offers — never one the server would
+  /// crash on: every entry passes `SplashProcess.sanitizedLoopAdapter`, the
+  /// same gate Settings and the launch path use. Two places the app knows
+  /// adapters live: the folder Settings has set, and the download directory
+  /// Settings' instructions point at. A folder that no longer validates
+  /// drops out of the list.
+  var knownLoopAdapters: [String] {
+    var found: [String] = []
+    if let current = SplashProcess.sanitizedLoopAdapter(config.config.loopAdapter) {
+      found.append(current)
+    }
+    let root = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Application Support/SplashControl/loop-adapters")
+    for path in BenchmarkEngine.loopAdaptersIn(root) where !found.contains(path) {
+      found.append(path)
+    }
+    return found
+  }
+
+  /// Every folder under `root` holding a loop adapter manifest, up to four
+  /// levels deep — the shape Settings' download command lands
+  /// (`loop-adapters/qwen4-t3/mlx/default_t3`). Pure, so the scan is
+  /// testable without a config or a live folder.
+  nonisolated static func loopAdaptersIn(_ root: URL) -> [String] {
+    var found: [String] = []
+    func collect(_ url: URL, depth: Int) {
+      guard depth > 0,
+        let entries = try? FileManager.default.contentsOfDirectory(
+          at: url, includingPropertiesForKeys: nil)
+      else { return }
+      for entry in entries {
+        var isDir: ObjCBool = false
+        guard
+          FileManager.default.fileExists(atPath: entry.path, isDirectory: &isDir),
+          isDir.boolValue
+        else { continue }
+        guard
+          FileManager.default.fileExists(
+            atPath: entry.appendingPathComponent("loop_adapter_mlx.json").path)
+        else {
+          collect(entry, depth: depth - 1)
+          continue
+        }
+        if let valid = SplashProcess.sanitizedLoopAdapter(entry.path), !found.contains(valid) {
+          found.append(valid)
+        }
+      }
+    }
+    collect(root, depth: 4)
+    return found.sorted()
   }
 
   /// Puts a stored run on screen. Shared by the launch path and the picker, so
@@ -624,6 +535,12 @@ final class BenchmarkEngine: ObservableObject {
   /// read as complete.
   var scenarioCount: Int { max(runPrompts.count, 1) }
 
+  /// The scenario ids the run on screen issued, sorted — the source of truth
+  /// for what a measurement point is expected to produce. Every point issues
+  /// the run's set: the context size is a run-wide picker, not a per-point
+  /// knob.
+  var runScenarioIDs: [String] { runPrompts.keys.sorted() }
+
   /// Header badge. **Never empty and never conditional**: with no run it says
   /// so, because a badge that vanishes takes the header's layout with it —
   /// switching to an unmeasured context size used to collapse the whole row.
@@ -633,8 +550,18 @@ final class BenchmarkEngine: ObservableObject {
     }
     let stamp = SplashLog.stamp.string(from: at)
       .replacingOccurrences(of: "T", with: " ").prefix(19)
-    var text = "Last run: \(stamp) · \(longContextK)K ctx · \(measuredModelCount) models"
-    if let run = runs.first(where: { $0.finishedAt == at }), let ane = run.aneSummary {
+    let run = runs.first(where: { $0.finishedAt == at })
+    var text = "Last run: \(stamp)"
+    // A multi-preset run has no single config to claim: the badge names its
+    // preset count, as the stored-run label does. A single-preset run keeps
+    // naming the run-wide context size.
+    if let count = run?.params?.configIds?.count, count > 1 {
+      text += " · \(count) configs"
+    } else {
+      text += " · \(longContextK)K ctx"
+    }
+    text += " · \(measuredModelCount) models"
+    if let ane = run?.aneSummary {
       text += " · ANE \(ane)"
     }
     return text
@@ -744,6 +671,45 @@ final class BenchmarkEngine: ObservableObject {
       current: stats.latest?.instance?.model ?? config.config.model)
   }
 
+  /// The run order of the current selection — the very `buildPlan()` a run
+  /// starts with, so the setup's MODELS chips number models in the order the
+  /// run will measure them (the model in service last). Cheap enough to
+  /// recompute per body: a set intersection over the installed list.
+  var plannedModels: [String] { buildPlan() }
+
+  /// The settings `model` actually runs with: its per-model profile, else
+  /// the global setting where the model supports the knob, else the server
+  /// default. The Baseline chip and the quick-variant menu read from here.
+  func baselineSettings(for model: String) -> BenchModelSettings {
+    BenchModelSettings.resolve(model: model, config: config.config)
+  }
+
+  /// The Baseline point's summary for `model`, from the settings that model
+  /// actually runs with (`BenchModelSettings.resolve`), in the preset
+  /// summary's wording ("loop off · kv int8"). A knob the model
+  /// does not support (`BenchKnob.supportedKnobs`) is left out — its loop
+  /// state and ANE state are not this model's to vary.
+  func baselineSummary(for model: String) -> String {
+    Self.baselineSummary(for: model, config: config.config)
+  }
+
+  /// Pure core of `baselineSummary(for:)`, so the wording is testable
+  /// without a live config or server.
+  nonisolated static func baselineSummary(for model: String, config: SplashConfig) -> String {
+    let settings = BenchModelSettings.resolve(model: model, config: config)
+    let supported = BenchKnob.supportedKnobs(for: model)
+    var parts: [String] = []
+    if supported.contains(.loop) {
+      parts.append(
+        BenchPreset.loopWord(enabled: settings.loopAdapterEnabled, adapter: settings.loopAdapter))
+    }
+    parts.append("kv \(settings.kvFormat)")
+    if supported.contains(.ane) {
+      parts.append(settings.disableAne ? "ane off" : "ane on")
+    }
+    return parts.joined(separator: " · ")
+  }
+
   /// Pure so the ordering rule is testable without a live server. The model in
   /// service goes last, so the run ends on it and no restore step is needed.
   /// If selected is specified, only installed models in selected are included.
@@ -755,6 +721,129 @@ final class BenchmarkEngine: ObservableObject {
     let pool = selected.map { s in installed.filter { s.contains($0) } } ?? installed
     guard let current, pool.contains(current) else { return pool }
     return pool.filter { $0 != current } + [current]
+  }
+
+  /// The measurement points of a per-model variant plan, in run order: each
+  /// model's Baseline (`BenchPreset.defaultPreset`) first, then that model's
+  /// variants, models in the given order.
+  ///
+  /// A variant the model cannot honour — it sets a knob `BenchKnob.
+  /// supportedKnobs(for:)` does not list for it — or one that duplicates the
+  /// Baseline is filtered out, never a precondition failure; the filtered
+  /// variants come back beside the points so the caller can log or surface
+  /// them.
+  ///
+  /// Why model-major. No grouping wins on restart *count*: neighbouring
+  /// points are distinct cells, so every step of any walk moves at least one
+  /// axis, and a moved axis costs one re-spawn (the preset knobs — loop
+  /// adapter, KV format, ANE — are spawn arguments, a model change
+  /// re-spawns through the tray's sink). What the grouping decides is *when*
+  /// the config axis moves: model-major moves it inside one model's block,
+  /// where a preset whose knobs the model's settings already carry costs no
+  /// re-spawn at all. Model-major also keeps each model's points as nearest
+  /// thermal neighbours — the comparison the config axis exists for — and
+  /// leaves the model axis exactly as the caller ordered it.
+  nonisolated static func points(
+    modelPlan: [(model: String, variants: [BenchPreset])]
+  ) -> (points: [BenchPoint], rejected: [(model: String, preset: BenchPreset)]) {
+    var points: [BenchPoint] = []
+    var rejected: [(model: String, preset: BenchPreset)] = []
+    for (model, variants) in modelPlan {
+      points.append(BenchPoint(model: model, config: .defaultPreset))
+      let supported = BenchKnob.supportedKnobs(for: model)
+      for variant in variants {
+        guard variant.id != BenchPreset.defaultPreset.id else { continue }
+        guard variant.usedKnobs.isSubset(of: supported) else {
+          rejected.append((model: model, preset: variant))
+          continue
+        }
+        points.append(BenchPoint(model: model, config: variant))
+      }
+    }
+    return (points, rejected)
+  }
+
+  /// Whether a run stamps its rows with the config they were measured under.
+  /// Only a run that varies presets does: a single-preset run's rows, row ids
+  /// and archive entry stay in the per-model shape the views render without
+  /// blocks, so its results keep `config: nil`.
+  nonisolated static func stampsConfigs(configCount: Int) -> Bool {
+    configCount > 1
+  }
+
+  /// The setup "Re-run with…" pre-fills from a stored run: its models and the
+  /// preset set it measured. A multi-preset run carries its presets in the row
+  /// stamps — the snapshots as measured, so a preset renamed or deleted since
+  /// keeps its recorded knobs. Otherwise the run-level preset ids resolve
+  /// against `presetsAvailable`, falling back to `Default` for ids no longer
+  /// present or a legacy run that recorded none.
+  /// Pure, so the mapping is testable without an archive on disk.
+  nonisolated static func rerunSetup(
+    from run: BenchHistory, presetsAvailable: [BenchPreset]
+  ) -> (models: [String], presets: [BenchPreset]) {
+    var presets: [BenchPreset] = []
+    for r in run.results {
+      guard let preset = r.config?.preset, !presets.contains(preset) else { continue }
+      presets.append(preset)
+    }
+    if presets.isEmpty {
+      let ids = run.params?.configIds ?? []
+      presets = ids.compactMap { id in presetsAvailable.first { $0.id == id } }
+      if presets.isEmpty { presets = [BenchPreset.defaultPreset] }
+    }
+    return (run.plan, presets)
+  }
+
+  /// The point's preset resolved against one model's settings, or the reason
+  /// the point cannot honour it. Pure — no config, no server — so the gating
+  /// rules are testable without either.
+  ///
+  /// The gates follow the app's own: the loop adapter exists only over a
+  /// Looped-Qwen4 target (`SplashConfig.isQwen4Family`, the family gate the
+  /// Settings row uses) over a folder the launch path accepts
+  /// (`SplashProcess.sanitizedLoopAdapter`), on a binary that advertises the
+  /// flag — and a preset that asks for `nvfp4` KV needs a binary and
+  /// target that carry it, and an ANE knob a binary that takes
+  /// `--disable-ane` (1.3.0+; the per-model family gate lives in
+  /// `BenchKnob.supportedKnobs`, which the point builder filters through). A
+  /// point that cannot honour its preset is marked skipped by the caller; the
+  /// run never measures a config the engine did not run. Knobs the preset
+  /// leaves unset are not gated: "leave as current" is kept as it stands, and
+  /// the launch path's own gates already omit a flag the binary or target
+  /// refuses.
+  nonisolated static func resolvePreset(
+    _ preset: BenchPreset, model: String, base: BenchKnobs,
+    loopAdapterSupported: Bool, nvfp4Supported: Bool,
+    aneSupported: Bool
+  ) -> (knobs: BenchKnobs, skip: String?) {
+    var knobs = base
+    if preset.loopAdapterEnabled == true {
+      guard SplashConfig.isQwen4Family(model) else {
+        return (base, "loop adapter needs a Looped-Qwen4 target")
+      }
+      guard SplashProcess.sanitizedLoopAdapter(preset.loopAdapter ?? base.loopAdapter) != nil
+      else {
+        return (base, "loop adapter folder is missing or has no manifest")
+      }
+      guard loopAdapterSupported else {
+        return (base, "this splash binary has no --loop-adapter (needs 1.7.7+)")
+      }
+    }
+    if preset.kvFormat == "nvfp4",
+      !(SplashConfig.isQwen4Family(model) && nvfp4Supported)
+    {
+      return (base, "kv nvfp4 needs a Qwen4-family target on splash 1.8.0+")
+    }
+    if preset.aneEnabled != nil {
+      guard aneSupported else {
+        return (base, "this splash binary has no --disable-ane (needs 1.3.0+)")
+      }
+    }
+    knobs.kvFormat = preset.kvFormat ?? base.kvFormat
+    knobs.loopAdapterEnabled = preset.loopAdapterEnabled ?? base.loopAdapterEnabled
+    knobs.loopAdapter = preset.loopAdapter ?? base.loopAdapter
+    knobs.disableAne = preset.aneEnabled.map { !$0 } ?? base.disableAne
+    return (knobs, nil)
   }
 
   var canRun: Bool {
@@ -780,46 +869,91 @@ final class BenchmarkEngine: ObservableObject {
     return serving != config.config.model
   }
 
+  /// The picker's path: the `Default` preset — no overrides — so the run
+  /// measures the settings and pickers exactly as they stand.
   func run() {
+    run(presets: [BenchPreset.defaultPreset])
+  }
+
+  /// Runs the models × presets selection: every selected model's Baseline
+  /// first, then the presets, in `run(plan:)`'s order.
+  func run(presets: [BenchPreset]) {
+    run(plan: buildPlan().map { (model: $0, variants: presets) })
+  }
+
+  /// Runs a per-model variant plan: each model's Baseline (`BenchPreset.
+  /// defaultPreset` — the settings as they stand) first, then that model's
+  /// variants, models in the given order. A variant using a knob the model
+  /// does not support is filtered out and returned beside the run — a
+  /// rejection is a dropped point and a log line, never a precondition
+  /// failure. Every point's rows are stamped with the preset it was measured
+  /// under (a single-preset run stamps none, see `stampsConfigs`).
+  ///
+  /// Context size stays run-wide: provisioned once here, from the picker,
+  /// exactly as it was before the config axis existed. ANE is per-point
+  /// (`BenchPreset.aneEnabled`), written like the other knobs in `execute`
+  /// and restored with them. The settings a run must put back — the knob
+  /// fields and the per-model profiles — are snapshotted here.
+  @discardableResult
+  func run(
+    plan modelPlan: [(model: String, variants: [BenchPreset])]
+  ) -> [(model: String, preset: BenchPreset)] {
     guard !isExternal else {
       phase = .failed(
         "The server on port \(config.config.port) was not started by this tray, so the tray will not switch its model. Use Hard Restart in the menu to hand it over, then run the benchmark."
       )
-      return
+      return []
     }
     guard modelMismatch == false else {
       phase = .failed(
         "Config says \(ModelCatalog.displayName(for: config.config.model)) but the server is running \(ModelCatalog.displayName(for: stats.latest?.instance?.model ?? "?")) — use Hard Restart in the menu first."
       )
-      return
+      return []
     }
-    guard aneEnabled || process.supportsDisableAne else {
-      phase = .failed(
-        "This splash binary predates 1.3.0, so it has no Neural Engine split to disable — "
-          + "its prefill always runs on the GPU. Pick “on” (its only mode) to benchmark it."
-      )
-      return
-    }
-    guard canRun else { return }
+    guard canRun else { return [] }
+    let resolution = BenchmarkEngine.points(modelPlan: modelPlan)
+    guard !resolution.points.isEmpty else { return resolution.rejected }
     results = []
     aneStates = [:]
     lastRunAt = nil
     cancelled = false
+    pointProgress = nil
     // Remember the active model before running so it can be restored if needed.
     originalServingModel = stats.latest?.instance?.model ?? config.config.model
+    // The settings the run must put back: the spawn knobs and the per-model
+    // profiles the model switches capture into. Snapshotted before the first
+    // write, so the restore puts back what the run found.
+    originalKnobs = BenchKnobs(config.config)
+    originalProfiles = config.config.profilesByModel
     // Real requests, synthetic prompts: keep them out of the serving history.
     history.isSuppressed = true
-    let plan = buildPlan()
-    self.plan = plan
-    let nonce = String(UUID().uuidString.prefix(8))
-    let prompts = BenchRules.prompts(nonce: nonce, longContextK: longContextK)
-    runPrompts = [:]
-    for p in prompts { runPrompts[p.id] = p.text }
-    provisionContextIfNeeded()
-    provisionAneIfNeeded()
-    task = Task { [weak self] in
-      await self?.execute(plan: plan, prompts: prompts)
+    let models = modelPlan.map { $0.model }
+    self.plan = models
+    // The run's distinct presets, in first-appearance order — the Baseline
+    // first, so a Baseline-only run keeps the single-preset (unstamped)
+    // shape and any variant run stamps its rows.
+    var presetsSeen: [BenchPreset] = []
+    for point in resolution.points where !presetsSeen.contains(point.config) {
+      presetsSeen.append(point.config)
     }
+    runPresets = presetsSeen
+    runPointCount = resolution.points.count
+    let nonce = String(UUID().uuidString.prefix(8))
+    // One prompt set: the long-context size is a run-wide picker, so every
+    // point issues the same scenarios.
+    let prompts = BenchRules.prompts(nonce: nonce, longContextK: longContextK)
+    runPrompts = Dictionary(uniqueKeysWithValues: prompts.map { ($0.id, $0.text) })
+    // Run-wide provisioning, once: the context cap. ANE travels per point.
+    provisionContextIfNeeded()
+    let points = resolution.points
+    task = Task { [weak self] in
+      await self?.execute(points: points, nonce: nonce)
+    }
+    for rejected in resolution.rejected {
+      SplashLog.shared.log(
+        "bench_variant_rejected model=\(rejected.model) preset=\(rejected.preset.id)")
+    }
+    return resolution.rejected
   }
 
   /// Context cap this run needs: the long-context scenario, never below what
@@ -845,14 +979,14 @@ final class BenchmarkEngine: ObservableObject {
     return k
   }
 
-  /// Raises `--max-context` for the run in flight, remembering what to put back.
+  /// Raises `--max-context` for the run in flight, remembering what to put
+  /// back. Reaches the engine through the first model's forced `hardRestart`
+  /// in `execute` — the flag is a spawn argument, so writing the config does
+  /// not by itself change the running server.
   ///
-  /// `--max-context` is a **spawn argument** (`SplashProcess.start`), so
-  /// writing the config does not by itself change the running server: the new
-  /// value reaches the engine through the first model's forced `hardRestart`
-  /// in `execute`. That restart is load-bearing for a 256K scenario — without
-  /// it the run would measure against the old cap and every long-context row
-  /// would come back `context_length_exceeded` again.
+  /// **A raise, never a cut** (see `neededContextK`): a run whose scenario the
+  /// saved cap already covers moves nothing, so it leaves the server exactly
+  /// as it found it and needs no restore restart.
   private func provisionContextIfNeeded() {
     let wanted = neededContextK
     let current = Self.contextK(config.config.maxContext)
@@ -883,14 +1017,6 @@ final class BenchmarkEngine: ObservableObject {
     }
   }
 
-  /// What the config must say for the run in flight, or `nil` when it already
-  /// does and nothing may change. Pure, so the decision is testable without a
-  /// server — `selectedOn: true` means "don't pass `--disable-ane`".
-  nonisolated static func aneProvision(selectedOn: Bool, configuredDisableAne: Bool) -> Bool? {
-    let wanted = !selectedOn
-    return wanted == configuredDisableAne ? nil : wanted
-  }
-
   /// The stamp a run carries per model: the engine's own verdict, with the
   /// share attached while splitting (`reason` stays out — free text).
   nonisolated static func aneLabel(_ a: StatusDTO.AneFfn) -> String {
@@ -901,31 +1027,15 @@ final class BenchmarkEngine: ObservableObject {
     return state
   }
 
-  /// Sets `--disable-ane` for the run in flight, remembering what to put back.
-  /// Reaches the engine through the first model's forced `hardRestart`, exactly
-  /// like the context cap; a selection matching the config touches nothing.
-  private func provisionAneIfNeeded() {
-    let current = config.config.disableAne
-    guard let wanted = Self.aneProvision(selectedOn: aneEnabled, configuredDisableAne: current)
-    else { return }
-    originalDisableAne = current
-    config.config.disableAne = wanted
-    SplashLog.shared.log("bench_ane_provisioned disable=\(wanted)")
-  }
-
-  /// Puts the value back and re-spawns, so the engine actually runs with it
-  /// rather than merely being configured for it. No-op for a run that
-  /// provisioned nothing; the value is taken before the first await, the same
-  /// way `restoreContextIfNeeded` is, so a cancel race restarts at most once
-  /// per knob (a run that moved both pays two re-spawns, in order).
-  private func restoreAneIfNeeded() async {
-    guard let orig = originalDisableAne else { return }
-    originalDisableAne = nil
-    config.config.disableAne = orig
-    SplashLog.shared.log("bench_ane_restored disable=\(orig)")
-    if let serving = stats.latest?.instance?.model {
-      await process.hardRestart(serving: serving, force: true)
-    }
+  /// The archive key for one measured ANE verdict: the bare model for a
+  /// single-preset run — the per-model shape, so old archives decode
+  /// unchanged — or "model|preset" for a multi-preset run's per-point
+  /// verdicts: a preset's knobs (the loop adapter, the ANE split) change
+  /// what the engine computes, so a model-keyed map would keep only its last
+  /// point's verdict.
+  nonisolated static func aneStateKey(model: String, preset: BenchPreset?) -> String {
+    guard let preset else { return model }
+    return "\(model)|\(preset.id)"
   }
 
   /// Restores the original serving model if the benchmark finished or was cancelled
@@ -940,41 +1050,141 @@ final class BenchmarkEngine: ObservableObject {
     await process.hardRestart(serving: orig, force: true)
   }
 
+  /// Puts the knob fields back to the base the next model switch expects:
+  /// the active model's saved profile (the three profile fields) and the
+  /// run-start `--disable-ane` (server-wide, never captured into a
+  /// profile). No re-spawn — this only keeps `setModel`'s capture from ever
+  /// writing a preset override into the outgoing model's profile.
+  private func resetPresetKnobs() {
+    guard originalKnobs != nil else { return }
+    let profile = config.config.profilesByModel[config.config.model] ?? ModelProfile()
+    profile.apply(to: &config.config)
+    if let disableAne = originalKnobs?.disableAne {
+      config.config.disableAne = disableAne
+    }
+  }
+
+  /// Writes the resolved knobs over the base, field by field, only where
+  /// they differ — an unchanged field must not churn the config sink.
+  private func writePresetKnobs(_ knobs: BenchKnobs, over base: BenchKnobs) {
+    if knobs.kvFormat != base.kvFormat { config.config.kvFormat = knobs.kvFormat }
+    if knobs.loopAdapter != base.loopAdapter { config.config.loopAdapter = knobs.loopAdapter }
+    if knobs.loopAdapterEnabled != base.loopAdapterEnabled {
+      config.config.loopAdapterEnabled = knobs.loopAdapterEnabled
+    }
+    if knobs.disableAne != base.disableAne { config.config.disableAne = knobs.disableAne }
+  }
+
+  /// Puts the run's settings back: the per-model profiles exactly as the run
+  /// found them (the model switches' captures during the run must not keep)
+  /// and the knob fields from the run-start snapshot. Re-spawns only when a
+  /// knob moved, so the engine runs with the restored settings and not merely
+  /// the saved ones. Called after the serving-model restore — the snapshot
+  /// must land after the run's last `setModel`, whose profile apply would
+  /// otherwise overwrite it.
+  private func restorePresetStateIfNeeded() async {
+    guard let knobs = originalKnobs else { return }
+    let moved = BenchKnobs(config.config) != knobs
+    let profiles = originalProfiles
+    originalKnobs = nil
+    originalProfiles = nil
+    if let profiles { config.config.profilesByModel = profiles }
+    config.config.kvFormat = knobs.kvFormat
+    config.config.loopAdapter = knobs.loopAdapter
+    config.config.loopAdapterEnabled = knobs.loopAdapterEnabled
+    config.config.disableAne = knobs.disableAne
+    SplashLog.shared.log("bench_presets_restored moved=\(moved)")
+    if moved, let serving = stats.latest?.instance?.model {
+      await process.hardRestart(serving: serving, force: true)
+    }
+  }
+
   func cancel() {
     cancelled = true
     task?.cancel()
     history.isSuppressed = false
     saveReport()
     if case .failed = phase {} else { phase = .idle }
+    pointProgress = nil
     Task { [weak self] in
+      // The reset first: `restoreServingModelIfNeeded` switches models, and
+      // the switch captures the active settings into the outgoing profile.
+      self?.resetPresetKnobs()
       await self?.restoreServingModelIfNeeded()
       await self?.restoreContextIfNeeded()
-      await self?.restoreAneIfNeeded()
+      await self?.restorePresetStateIfNeeded()
     }
   }
 
-  private func execute(plan: [String], prompts: [BenchPrompt]) async {
+  private func execute(points: [BenchPoint], nonce: String) async {
     defer { history.isSuppressed = false }
     runPowerMode = PowerMode.name(await PowerMode.current())
-    for (i, model) in plan.enumerated() {
+    let stamps = BenchmarkEngine.stampsConfigs(configCount: runPresets.count)
+    for (i, point) in points.enumerated() {
       if cancelled { return }
-      phase = .loading(model: model, index: i + 1, total: plan.count)
+      let model = point.model
+      pointProgress = BenchPointProgress(point: point, index: i + 1, total: points.count)
+      phase = .loading(model: model, index: i + 1, total: points.count)
 
-      // The tray's own switch path: this persists the config and triggers
-      // hardRestart, so the server is re-spawned as `splash serve --model
-      // <id>` and stays a child of this app.
+      // Undo the previous point's overrides before the model switch below:
+      // `setModel` captures the active settings into the outgoing model's
+      // profile, and a capture must never see a preset override.
+      resetPresetKnobs()
+
       let loadStart = Date()
       if i == 0 {
-        // Force a cold engine for the first model. Setting config.model
-        // only restarts when the value actually *changes*, so a single
-        // installed model (or a `current` not in installed) would leave
-        // the bench measuring an already-warm process. There is no cache
-        // -clear endpoint in splash, so a fresh `splash serve` process is
-        // the only way to start from an empty KV cache.
+        // Force a cold engine for the first point. Setting config.model only
+        // restarts when the value actually *changes*, so a single installed
+        // model (or a `current` not in installed) would leave the bench
+        // measuring an already-warm process. There is no cache-clear endpoint
+        // in splash, so a fresh `splash serve` process is the only way to
+        // start from an empty KV cache. The forced restart below also applies
+        // the run-wide provisioning and the first point's preset —
+        // load-bearing for a 256K scenario, without which every long-context
+        // row would come back `context_length_exceeded` against the old cap.
         config.setModel(model)
+      } else if model != points[i - 1].model {
+        // The tray's config sink re-spawns on a model change; its spawn reads
+        // the preset knobs written below — one restart covers both axes.
+        config.setModel(model)
+      }
+
+      // This point's preset, resolved against the settings the switch left
+      // for this model. A point whose model cannot honour the preset is
+      // marked, not measured: the run never claims a config the engine did
+      // not run.
+      let base = BenchKnobs(config.config)
+      let resolution = BenchmarkEngine.resolvePreset(
+        point.config, model: model, base: base,
+        loopAdapterSupported: process.supportsLoopAdapter,
+        nvfp4Supported: process.supportsNVFP4,
+        aneSupported: process.supportsDisableAne)
+      if let skip = resolution.skip {
+        results.append(
+          BenchResult(
+            model: model, promptID: "—",
+            effort: BenchRules.reasoningEffort,
+            config: stamps ? paramKey(preset: point.config) : nil, order: i,
+            metrics: BenchMetrics(skipped: skip)))
+        SplashLog.shared.log(
+          "bench_point_skipped model=\(model) preset=\(point.config.id) skip=\(skip)")
+        continue
+      }
+      // The preset's knobs, written before the restart that has to pick them
+      // up: all are spawn arguments, so a written value reaches the engine
+      // only through a re-spawn.
+      writePresetKnobs(resolution.knobs, over: base)
+      let moved = resolution.knobs != base
+      // The stamp this point's rows carry: the run's plan, the live settings
+      // as this point's writes left them, and the preset this point varies.
+      let stamp = stamps ? paramKey(preset: point.config) : nil
+
+      if i == 0 {
         await process.hardRestart(serving: model, force: true)
-      } else {
-        config.setModel(model)
+      } else if model == points[i - 1].model && moved {
+        // Same model, spawn-time knobs moved: only an explicit re-spawn puts
+        // the new values under the engine.
+        await process.hardRestart(serving: model, force: true)
       }
       guard await waitUntilReady(model: model) else {
         if cancelled { return }
@@ -982,6 +1192,7 @@ final class BenchmarkEngine: ObservableObject {
           BenchResult(
             model: model, promptID: "—",
             effort: BenchRules.reasoningEffort,
+            config: stamp,
             order: i, metrics: BenchMetrics(error: "load timeout")))
         continue
       }
@@ -992,14 +1203,23 @@ final class BenchmarkEngine: ObservableObject {
       // Ground truth for the stamp: the same /status snapshot that reported
       // ready carries the engine's ANE verdict for this model. Per model on
       // purpose — the split is calibrated per Mac+model+build, so one plan
-      // can honestly hold "split 41%" and "off" at once.
+      // can honestly hold "split 41%" and "off" at once. A multi-preset run
+      // keys its verdicts per (model, preset) point: the loop adapter changes
+      // what the engine computes, and a model-keyed entry would keep only the
+      // last point's verdict for every preset of the model.
       if let ane = stats.latest?.aneFfn, ane.state != nil {
-        aneStates[model] = Self.aneLabel(ane)
+        let key = BenchmarkEngine.aneStateKey(
+          model: model, preset: stamps ? point.config : nil)
+        aneStates[key] = Self.aneLabel(ane)
       }
+      // One prompt set for the whole run: the long-context size is a
+      // run-wide picker, so every point issues the same scenarios.
+      let prompts = BenchRules.prompts(nonce: nonce, longContextK: longContextK)
       for (n, prompt) in prompts.enumerated() {
         if cancelled { return }
         phase = .running(model: model, prompt: prompt.id)
         var r = await measure(model: model, prompt: prompt, order: i)
+        r.config = stamp
         if n == 0 {
           r.loadSeconds = loadSeconds
           r.loadMemoryGiB = loadMemory
@@ -1007,15 +1227,22 @@ final class BenchmarkEngine: ObservableObject {
         results.append(r)
       }
     }
+    pointProgress = nil
     saveReport()
     phase = .done
+    // The reset before the model restore: the restore switches models, and
+    // the switch captures the active settings into the outgoing profile.
+    resetPresetKnobs()
     // Restore the user's active serving model if it was not the last model in the benchmark run.
     await restoreServingModelIfNeeded()
     // Back to the configured cap, with a re-spawn so it is the running cap
     // and not just the saved one. The engine stays on the last plan model,
     // which `buildPlan` put there on purpose.
     await restoreContextIfNeeded()
-    await restoreAneIfNeeded()
+    // The preset knobs and the per-model profiles back exactly as the run
+    // found them — last, so the snapshot lands after the run's last model
+    // switch.
+    await restorePresetStateIfNeeded()
   }
 
   /// Written on every exit that has results, so a cancelled run is still on
@@ -1025,16 +1252,16 @@ final class BenchmarkEngine: ObservableObject {
   /// one is for pasting, the other is for reloading into the UI.
   private func saveReport() {
     guard !results.isEmpty else { return }
-    BenchReport.write(results, plan: plan, longContextK: longContextK, aneStates: aneStates)
+    // The run-level key carries the ordered preset ids: two runs over
+    // different preset sets are different experiments even when every other
+    // field matches, so `insert` neither merges them nor lets a single-preset
+    // run replace one.
+    BenchReport.write(
+      results, plan: plan, longContextK: longContextK, aneStates: aneStates,
+      totalPoints: runPointCount)
     lastRunAt = Date()
-    let params = BenchmarkParamKey(
-      plan: plan, longContextK: longContextK, visionMode: visionMode,
-      kvFormat: config.config.kvFormat ?? "server default",
-      maxMemory: config.config.maxMemory ?? "auto",
-      maxCacheDisk: (config.config.maxCacheDisk?.isEmpty == false
-        && config.config.maxCacheDisk != "0")
-        ? config.config.maxCacheDisk! : "off",
-      powerMode: runPowerMode, aneEnabled: aneEnabled)
+    var params = paramKey()
+    params.configIds = runPresets.map { $0.id }
     var archive = BenchArchive.load()
     archive.insert(
       BenchHistory(
@@ -1046,6 +1273,21 @@ final class BenchmarkEngine: ObservableObject {
     runs = archive.runs
     selectedRunAt = lastRunAt
     SplashLog.shared.log("bench_run_saved params=\(params.id) stored_sets=\(runs.count)")
+  }
+
+  /// The parameter key the run — or one of its measurement points — carries:
+  /// the run's plan, the run-wide picker values and the live settings as of
+  /// the call, with the point's preset. A point's own stamp leaves
+  /// `configIds` nil; `saveReport` sets it on the run-level key.
+  private func paramKey(preset: BenchPreset? = nil) -> BenchmarkParamKey {
+    BenchmarkParamKey(
+      plan: plan, longContextK: longContextK, visionMode: visionMode,
+      kvFormat: config.config.kvFormat ?? "server default",
+      maxMemory: config.config.maxMemory ?? "auto",
+      maxCacheDisk: (config.config.maxCacheDisk?.isEmpty == false
+        && config.config.maxCacheDisk != "0")
+        ? config.config.maxCacheDisk! : "off",
+      powerMode: runPowerMode, aneEnabled: aneEnabled, preset: preset)
   }
 
   /// What the run could measure visually. `--language-only` wins over an
@@ -1195,137 +1437,5 @@ final class BenchmarkEngine: ObservableObject {
       ["type": "text", "text": p.text],
       ["type": "image_url", "image_url": ["url": url]],
     ]
-  }
-}
-
-// MARK: - Report on disk
-
-/// Writes the finished run to a plain-text file so the numbers can be read,
-/// diffed or pasted without screenshotting the dashboard. Text, not JSON: the
-/// ask was "so I do not have to paste the image", and a human-readable table
-/// answers that directly. Reloading a run into the UI is not supported — results
-/// live in memory only.
-enum BenchReport {
-  static let filename = "bench-report.txt"
-
-  static var url: URL {
-    ModelStats.directory.appendingPathComponent(filename)
-  }
-
-  /// `results` in display order. Written on completion *and* on cancel, so a
-  /// partial run is still on disk.
-  static func write(
-    _ results: [BenchResult], plan: [String], longContextK: Int,
-    aneStates: [String: String] = [:],
-    to directory: URL? = nil
-  ) {
-    let dir = directory ?? ModelStats.directory
-    var out = ""
-    let stamp = SplashLog.stamp.string(from: Date())
-    out += "Splash model benchmark\n"
-    out += "run    \(stamp)\n"
-    out += "rules  greedy (temperature 0), effort fixed per scenario"
-    out += ", long context \(longContextK)K, prompts nonced\n"
-    out +=
-      "order  \(plan.enumerated().map { "\($0.offset + 1) \(ModelCatalog.displayName(for: $0.element))" }.joined(separator: "  "))\n"
-    if let last = plan.indices.last, results.contains(where: { $0.order == last }) {
-      out += "       (last in order ran on the hottest machine)\n"
-    }
-    out += "\n"
-
-    let models = plan.filter { m in results.contains { $0.model == m } }
-    for model in models {
-      let rows = results.filter { $0.model == model }
-      let ok = rows.filter { $0.metrics.error == nil && $0.metrics.skipped == nil }
-      let tps = ok.compactMap { $0.metrics.outputTps }
-      let mean = tps.isEmpty ? nil : tps.reduce(0, +) / Double(tps.count)
-      let times = ok.compactMap { $0.metrics.elapsed }
-      let total = times.isEmpty ? nil : times.reduce(0, +)
-      let load = rows.first?.loadSeconds
-      let mems = ok.compactMap { $0.metrics.memoryGiB }
-      let avgMem = mems.isEmpty ? nil : mems.reduce(0, +) / Double(mems.count)
-      let peakMem = mems.max()
-
-      out += "\(ModelCatalog.displayName(for: model))"
-      if let mean { out += String(format: "  mean %.1f tok/s", mean) }
-      if let total { out += String(format: "  total %.1fs", total) }
-      if let load { out += String(format: "  load %.1fs", load) }
-      if let avgMem { out += String(format: "  mem avg %.1fG", avgMem) }
-      if let peakMem, let avgMem, abs(peakMem - avgMem) > 0.1 {
-        out += String(format: " (peak %.1fG)", peakMem)
-      }
-      if let o = rows.first?.order, o == plan.count - 1 { out += "  ran last (hottest)" }
-      if let ane = aneStates[model] { out += "  ANE \(ane)" }
-      out += "\n"
-      out +=
-        "  "
-        + row([
-          "prompt", "effort", "tok/s", "prefill", "ttft",
-          "in/out", "think", "end", "cache", "time", "mem",
-        ]) + "\n"
-      for r in rows {
-        let m = r.metrics
-        let fmt: (Double?) -> String = { v in
-          guard let v else { return "-" }
-          return String(format: "%.2f", v)
-        }
-        out +=
-          "  "
-          + row([
-            r.promptID, r.effort,
-            m.outputTps.map { String(format: "%.1f", $0) } ?? "-",
-            m.promptTps.map { String(format: "%.0f", $0) } ?? "-",
-            fmt(m.ttft),
-            pair(m.promptTokens, m.completionTokens),
-            think(m),
-            end(m),
-            m.cacheN.map(String.init) ?? "-",
-            m.elapsed.map { String(format: "%.2fs", $0) } ?? "-",
-            m.memoryGiB.map { String(format: "%.1fG", $0) } ?? "-",
-          ]) + "\n"
-        if let note = m.skipped ?? m.error {
-          out += "      \(note)\n"
-        }
-      }
-      out += "\n"
-    }
-
-    do {
-      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-      try out.write(to: dir.appendingPathComponent(filename), atomically: true, encoding: .utf8)
-      SplashLog.shared.log(
-        "bench_report_written path=\(dir.appendingPathComponent(filename).path) models=\(models.count) rows=\(results.count)"
-      )
-    } catch {
-      SplashLog.shared.log("bench_report_failed error=\(error)")
-    }
-  }
-
-  /// `in/out` plus `think`, which is `reasoning (answer)`. Without the split,
-  /// `out` is unreadable: code_gen reported 3121 out of which 2445 was thinking.
-  private static func pair(_ i: Int?, _ o: Int?) -> String {
-    guard let i, let o else { return "-" }
-    return "\(i)/\(o)"
-  }
-
-  private static func think(_ m: BenchMetrics) -> String {
-    guard let out = m.completionTokens, let t = m.reasoningTokens else { return "-" }
-    return "\(t)(\(max(0, out - t)))"
-  }
-
-  private static func end(_ m: BenchMetrics) -> String {
-    if m.contentChars == 0 { return "empty" }
-    guard let reason = m.finishReason else { return "-" }
-    return reason == "length" ? "truncated" : reason
-  }
-
-  private static func row(_ cells: [String]) -> String {
-    let w = [14, 7, 8, 9, 6, 12, 12, 10, 6, 8, 7]
-    var out = ""
-    for (i, c) in cells.enumerated() where i < w.count {
-      out += c.padding(toLength: max(c.count, w[i]), withPad: " ", startingAt: 0)
-      if i < min(cells.count, w.count) - 1 { out += " " }
-    }
-    return out
   }
 }

@@ -1,4 +1,4 @@
-.PHONY: help build app check test lint fmt verify scan scan-rules pre-pr run screenshot
+.PHONY: help build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui
 
 help: ## show targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -15,7 +15,8 @@ export PATH := $(if $(SWIFT_TOOLCHAIN),$(SWIFT_TOOLCHAIN)/bin:)$(PATH)
 # the flag from the chosen compiler instead of hardwiring xcrun.
 SWIFT_BIN := $(if $(SWIFT_TOOLCHAIN),$(SWIFT_TOOLCHAIN)/bin/swift,$(shell xcrun --find swift))
 SWIFT_PREFIX := $(patsubst %bin/swift,%,$(SWIFT_BIN))
-TESTING_PLUGINS := $(SWIFT_PREFIX)lib/swift/host/plugins/testing
+# Homebrew Swift 6.4 nests the plugins inside its xctoolchain.
+TESTING_PLUGINS := $(firstword $(wildcard $(SWIFT_PREFIX)lib/swift/host/plugins/testing $(SWIFT_PREFIX)Swift-*.xctoolchain/usr/lib/swift/host/plugins/testing))
 TESTING_PLUGIN_FLAGS := $(if $(wildcard $(TESTING_PLUGINS)),-Xswiftc -plugin-path -Xswiftc $(TESTING_PLUGINS))
 
 # Default to installed release SDK when CLT SDK is mismatched with Swift compiler
@@ -34,6 +35,10 @@ check: ## script suites (core + agent-status)
 test: ## swift-testing suite
 	swift test $(TESTING_PLUGIN_FLAGS)
 
+FILTER ?= Bench
+test-bench: ## agent inner loop: matching tests only, failures + summary
+	@set -o pipefail; swift test $(TESTING_PLUGIN_FLAGS) --filter '$(FILTER)' 2>&1 | grep -E '✘|error:|Test run with'
+
 lint: ## formatter gate, zero warnings (strict)
 	xcrun swift-format lint --strict --recursive Sources
 
@@ -46,7 +51,7 @@ verify: ## all hard gates: check + test + lint, every one green
 scan: ## security scan: semgrep + qlty + shellcheck + gitleaks, mandatory before opening a PR
 	bash Scripts/scan.sh
 
-scan-rules: ## print the current semgrep registry ruleset sha256 (update the pin)
+scan-rules: ## show semgrep-rules changes since the pinned commit (to move the pin)
 	bash Scripts/scan.sh --refresh
 
 pre-pr: ## everything a PR needs: fmt, then verify, then scan
@@ -58,6 +63,9 @@ run: app ## quit, rebuild, relaunch from dist, show process path
 	defaults delete com.vlewin.splash-control SPLASH_SKIP_QUIT_CONFIRM 2>/dev/null; \
 	open dist/Splash.app && sleep 2 && ps -Ao pid,command | grep "[S]plashControl"
 
+reload-ui:
+	@bash Scripts/reload-ui.sh
+
 VIEW ?= live
 screenshot: ## capture tab (VIEW=settings, default: live)
-	./Scripts/screenshot.sh /tmp/shot-$(VIEW).png $(VIEW)
+	./Scripts/screenshot.sh /tmp/shot-$(VIEW).png $(VIEW) "$(SUB)"

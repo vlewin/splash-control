@@ -1,6 +1,6 @@
 ---
 name: "Splash Control Design System"
-version: "1.2.1"
+version: "1.3.0"
 description: "Design tokens and visual identity spec for Splash Control. The tables below are the source of truth for values; §1 states the principles that aren't expressible as a token. If code disagrees with this file, the code is wrong — fix it or fix this."
 colors:
   primary: "#0A84FF"              # macOS System Blue (interactive accent, chart primary)
@@ -12,6 +12,7 @@ colors:
   surface: "systemBackground"     # base window background
   surface-card: "secondarySystemBackground"   # container card — .background.secondary
   surface-tile: "Color.primary.opacity(0.04)"  # inner stat tile / table row
+  surface-control: "Color.primary.opacity(0.10)" # interactive chips and menus: must read as clickable
   border-subtle: "Color.primary.opacity(0.06)" # card and tile strokes
   text-primary: "primary"         # primary text / headline ink
   text-secondary: "secondary"     # secondary labels and subtitles
@@ -39,6 +40,9 @@ typography:
     fontSize: 12pt
     fontWeight: "medium"
     monospacedDigit: true
+  body:        { fontSize: 13pt, fontWeight: "regular" }   # SF Pro Text
+  chip:        { fontSize: 12pt, fontWeight: "regular" }   # SF Pro Text, never monospaced
+  chipBadge:   { fontSize: 10pt, fontWeight: "bold", monospacedDigit: true }
   caption:     { fontSize: 11pt, fontWeight: "regular" }
   captionMono: { fontFamily: "system(design: .monospaced)", fontSize: 10pt }
 rounded:
@@ -83,6 +87,16 @@ that is how this file drifted out of sync with the code three times.
    (radius `lg`, hairline border) → tile/row (radius `md`, no border).
 5. **Numbers align.** Any figure in a table or that changes over time uses
    monospaced digits and a pinned width, so nothing jitters between updates.
+   **Monospace is for numbers only** — model names, labels, chips and captions
+   that hold words use SF Pro Text (`body`, `chip`, `caption`).
+6. **Contrast carries hierarchy.** Text the user must read or act on uses
+   `text-primary`/`text-secondary`; `text-tertiary` is for units, hints and
+   placeholders only. Interactive surfaces use `surface-control`, never the
+   near-invisible `surface-tile`.
+7. **An approved mockup is the visual spec.** `docs/mockups/*.html` uses these
+   tokens; when a mockup needs a value this file lacks, add the token here
+   first, then build. A shipped screen that differs from its approved mockup
+   is a bug.
 
 ## 2. Rules
 
@@ -114,10 +128,29 @@ Comparative metrics (`AVG`) get primary ink or bolder weight; secondary extremes
 (`MIN`, `MAX`) get standard weight. **Never a bare unlabelled number, and never
 a column width that drifts between rows.**
 
-### 2.4 Condition chips
+### 2.4 Chips
 
-Pill tags for model and hardware config (`ctx 128K`, `mem 52G`, `disk 10G`):
-`border-subtle` fill, radius `sm`, 6 pt × 2 pt padding. Always `.lineLimit(1)`.
+Two kinds; never mix their treatments.
+
+**Condition chips** — read-only tags for model and hardware config
+(`ctx 128K`, `mem 52G`, `disk 10G`): `border-subtle` fill, radius `sm`,
+6 pt × 2 pt padding, `caption` type. Always `.lineLimit(1)`.
+
+**Selection chips** — interactive items the user adds, orders, edits or
+removes (benchmark models, configs, variants):
+- `surface-control` fill, radius `md`, 10 pt × 6 pt padding, `chip` type,
+  `text-primary` ink, `.lineLimit(1)` with middle truncation for long names.
+- 1 pt stroke tinted with the axis colour at ~50 % (models `success`,
+  configs/variants `secondary`); a baseline/fixed chip uses `border-subtle`.
+- Leading order badge: 16 × 16 pt, radius `sm`, filled with the axis colour,
+  `chipBadge` type; the baseline badge reads "B" on `text-tertiary`.
+- Trailing × in `text-tertiary`; removes from the current selection only.
+- Changed values inside a chip use `warning` semibold; held values
+  `text-tertiary`.
+- The add affordance is a chip of the same size with a dashed `border-subtle`
+  stroke and `text-secondary` label ("+ add model", "+ variant"). Its menu
+  only adds; edit and delete live in the chip's own popover, never in the
+  add menu.
 
 ### 2.5 Header actions & title menus
 
@@ -247,6 +280,11 @@ scaling. Passing a tab switches tabs semantically (by targeting the toolbar
 radio buttons) and settles the resize animation before capturing; omitting the
 tab captures the current window as-is and fails if the dashboard was never
 opened.
+
+When the screen has an approved mockup (`docs/mockups/`), compare the capture
+side by side with the same mockup state and list every visible difference
+(type, colour, radius, spacing, order, copy). Each difference is fixed or
+explicitly accepted by the user — "passes the gates" is not "matches".
 
 Inspect the PNG with your image-viewing tool. A capture settles **appearance**
 only — layout, clipping, heights, spacing at small widths. Do not measure

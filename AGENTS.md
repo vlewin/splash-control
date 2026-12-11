@@ -169,7 +169,7 @@ make lint     # formatter gate (strict, zero warnings)
 make fmt      # rewrite Sources with that same formatter
 make verify   # all hard gates: check + test + lint, every one green
 make scan     # security scan: semgrep + qlty + shellcheck + gitleaks (history and tree)
-make scan-rules # re-download the semgrep ruleset and print its sha256 pin
+make scan-rules # show rule changes since the pinned semgrep-rules commit
 make pre-pr   # fmt, then verify, then scan — the PR gate in one command
 make app      # assemble dist/Splash.app
 ```
@@ -183,9 +183,9 @@ finding is new drift: fix it or suppress that line with a reason
 (`# nosemgrep`), never by widening config or deleting a plugin.
 
 The semgrep ruleset is not vendored (license forbids redistribution):
-`Scripts/scan.sh` downloads it and checks the sha256 pinned at its top, so
-upstream rule drift stops the scan. Read the new rules, run `make scan-rules`,
-commit the pin. `make lint` must be clean (DTOs use explicit `CodingKeys` for
+`Scripts/scan.sh` fetches `semgrep/semgrep-rules` at the commit pinned at its
+top, so rules never drift. To upgrade: `make scan-rules`, review the diff,
+move `RULES_COMMIT`, commit. `make lint` must be clean (DTOs use explicit `CodingKeys` for
 snake_case, so the formatter never fights the wire schema). Check scripts
 compile with `swiftc`; fixtures live in `Tests/Fixtures/`.
 
@@ -269,6 +269,8 @@ CLI surface with `<cmd> --help`.
 
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — runtime schema, model gates, dot, process layer: § 2 locked stack + subprocess isolation, § 3 dot states, § 4 runtime contract.
 - **[DESIGN.md](DESIGN.md)** — read before touching/verifying SwiftUI: § 1–2 tokens, § 2.11 layout, § 2.9 heights, § 2.7 bars, § 4 screenshots.
+
+- **[.agents/skills/orchestrate-local-agents](.agents/skills/orchestrate-local-agents/SKILL.md)** — only when delegating work to other agents.
 
 ## 14. Report format
 
