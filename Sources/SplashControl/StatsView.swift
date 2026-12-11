@@ -19,7 +19,8 @@ struct StatsView: View {
     case benchmark = "Benchmark"
     var id: String { rawValue }
   }
-  @State private var subTab: SubTab = .history
+  // Persisted per DESIGN.md §2.1; also lets Scripts/screenshot.sh select it.
+  @AppStorage("stats_subtab") private var subTab: SubTab = .history
 
   private let columns: [(id: String, title: String)] = [
     ("min", "MIN"), ("p50", "P50"), ("avg", "AVG"),
