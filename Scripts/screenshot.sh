@@ -3,6 +3,10 @@ set -euo pipefail
 
 DEST="${1:-/tmp/splash_dashboard.png}"
 TAB="${2:-}"  # optional: 1/live, 2/metrics, 3/stats, 4/logs, 5/clients, 6/settings, 7/info
+SUB="${3:-}"  # optional sub-tab title, e.g. Benchmark (Statistics) — persisted @AppStorage
+if [ -n "$SUB" ]; then
+    defaults write com.vlewin.splash-control stats_subtab -string "$SUB"
+fi
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
