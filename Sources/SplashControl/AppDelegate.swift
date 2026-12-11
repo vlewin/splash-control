@@ -216,6 +216,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var ownsHistory = false
   /// User chose "Keep Running" in the quit confirm; set only per quit.
   private var keepServerOnQuit = false
+  /// Restart Splash Control: hand the server to the next instance as owned.
+  private var handOverOnQuit = false
 
   func applicationWillTerminate(_ notification: Notification) {
     pollTask?.cancel()
@@ -242,7 +244,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     guard config.config.stopOnQuit, !keepServerOnQuit else {
-      process.prepareQuitKeepingServer()
+      if handOverOnQuit {
+        process.prepareQuitHandingOver()
+      } else {
+        process.prepareQuitKeepingServer()
+      }
       return .terminateNow
     }
     Task { @MainActor in
@@ -304,6 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return  // No tray at all is worse than a tray from before the restart.
     }
     keepServerOnQuit = true
+    handOverOnQuit = true
     SplashLog.shared.log("restart_ui pid=\(task.processIdentifier)")
     NSApp.terminate(nil)
   }

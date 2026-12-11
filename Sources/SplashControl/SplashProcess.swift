@@ -586,6 +586,10 @@ final class SplashProcess: ObservableObject {
       if let detail = portOccupantDetail(port: config.port) {
         SplashLog.shared.log("start_aborted port=\(config.port) check: \(detail)")
       }
+      if let owned = handedOverPid, listeners.contains(owned) {
+        state = .running(external: false)
+        return "splash already running (handed over, pid \(owned))"
+      }
       recordAdoption(pids: listeners)
       state = .running(external: true)
       return "splash already listening on port \(config.port)"
@@ -675,6 +679,12 @@ final class SplashProcess: ObservableObject {
       state = .stopped
       appendConsole(["(stopped)"])
       Self.clearLaunchedRecord()
+    } else if let owned = handedOverPid {
+      handedOverPid = nil
+      state = .stopped
+      appendConsole(["(stopped)"])
+      Self.clearLaunchedRecord()
+      Task { await Self.terminate(pid: owned) }
     } else if isExternal || isPortListening(port: config.port) {
       stopExternal()
       appendConsole(["(stopped external)"])
@@ -748,11 +758,30 @@ final class SplashProcess: ObservableObject {
 
   // MARK: - Self-healing orphaned app-launched server
 
-  struct LaunchedRecord: Codable {
+  struct LaunchedRecord: Codable, Equatable {
     var pid: pid_t
     var appPid: pid_t
     var port: Int
+    /// Set by Restart Splash Control: the next instance takes this server
+    /// over as its own instead of adopting it as external. Optional so
+    /// records written before the field decode unchanged.
+    var handedOver: Bool? = nil
   }
+
+  /// What startup does with a launch record (pure, so it is testable).
+  enum RecordDecision: Equatable { case none, takeOver, clear, healOrphan }
+
+  nonisolated static func recordDecision(
+    _ rec: LaunchedRecord?, appAlive: Bool, serverIsSplash: Bool
+  ) -> RecordDecision {
+    guard let rec else { return .none }
+    if rec.handedOver == true { return serverIsSplash ? .takeOver : .clear }
+    return appAlive ? .none : .healOrphan
+  }
+
+  /// A server handed over by Restart Splash Control: owned, though not our
+  /// child `Process`. Stop and hard restart terminate it by pid.
+  private(set) var handedOverPid: pid_t?
 
   /// Test seam: override the record location so a test can use a temp file.
   static var launchedRecordOverrideURL: URL?
@@ -781,6 +810,18 @@ final class SplashProcess: ObservableObject {
     Self.clearLaunchedRecord()
   }
 
+  /// Restart Splash Control: keep the record and mark it handed over, so the
+  /// next instance owns the server instead of adopting it as external.
+  func prepareQuitHandingOver() {
+    let pid = process.map { $0.processIdentifier } ?? handedOverPid
+    guard let pid, kill(pid, 0) == 0 else { return Self.clearLaunchedRecord() }
+    let rec = LaunchedRecord(
+      pid: pid, appPid: ProcessInfo.processInfo.processIdentifier, port: config.port,
+      handedOver: true)
+    try? JSONEncoder().encode(rec).write(to: Self.launchedRecordURL, options: .atomic)
+    SplashLog.shared.log("handover_prepared pid=\(pid)")
+  }
+
   /// Startup reconciliation: heal any crash-orphaned server first, then
   /// adopt an existing listener or spawn when `autoStart` is enabled.
   func runStartupSequence(autoStart: Bool) async {
@@ -794,8 +835,25 @@ final class SplashProcess: ObservableObject {
   /// died abruptly (SIGKILL/crash/power loss) — not user-run external splash.
   /// Only pids WE recorded, verified alive + splash + dead appPid, are killed.
   func healOrphanedLaunchedServer() async {
-    guard let rec = Self.readLaunchedRecord() else { return }
-    guard !Self.isAppInstanceAlive(rec.appPid) else { return }
+    let rec = Self.readLaunchedRecord()
+    let serverIsSplash = rec.map { kill($0.pid, 0) == 0 && Self.isSplashProcess($0.pid) } ?? false
+    switch Self.recordDecision(
+      rec, appAlive: rec.map { Self.isAppInstanceAlive($0.appPid) } ?? false,
+      serverIsSplash: serverIsSplash)
+    {
+    case .none: return
+    case .clear:
+      Self.clearLaunchedRecord()
+      return
+    case .takeOver:
+      guard let rec else { return }
+      handedOverPid = rec.pid
+      Self.recordLaunched(pid: rec.pid, port: rec.port)
+      SplashLog.shared.log("handover_taken pid=\(rec.pid) port=\(rec.port)")
+      return
+    case .healOrphan: break
+    }
+    guard let rec else { return }
     defer { Self.clearLaunchedRecord() }
     // Port change after the crash must not leave our orphan on the old port.
     guard kill(rec.pid, 0) == 0, Self.isSplashProcess(rec.pid) else { return }
@@ -879,6 +937,7 @@ final class SplashProcess: ObservableObject {
       SplashLog.shared.log("hard_restart_model_change serving=\(serving) configured=\(configured)")
     }
     state = .restarting
+    handedOverPid = nil  // the listener kill below ends it; start() spawns our own child
     startTimestamp = Date()
     readyTimestamp = nil
     SplashLog.shared.log("hard_restart_begin")
@@ -962,7 +1021,9 @@ final class SplashProcess: ObservableObject {
         state = .starting
       }
     } else {
-      if healthy {
+      if healthy, let owned = handedOverPid, kill(owned, 0) == 0 {
+        if state != .running(external: false) { state = .running(external: false) }
+      } else if healthy {
         if state != .running(external: true) { state = .running(external: true) }
         // Adoption can be detected by reconciliation rather than by a
         // failed `start()`, so record the command line here too.
