@@ -80,6 +80,12 @@ The dashboard window dynamically adjusts its height per tab to fit its component
 
 <p align="center"><em>Live, Statistics (with a built-in benchmark), and Logs are in the app too. Try it.</em></p>
 
+### 🏁 Benchmarks
+Statistics → Benchmark runs a fixed scenario set (instruction, reasoning, code, long context, vision) against each selected model. It starts from the model's Baseline, plus variants that change only the knobs the model supports (ANE, loop adapter, KV format).
+
+<img src="screenshots/benchmark.png" width="100%" alt="Benchmark tab: comparison bars and per-scenario breakdown for two models" />
+<p align="center"><em>Mean decode, TTFT, memory and load time side by side, with every scenario underneath.</em></p>
+
 ---
 
 ## Architectural Philosophy
