@@ -234,6 +234,60 @@
 <div class="rbaxis"><span>0</span><span>Max Memory <b class="mono" style="color:var(--text)">48G</b> · keep free 16 GiB</span><span>64 GB</span></div>
 <div class="kv"><span class="k">KV room</span><span class="v mono">≈1.2M tokens · ≈300K per lane <span class="src">est. 0.58× bytes/token</span></span></div></div>
 </div></div>
+<div class="section"><h2>11 · Connected: the Memory tab is the hub <span class="tag new">recommended</span></h2>
+<p class="note">One equation, one calculator, one picture. <b>Max Memory = model floor + KV room</b>; <b>KV demand = lanes × context × bytes/token</b>. Demand is drawn inside the KV segment; anything beyond spills to SSD (hatched orange), beyond the SSD cache would be red. Context, lanes and KV format sit here because they are the three demand inputs.</p>
+<div class="window"><div class="tabs"><span>Model</span><span class="on">Memory</span><span>Compute</span><span>Storage</span><span>Network</span><span>App</span><span>CLI</span></div>
+<div class="card isnew"><div class="card-h">Memory budget <span class="tag new">hub</span><span class="family"><b>Qwen3.8 Flash-Next</b> · Max Speed · measured</span></div>
+<div class="rbwrap"><div class="rb">
+<div class="m" style="width:61.5625%">model 39.4</div>
+<div class="k" style="width:13.4375%;position:relative;background:rgba(10,132,255,.25)"><span style="position:absolute;left:0;top:0;bottom:0;width:75.5813953488372%;background:rgba(10,132,255,.6)"></span><span style="position:relative">KV 8.6 · 6.5 used</span></div>
+<div class="f" style="width:5.937499999999996%">free 16</div>
+<div class="c" style="width:19.062500000000004%">GPU cap</div></div>
+<div class="handle" style="left:75.0%"></div></div>
+
+<div class="rbaxis" style="margin-top:6px"><span>0</span><span>Max Memory <b class="mono" style="color:var(--text)">48G</b> · keep free 16 GiB</span><span>64 GB</span></div>
+<div style="margin-top:10px">
+<div class="row"><div class="l"><b>Context Window</b><span>--max-context · longest single request</span></div><div class="v" style="text-align:right"><span class="sval">128K</span><div style="font-size:10.5px;color:var(--text2);margin-top:3px">fits in RAM</div></div></div>
+<div class="row"><div class="l"><b>Concurrent Requests</b><span>--max-concurrent-requests · lanes</span></div><div class="v" style="text-align:right"><span class="sval">4 lanes</span><div style="font-size:10.5px;color:var(--text2);margin-top:3px">4 × 128K = 6.5 GiB of KV</div></div></div>
+<div class="row"><div class="l"><b>KV Format</b><span>--kv-format · bytes per token (moved from Compute)</span></div><div class="v" style="text-align:right"><span class="sval">int8</span><div style="font-size:10.5px;color:var(--text2);margin-top:3px">13.2 KB/token · nvfp4 ≈ 7.7 KB (Qwen4 only)</div></div></div>
+</div>
+<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.03);font-size:12px">Verdict: <b style="color:var(--success)">fits in RAM · 2.1 GiB KV to spare</b></div>
+</div>
+<p class="note" style="margin-top:14px">Same tab, context raised to 256K:</p>
+<div class="card isnew"><div class="card-h">Memory budget <span class="tag new">hub</span><span class="family"><b>Qwen3.8 Flash-Next</b> · Max Speed · measured</span></div>
+<div class="rbwrap"><div class="rb">
+<div class="m" style="width:61.5625%">model 39.4</div>
+<div class="k" style="width:13.4375%;position:relative;background:rgba(10,132,255,.25)"><span style="position:absolute;left:0;top:0;bottom:0;width:100.0%;background:rgba(10,132,255,.6)"></span><span style="position:relative">KV 8.6 · 8.6 used</span></div>
+<div class="f" style="width:5.937499999999996%">free 16</div>
+<div class="c" style="width:19.062500000000004%">GPU cap</div></div>
+<div class="handle" style="left:75.0%"></div></div>
+<div style="margin-left:75.0%;width:6.718750000000001%;height:10px;margin-top:4px;border-radius:3px;background:repeating-linear-gradient(135deg,rgba(255,159,10,.5) 0 4px,transparent 4px 8px)"></div><div style="margin-left:75.0%;font-size:10px;color:var(--warning)">↳ 4.3 GiB spills to SSD</div>
+<div class="rbaxis" style="margin-top:6px"><span>0</span><span>Max Memory <b class="mono" style="color:var(--text)">48G</b> · keep free 16 GiB</span><span>64 GB</span></div>
+<div style="margin-top:10px">
+<div class="row"><div class="l"><b>Context Window</b><span>--max-context · longest single request</span></div><div class="v" style="text-align:right"><span class="sval">256K</span><div style="font-size:10.5px;color:var(--warning);margin-top:3px">spills 4.3 GiB with 4 lanes</div></div></div>
+<div class="row"><div class="l"><b>Concurrent Requests</b><span>--max-concurrent-requests · lanes</span></div><div class="v" style="text-align:right"><span class="sval">4 lanes</span><div style="font-size:10.5px;color:var(--warning);margin-top:3px">4 × 256K = 12.9 GiB of KV</div></div></div>
+<div class="row"><div class="l"><b>KV Format</b><span>--kv-format · bytes per token (moved from Compute)</span></div><div class="v" style="text-align:right"><span class="sval">int8</span><div style="font-size:10.5px;color:var(--text2);margin-top:3px">13.2 KB/token · nvfp4 ≈ 7.7 KB (Qwen4 only)</div></div></div>
+</div>
+<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.03);font-size:12px">Verdict: <b style="color:var(--warning)">4.3 GiB spills to SSD · slower on long requests, not an error</b></div>
+</div>
+</div></div>
+
+<div class="section"><h2>12 · Verdict line on every other input <span class="tag new">recommended</span></h2>
+<p class="note">Each tab that owns an input shows the verdict that input produces, computed by the same calculator, with a link back to the hub. No tab computes its own version.</p>
+<div class="window">
+<div class="card"><div class="card-h">Model tab · under the preset cards</div><div style="font-size:12px;color:var(--text2)">Max Speed with 4 × 128K: <b style="color:var(--success)">fits in RAM</b> · <u style="color:var(--primary)">Memory →</u></div></div>
+<div class="card"><div class="card-h">Storage tab · Max Cache Disk</div><div style="font-size:12px;color:var(--text2)">48G · holds the 4.3 GiB spill at 256K with room to spare · <u style="color:var(--primary)">Memory →</u></div></div>
+<div class="card"><div class="card-h">Restart pending</div><div style="font-size:12px;color:var(--warning)">Saved settings differ from the running server: floor and KV shown as est. until Restart Server (⌘R).</div></div>
+</div></div>
+
+<div class="section"><h2>Decisions (recommended)</h2>
+<table>
+<tr><th>Question</th><th>Recommended</th><th>Why</th><th>Alternative</th></tr>
+<tr><td>Where does KV format live?</td><td><b>Memory tab</b>, next to context and lanes</td><td>It is one of the three demand inputs; splitting them hides the equation</td><td>Keep in Compute with a verdict line</td></tr>
+<tr><td>Demand above RAM + SSD?</td><td><b>Warn only</b></td><td>The server handles it (spill/refusal); hiding options removes valid choices</td><td>Offer only fitting context values</td></tr>
+<tr><td>Is Memory the hub?</td><td><b>Yes</b></td><td>The only place the whole equation is visible; other tabs link back</td><td>Verdict lines only, no hub</td></tr>
+<tr><td>Measured or estimate?</td><td><b>Measured only while running == saved</b></td><td>memory_plan describes what runs, not what is saved</td><td>Always measured (stale after edits)</td></tr>
+</table></div>
 <div class="section"><h2>Field sources</h2>
 <table>
 <tr><th>Shown value</th><th>/status memory_plan field</th><th>Today on this Mac</th></tr>
