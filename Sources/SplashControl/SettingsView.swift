@@ -927,11 +927,12 @@ struct SettingsView: View {
           cacheDir.isEmpty || cacheDir.hasPrefix("/") || cacheDir.hasPrefix("~")
           ? nil : "Use an absolute path or ~/…"
         formRow(
-          "Persistent Cache Folder",
-          cacheDirWarning ?? "Prefix cache root · blank = ~/Library/Caches/Splash/prefix-cache",
+          "Persistent Cache Folder (--cache-dir)",
+          cacheDirWarning
+            ?? "Restart-surviving prompt cache · blank = ~/Library/Caches/Splash/prefix-cache",
           warning: cacheDirWarning,
           help:
-            "Where --persistent-cache keeps its files (--cache-dir). Sent only while Persist Cache is on, because the server refuses the flag without it. The folder is created when missing.",
+            "splash serve --cache-dir: where the persistent prefix cache keeps KV pages and states, so a conversation's earlier turns restore instead of re-prefilling after a restart. Blank keeps the server's own default. Needs Persist Cache on, since the server refuses the flag alone; another folder starts cold, because the files already written are not moved. The server creates the folder when it is missing.",
           disabled: !(config.config.persistentCache && diskTierEnabled)
         ) {
           HStack(spacing: 6) {
