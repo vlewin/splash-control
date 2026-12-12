@@ -730,12 +730,12 @@ final class TrayController: NSObject, NSMenuDelegate {
   /// we merely adopted (`running(external:)`) so we cannot restart it at all.
   /// `Hard Restart` is right there when the user wants one.
   private func rebuildModelMenu() {
-    var ids = ModelCatalog.installed() + ModelCatalog.localModels().map { $0.id }
+    var ids = ModelCatalog.selectable()
     // Keep a set-but-not-yet-installed model selectable, so the menu
     // reflects the config rather than silently omitting what is running.
     let configured = config.config.model
     if !configured.isEmpty && !ids.contains(configured) { ids.append(configured) }
-    ids.sort()
+    ids = ModelCatalog.sortedByDisplayName(ids)
     guard ids != modelIDs else { return }  // unchanged: leave the items alone
     modelIDs = ids
 

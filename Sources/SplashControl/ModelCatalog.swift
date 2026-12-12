@@ -37,8 +37,21 @@ enum ModelCatalog {
     let directory: URL
   }
 
+  /// Set from Settings → CLI env lines. A GUI app inherits launchd's, never
+  /// the login shell's, so a `HF_HUB_CACHE` reaches `splash serve` through
+  /// `SplashProcess` but not this process; without the mirror the pickers
+  /// scan the default cache while the server serves from another volume
+  /// (issue #84). Nil restores the inherited/default lookup below.
+  nonisolated(unsafe) static var hubRootOverride: URL? {
+    didSet {
+      guard oldValue != hubRootOverride else { return }
+      local.withLock { $0 = LocalCache(models: nil, at: .distantPast, scanning: false) }
+    }
+  }
+
   /// Where the Hugging Face cache lives, as `huggingface_hub` resolves it.
   static var hubRoot: URL {
+    if let override = hubRootOverride { return override }
     if let cache = ProcessInfo.processInfo.environment["HF_HUB_CACHE"], !cache.isEmpty {
       return URL(fileURLWithPath: cache)
     }
@@ -62,10 +75,14 @@ enum ModelCatalog {
     if local.withLock({ $0.scanning }) { return }
     local.withLock { $0.scanning = true }
     Task.detached(priority: .utility) {
+      let root = hubRoot
       let models = scanLocal()
       SplashLog.shared.log(
-        "local_models_scanned path=\(hubRoot.path) servable=\(models.count)")
+        "local_models_scanned path=\(root.path) servable=\(models.count)")
       local.withLock { $0 = LocalCache(models: models, at: Date(), scanning: false) }
+      await MainActor.run {
+        NotificationCenter.default.post(name: ModelCatalog.localModelsDidChange, object: nil)
+      }
     }
   }
 
@@ -93,6 +110,27 @@ enum ModelCatalog {
     let ids = scan()
     cache.withLock { $0 = Cache(ids: ids, at: Date()) }
     return ids
+  }
+
+  /// Posted after the background Hub-cache scan finishes. Views that seeded
+  /// their list before it ran adopt the models it found.
+  static let localModelsDidChange = Notification.Name("ModelCatalog.localModelsDidChange")
+
+  /// Every model a picker may offer: prepared models plus validated MLX
+  /// folders in the Hub cache. One list, so the Live menu, the bench and the
+  /// run plan cannot disagree about what is selectable.
+  static func selectable() -> [String] {
+    (installed() + localModels().map(\.id)).sorted()
+  }
+
+  /// Model ids ordered by the label a picker shows, never by raw id: sorting
+  /// by id groups every `mlx-community/...` row before `ornith-ai/...` and
+  /// hides the displayed order from the user.
+  static func sortedByDisplayName(_ ids: [String]) -> [String] {
+    ids.sorted {
+      displayName(for: $0).localizedStandardCompare(displayName(for: $1))
+        == .orderedAscending
+    }
   }
 
   /// Backstop so a stale list is impossible even where the watch cannot run

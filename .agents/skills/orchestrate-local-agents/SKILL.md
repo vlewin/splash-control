@@ -1,11 +1,13 @@
 ---
 name: orchestrate-local-agents
-description: How the orchestrator splits work and briefs local splash agents (Qwen3.8 Flash / Qwen4 35B). Load before delegating any task; implementing agents never need it.
+description: How the orchestrator splits work and briefs local splash agents (the provider's splash/default model — whatever the server has loaded). Load before delegating any task; implementing agents never need it.
 ---
 
 # Orchestrating local agents
 
-Delegated agents run on the local splash server (`splash/default`). They are
+Delegated agents run on the local splash server (`splash/default`). Always
+dispatch to that default model: never another Splash model id, and never a
+cloud model for this workflow. They are
 fast per token but have small working memory: they stop early, lose track in
 long threads, and repeat expensive checks. Design every task for that.
 
@@ -32,9 +34,11 @@ long threads, and repeat expensive checks. Design every task for that.
 ## 3. Who verifies what
 - Agent: builds, targeted tests (`make test-bench`), `make app`.
 - Orchestrator, after every task: `make verify` once, `make reload-ui`,
-  `make screenshot VIEW=<tab> SUB=<sub-tab>`, then side-by-side with the
-  approved mockup (DESIGN.md §4). Each difference is fixed or accepted by
-  the user. Menus/popovers that System Events cannot open: ask the user.
+  `make screenshot VIEW=<tab>`, then side-by-side with the
+    approved mockup (DESIGN.md §4). `SUB=<sub-tab>` drives Statistics only
+  (`stats_subtab`); for a Settings sub-tab select the segment yourself or ask
+  the user, or the capture shows the wrong pane. Each difference is fixed or
+  accepted by the user. Menus/popovers that System Events cannot open: ask the user.
 - Never accept "done" from the report alone: check the diff exists and the
   gate output is real.
 

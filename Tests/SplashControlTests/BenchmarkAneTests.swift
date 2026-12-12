@@ -33,41 +33,41 @@ func aneLabelFormats() throws {
   #expect(try BenchmarkEngine.aneLabel(decode("{}")) == "unreported")
 }
 
-@Test("plan: when selected is nil, all installed are used and current goes last")
-func planDefaultAllInstalledCurrentLast() {
+@Test("plan: when selected is nil, all installed are used in display-name order")
+func planSelectedNilAllInstalledInDisplayNameOrder() {
   let installed = ["modelA", "modelB", "modelC"]
-  let plan = BenchmarkEngine.plan(installed: installed, selected: nil, current: "modelB")
-  #expect(plan == ["modelA", "modelC", "modelB"])
+  let plan = BenchmarkEngine.plan(installed: installed, selected: nil)
+  #expect(plan == ["modelA", "modelB", "modelC"])
 }
 
-@Test("plan: when current is not in installed, installed order is preserved")
-func planCurrentNotInInstalled() {
+@Test("plan: when selected is nil, all installed models are used")
+func planSelectedNilUsesAllInstalled() {
   let installed = ["modelA", "modelB"]
-  let plan = BenchmarkEngine.plan(installed: installed, selected: nil, current: "modelC")
+  let plan = BenchmarkEngine.plan(installed: installed, selected: nil)
   #expect(plan == ["modelA", "modelB"])
 }
 
-@Test("plan: selective models with current among selected puts current last")
-func planSelectiveWithCurrent() {
+@Test("plan: selective models are used in display-name order")
+func planSelectiveInDisplayNameOrder() {
   let installed = ["modelA", "modelB", "modelC"]
   let selected: Set<String> = ["modelA", "modelB"]
-  let plan = BenchmarkEngine.plan(installed: installed, selected: selected, current: "modelA")
-  #expect(plan == ["modelB", "modelA"])
+  let plan = BenchmarkEngine.plan(installed: installed, selected: selected)
+  #expect(plan == ["modelA", "modelB"])
 }
 
-@Test("plan: selective single model not currently serving runs single model")
-func planSelectiveSingleModelDifferentFromCurrent() {
+@Test("plan: selecting one installed model runs only that model")
+func planSelectiveSingleModel() {
   let installed = ["modelA", "modelB", "modelC"]
   let selected: Set<String> = ["modelA"]
-  let plan = BenchmarkEngine.plan(installed: installed, selected: selected, current: "modelB")
+  let plan = BenchmarkEngine.plan(installed: installed, selected: selected)
   #expect(plan == ["modelA"])
 }
 
-@Test("plan: selective single model matching current runs single model")
-func planSelectiveSingleModelMatchingCurrent() {
+@Test("plan: selecting a single installed model that is not first runs only that model")
+func planSelectiveSingleModelNotFirst() {
   let installed = ["modelA", "modelB", "modelC"]
   let selected: Set<String> = ["modelB"]
-  let plan = BenchmarkEngine.plan(installed: installed, selected: selected, current: "modelB")
+  let plan = BenchmarkEngine.plan(installed: installed, selected: selected)
   #expect(plan == ["modelB"])
 }
 

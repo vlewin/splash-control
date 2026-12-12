@@ -35,8 +35,14 @@ struct SettingsView: View {
     var id: String { rawValue }
   }
 
-  @AppStorage("settings_subtab_v2") private var subTab: SettingsSubTab = .memory
+  static let subTabDefaultsKey = "settings_subtab_v2"
+  @AppStorage(SettingsView.subTabDefaultsKey) private var subTab: SettingsSubTab = .memory
   @State private var copiedEndpoint = false
+  @State private var extraArgsFocused = false
+  @State private var envFocused = false
+  @State private var hostsFocused = false
+  @State private var modelIdDraft: String = ""
+  @FocusState private var modelIdFocused: Bool
 
   // Effective server defaults, shown in inline placeholders.
   private let defMaxMemory = "58G"  // auto resolves to 58G on a 64 GiB Mac
@@ -197,7 +203,8 @@ struct SettingsView: View {
   }
 
   private func literalEditorBox(
-    _ field: Binding<String?>, minHeight: CGFloat = 56, maxHeight: CGFloat = 84
+    _ field: Binding<String?>, placeholder: String? = nil, focused: Binding<Bool>? = nil,
+    minHeight: CGFloat = 56, maxHeight: CGFloat = 84
   ) -> some View {
     LiteralTextEditor(
       text: Binding(
@@ -208,13 +215,28 @@ struct SettingsView: View {
           // launcher splits on whitespace, so stray edges are harmless.
           field.wrappedValue = val.isEmpty ? nil : val
         }
-      )
+      ),
+      focused: focused
     )
     .frame(minHeight: minHeight, maxHeight: maxHeight)
     .padding(4)
     .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
+    .overlay(alignment: .topLeading) {
+      if let placeholder, (field.wrappedValue ?? "").isEmpty {
+        Text(placeholder)
+          .font(f(.body, nil, design: .monospaced))
+          .foregroundStyle(.tertiary)
+          .padding(.top, 2)
+          .padding(.leading, 4)
+          .allowsHitTesting(false)
+      }
+    }
     .overlay(
-      RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
+      RoundedRectangle(cornerRadius: 6)
+        .stroke(
+          focused?.wrappedValue == true ? Color.accentColor : Color.primary.opacity(0.06),
+          lineWidth: focused?.wrappedValue == true ? 2 : 0.5)
+    )
   }
 
   private func applyComputeMode(_ mode: String) {
@@ -273,6 +295,18 @@ struct SettingsView: View {
     panel.prompt = "Choose"
     guard panel.runModal() == .OK, let url = panel.url else { return }
     setLoopAdapter(url.path)
+  }
+
+  private func chooseCacheDir() {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.canCreateDirectories = true
+    panel.allowsMultipleSelection = false
+    panel.message = "Choose a folder for the persistent prefix cache"
+    panel.prompt = "Choose"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    config.config.cacheDir = url.path
   }
 
   private var loopAdapterWarning: String? {
@@ -890,6 +924,37 @@ struct SettingsView: View {
           help:
             "Preserves the prefix KV cache on disk between server restarts. Requires a disk cache tier to be configured."
         )
+
+        let cacheDir = config.config.cacheDir ?? ""
+        let cacheDirWarning: String? =
+          cacheDir.isEmpty || cacheDir.hasPrefix("/") || cacheDir.hasPrefix("~")
+          ? nil : "Use an absolute path or ~/…"
+        formRow(
+          "Persistent Cache Folder (--cache-dir)",
+          cacheDirWarning
+            ?? "Restart-surviving prompt cache · blank = ~/Library/Caches/Splash/prefix-cache",
+          warning: cacheDirWarning,
+          help:
+            "splash serve --cache-dir: where the persistent prefix cache keeps KV pages and states, so a conversation's earlier turns restore instead of re-prefilling after a restart. Blank keeps the server's own default. Needs Persist Cache on, since the server refuses the flag alone; another folder starts cold, because the files already written are not moved. The server creates the folder when it is missing.",
+          disabled: !(config.config.persistentCache && diskTierEnabled)
+        ) {
+          HStack(spacing: 6) {
+            TextField(
+              "Default",
+              text: Binding(
+                get: { config.config.cacheDir ?? "" },
+                set: { val in
+                  let trimmed = val.trimmingCharacters(in: .whitespaces)
+                  config.config.cacheDir = trimmed.isEmpty ? nil : trimmed
+                }
+              )
+            )
+            .zoomField()
+            .frame(width: 220 * uiScale, alignment: .trailing)
+            Button("Choose…") { chooseCacheDir() }
+              .controlSize(uiScale.zoomedControlSize(base: .small))
+          }
+        }
       }
     }
   }
@@ -1038,7 +1103,8 @@ struct SettingsView: View {
             .font(f(.caption))
             .foregroundStyle(.tertiary)
             .lineLimit(1)
-          literalEditorBox($config.config.allowedHost, minHeight: 48, maxHeight: 72)
+          literalEditorBox(
+            $config.config.allowedHost, focused: $hostsFocused, minHeight: 48, maxHeight: 72)
         }
         .modifier(
           OptionalHelp(
@@ -1051,9 +1117,40 @@ struct SettingsView: View {
 
   // MARK: - Sub-Tab 5: Model & Input
 
+  private func commitModelId() {
+    let id = modelIdDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !id.isEmpty else {
+      modelIdDraft = config.config.model
+      return
+    }
+    guard id != config.config.model else { return }
+    config.setModel(id)
+  }
+
+  private var modelIdRow: some View {
+    formRow(
+      "Model ID",
+      "Hub id passed to --model · resolved from the Hub cache",
+      help:
+        "The cache is the one CLI → Environment Variables points at (HF_HUB_CACHE or HF_HOME). Not a folder path. Setting an id clears the local model folder; splash reports at Start Server whether it can serve the id. Blank keeps the menu selection."
+    ) {
+      TextField("mlx-community/Qwen3.8-27B-4bit", text: $modelIdDraft)
+        .zoomField()
+        .frame(width: 360 * uiScale, alignment: .trailing)
+        .focused($modelIdFocused)
+        .onSubmit(commitModelId)
+        .onChange(of: modelIdFocused) { _, focused in
+          if !focused { commitModelId() }
+        }
+    }
+    .onAppear { modelIdDraft = config.config.model }
+  }
+
   private var modelCard: some View {
     card("Model identity & input") {
       VStack(alignment: .leading, spacing: 10) {
+        modelIdRow
+
         optionalTextRow(
           "Model Alias", "Extra name clients can use instead of the model id · blank = none",
           placeholder: "default", field: $config.config.servedModelName,
@@ -1187,13 +1284,15 @@ struct SettingsView: View {
             .font(f(.caption))
             .foregroundStyle(.tertiary)
             .lineLimit(1)
-          literalEditorBox($config.config.extraArgs)
+          literalEditorBox($config.config.extraArgs, focused: $extraArgsFocused)
         }
         .modifier(
           OptionalHelp(
             text:
               "Appended verbatim to splash serve, after every dedicated control (e.g. --host, --allowed-origin, --shutdown-timeout, --cache-history-spacing, --sampling-default, --recalibrate-ane, --draft-revision)."
           ))
+
+        environmentEditor
 
         Divider().opacity(0.4)
 
@@ -1229,9 +1328,57 @@ struct SettingsView: View {
               RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
             )
+          if SplashProcess.masksEnvironment(config.config.envVars) {
+            Text("Secret values are masked in this preview and in Copy Command")
+              .font(f(.caption))
+              .foregroundStyle(.tertiary)
+          }
         }
       }
     }
+  }
+
+  /// Free-form `KEY=VALUE` environment lines (issue #84). A GUI app inherits
+  /// launchd's environment, never the login shell's, so an `HF_HOME` pointing
+  /// at another volume has to be configured here rather than in a dotfile.
+  private var environmentEditor: some View {
+    let invalid = SplashProcess.parseEnvironment(config.config.envVars).invalidLines
+    return VStack(alignment: .leading, spacing: 4) {
+      Text("Environment Variables")
+        .font(f(.subheadline, .medium))
+        .lineLimit(1)
+      Text("One KEY=VALUE per line · passed to splash serve only")
+        .font(f(.caption))
+        .foregroundStyle(.tertiary)
+        .lineLimit(1)
+      // The effective variable, not HF_HOME: when both are set, HF_HUB_CACHE
+      // wins, so a single-line example must be the one that always applies.
+      literalEditorBox(
+        $config.config.envVars,
+        placeholder: "HF_HUB_CACHE=/Volumes/Models/huggingface/hub", focused: $envFocused)
+      // While the field is being edited every half-typed line is "invalid";
+      // warn on blur instead of under the caret.
+      if !invalid.isEmpty, !envFocused {
+        Label(
+          invalid.count == 1
+            ? "Line \(invalid[0]) is not KEY=VALUE · skipped"
+            : "Lines \(invalid.map(String.init).joined(separator: ", ")) are not KEY=VALUE · skipped",
+          systemImage: "exclamationmark.triangle.fill"
+        )
+        .font(f(.caption))
+        .foregroundStyle(Color.orange)
+        .lineLimit(1)
+      }
+      Text("Applies on the next Start Server · HF_HUB_CACHE wins over HF_HOME's hub folder")
+        .font(f(.caption))
+        .foregroundStyle(.tertiary)
+        .lineLimit(1)
+    }
+    .modifier(
+      OptionalHelp(
+        text:
+          "Passed to splash serve's environment, not its arguments. A GUI app does not inherit the login shell, so HF_HOME / HF_HUB_CACHE belong here when models live on another volume."
+      ))
   }
 
   // MARK: - Sizing & Helpers

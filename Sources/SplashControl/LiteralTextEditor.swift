@@ -15,9 +15,12 @@ import SwiftUI
 /// typed spaces still become `. `; nothing here can switch it off.
 struct LiteralTextEditor: NSViewRepresentable {
   @Binding var text: String
+  /// Editing-session state, so the box around it can draw the accent focus
+  /// ring a bare `NSTextView` (no bezel, transparent background) never shows.
+  var focused: Binding<Bool>? = nil
   @Environment(\.uiScale) private var uiScale
 
-  func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+  func makeCoordinator() -> Coordinator { Coordinator(text: $text, focused: focused) }
 
   func makeNSView(context: Context) -> NSScrollView {
     let scroll = NSScrollView()
@@ -25,9 +28,12 @@ struct LiteralTextEditor: NSViewRepresentable {
     scroll.drawsBackground = false
     scroll.borderType = .noBorder
 
-    let view = NSTextView(frame: scroll.contentView.bounds)
+    let view = FocusReportingTextView(frame: scroll.contentView.bounds)
     Self.configure(view, scale: uiScale)
     view.delegate = context.coordinator
+    view.onFocusChange = { [coordinator = context.coordinator] isFocused in
+      coordinator.focused?.wrappedValue = isFocused
+    }
     view.string = text
     scroll.documentView = view
     return scroll
@@ -36,6 +42,7 @@ struct LiteralTextEditor: NSViewRepresentable {
   func updateNSView(_ scroll: NSScrollView, context: Context) {
     guard let view = scroll.documentView as? NSTextView else { return }
     context.coordinator.text = $text
+    context.coordinator.focused = focused
     Self.configure(view, scale: uiScale)
     // Never rewrite the buffer under the caret; only sync an external change.
     if view.string != text { view.string = text }
@@ -66,12 +73,37 @@ struct LiteralTextEditor: NSViewRepresentable {
 
   final class Coordinator: NSObject, NSTextViewDelegate {
     var text: Binding<String>
+    var focused: Binding<Bool>?
 
-    init(text: Binding<String>) { self.text = text }
+    init(text: Binding<String>, focused: Binding<Bool>?) {
+      self.text = text
+      self.focused = focused
+    }
 
     func textDidChange(_ notification: Notification) {
       guard let view = notification.object as? NSTextView else { return }
       text.wrappedValue = view.string
+    }
+
+  }
+
+  /// Reports first-responder changes. The delegate's `textDidBeginEditing`
+  /// misses paths into the editor (a click that activates an inactive window
+  /// arrives as click-through, no editing session), which left the box
+  /// unhighlighted although the caret was in it.
+  final class FocusReportingTextView: NSTextView {
+    var onFocusChange: ((Bool) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+      let became = super.becomeFirstResponder()
+      if became { onFocusChange?(true) }
+      return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+      let resigned = super.resignFirstResponder()
+      if resigned { onFocusChange?(false) }
+      return resigned
     }
   }
 }

@@ -1201,7 +1201,7 @@ struct DashboardView: View {
   }
 
   private var availableModels: [String] {
-    var ids = (ModelCatalog.installed() + ModelCatalog.localModels().map { $0.id }).sorted()
+    var ids = ModelCatalog.sortedByDisplayName(ModelCatalog.selectable())
     let current = config.config.model
     if !ids.contains(current) {
       ids.insert(current, at: 0)
@@ -1259,6 +1259,13 @@ struct DashboardView: View {
         }
       }
       Divider()
+      Button {
+        UserDefaults.standard.set(
+          SettingsView.SettingsSubTab.model.rawValue, forKey: SettingsView.subTabDefaultsKey)
+        navigation.selectedTab = 4
+      } label: {
+        Label("Use Model ID…", systemImage: "character.cursor.ibeam")
+      }
       Button {
         NSWorkspace.shared.open(ModelCatalog.modelsRoot)
       } label: {

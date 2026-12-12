@@ -119,6 +119,10 @@ struct SplashConfig: Codable, Equatable {
   /// (`splash serve --persistent-cache`). Needs a non-zero `maxCacheDisk`.
   /// splash 1.2.0+ only; omitted entirely on an older binary.
   var persistentCache: Bool = false
+  /// Where the persistent cache keeps its files (`splash serve --cache-dir`);
+  /// nil = the engine's `~/Library/Caches/Splash/prefix-cache`. Passed only
+  /// while `persistentCache` is on: the server refuses the flag without it.
+  var cacheDir: String? = nil
   /// How long the engine keeps weights resident without a request, e.g. "30m"
   /// or "off" (`splash serve --idle-release`). nil/empty = server default
   /// (10m). splash 1.2.1+ only; omitted entirely on an older binary.
@@ -169,6 +173,10 @@ struct SplashConfig: Codable, Equatable {
   var apiKey: String? = nil
   /// Free-form extra `splash serve` arguments, whitespace-separated
   var extraArgs: String? = nil
+  /// Extra environment for `splash serve`, one `KEY=VALUE` per line (issue
+  /// #84). A GUI app inherits launchd's environment, never the login shell's,
+  /// so `HF_HOME` for a model cache on another volume has to be set here.
+  var envVars: String? = nil
   /// Default thinking depth (`splash serve --default-reasoning-effort`);
   /// nil = model template. Closed set from `serve --help`; anything else is
   /// refused by buildLaunchArgs rather than forwarded to crash-loop.
@@ -329,14 +337,14 @@ struct SplashConfig: Codable, Equatable {
       languageOnly,
       disableAne, allowIdleSleep, strictThinking, pleFileCache,
       allowedHost,
-      maxRequestSize, maxImagePixels, apiKey, extraArgs, splashPath,
+      maxRequestSize, maxImagePixels, apiKey, extraArgs, envVars, splashPath,
       servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdapterEnabled,
       loopAdaptersByModel,
       computeMode, profilesByModel,
       showTrayTps, dashboardScale, dashboardFullScreen, autoStart, stopOnQuit, startOnLogin,
       pollIntervalSec,
       windowMinutes,
-      persistentCache, idleRelease,
+      persistentCache, cacheDir, idleRelease,
       expertMemory, pleMemory, sparseKvMemory, verifyRows, activations
   }
 
@@ -361,6 +369,7 @@ struct SplashConfig: Codable, Equatable {
     maxCacheDisk = try c.decodeIfPresent(String.self, forKey: .maxCacheDisk)
     persistentCache =
       try c.decodeIfPresent(Bool.self, forKey: .persistentCache) ?? d.persistentCache
+    cacheDir = try c.decodeIfPresent(String.self, forKey: .cacheDir) ?? d.cacheDir
     idleRelease = try c.decodeIfPresent(String.self, forKey: .idleRelease) ?? d.idleRelease
     expertMemory = try c.decodeIfPresent(String.self, forKey: .expertMemory) ?? d.expertMemory
     pleMemory = try c.decodeIfPresent(String.self, forKey: .pleMemory) ?? d.pleMemory
@@ -379,6 +388,7 @@ struct SplashConfig: Codable, Equatable {
     maxImagePixels = try c.decodeIfPresent(String.self, forKey: .maxImagePixels) ?? d.maxImagePixels
     apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? d.apiKey
     extraArgs = try c.decodeIfPresent(String.self, forKey: .extraArgs) ?? d.extraArgs
+    envVars = try c.decodeIfPresent(String.self, forKey: .envVars) ?? d.envVars
     servedModelName =
       try c.decodeIfPresent(String.self, forKey: .servedModelName) ?? d.servedModelName
     announceServedName =
