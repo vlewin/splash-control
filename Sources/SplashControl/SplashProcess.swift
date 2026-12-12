@@ -64,13 +64,12 @@ final class SplashProcess: ObservableObject {
   /// The argv of a server **we** launched. `nil` until `start()` runs.
   @Published private(set) var launchedArgs: [String]?
 
-  /// Flags that change what the running server keeps in memory. Comparing only
-  /// these is what makes "the config says X, the process runs Y" visible.
+  /// Floor flags: they change what the server must keep resident. Budget,
+  /// context, lanes and disk cache are calculator inputs and are not compared.
   nonisolated static let memoryFlagNames: Set<String> = [
-    "--model", "--max-memory", "--max-context", "--max-concurrent-requests",
-    "--expert-memory", "--ple-memory", "--sparse-kv-memory", "--kv-format",
-    "--state-format", "--weights", "--language-only", "--loop-adapter",
-    "--max-cache-disk",
+    "--model", "--expert-memory", "--ple-memory", "--sparse-kv-memory",
+    "--kv-format", "--state-format", "--weights", "--language-only",
+    "--loop-adapter",
   ]
 
   /// Memory-relevant flags as name → value, from any command line: our own

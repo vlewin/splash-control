@@ -3,20 +3,27 @@ import Testing
 
 @testable import SplashControl
 
-@Test("memoryFlags: keeps only the memory flags, drops --port")
+@Test("memoryFlags: keeps only the memory flags, drops --port and calculator inputs")
 func MemoryFlagsServeStyle() {
   #expect(
     SplashProcess.memoryFlags(
-      ["serve", "--model", "a/b:Q2", "--max-memory", "48G", "--port", "9000"]
-    ) == ["--model": "a/b:Q2", "--max-memory": "48G"]
+      ["serve", "--model", "a/b:Q2", "--max-memory", "48G", "--max-context", "256K", "--port", "9000"]
+    ) == ["--model": "a/b:Q2"]
   )
 }
 
 @Test("memoryFlags: --flag=value and bare boolean flags")
 func MemoryFlagsEqualsAndBoolean() {
   #expect(
-    SplashProcess.memoryFlags(["--max-context=256K", "--language-only"])
-      == ["--max-context": "256K", "--language-only": ""]
+    SplashProcess.memoryFlags(["--kv-format=q8", "--language-only"])
+      == ["--kv-format": "q8", "--language-only": ""]
+  )
+}
+
+@Test("memoryFlags: calculator inputs alone yield an empty set")
+func MemoryFlagsCalculatorInputsIgnored() {
+  #expect(
+    SplashProcess.memoryFlags(["--max-context", "256K", "--max-cache-disk", "8G"]) == [:]
   )
 }
 
