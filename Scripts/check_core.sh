@@ -2528,6 +2528,7 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/ModelPresetsCard.swift \
   Sources/SplashControl/MemoryBudget.swift \
   Sources/SplashControl/MemoryBudgetBar.swift \
+  Sources/SplashControl/HatchPattern.swift \
   Sources/SplashControl/ModelStats.swift \
   Sources/SplashControl/LogsView.swift \
   Sources/SplashControl/LogTextView.swift \

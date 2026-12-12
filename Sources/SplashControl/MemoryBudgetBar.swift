@@ -1,14 +1,17 @@
 import SplashControlKit
 import SwiftUI
 
-/// The single control for `--max-memory` (DESIGN.md § 2.13): one bar scaled to
-/// this Mac's physical RAM, segmented model floor · KV room · free · GPU cap,
-/// with one handle that writes the budget back into the config.
+/// The single control for `--max-memory` (DESIGN.md § 2.13, § 2.14): one bar
+/// scaled to this Mac's physical RAM, segmented model floor · KV room · free ·
+/// GPU cap, with one handle that writes the budget back into the config. The KV
+/// segment draws demand inside room, the spill strip shows KV past the budget,
+/// and the verdict box states the outcome.
 struct MemoryBudgetBar: View {
   @Environment(\.uiScale) private var uiScale
   private var f: ScaledFont { ScaledFont(s: uiScale) }
   @ObservedObject var config: ConfigStore
   @ObservedObject var stats: StatsModel
+  @ObservedObject var process: SplashProcess
 
   private let barHeight: CGFloat = 34
   private let barRadius: CGFloat = 7
@@ -17,32 +20,36 @@ struct MemoryBudgetBar: View {
   var body: some View {
     let b = budget()
     let gib = currentBudgetGiB(b)
-    card("Memory budget") {
+    let verdict = verdictFor(b, gib)
+    card(
+      "Memory budget",
+      family: ModelPreset.family(for: config.config.model) ?? "",
+      detail: " · \(presetTitle()) · \(b.floorMeasured ? "measured" : "est.")"
+    ) {
       VStack(alignment: .leading, spacing: 8) {
-        if let family = ModelPreset.family(for: config.config.model) {
-          Text(family)
-            .font(f(.caption2))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        }
         GeometryReader { geo in bar(b, gib, geo.size.width) }
           .frame(height: handleHeight)
         GeometryReader { geo in snaps(b, geo.size.width) }
           .frame(height: 14)
+        spillRow(b, gib, verdict)
         resultLine(b, gib)
         Text(kvLine(b, gib))
           .font(f(size: 10))
           .foregroundStyle(.secondary)
           .lineLimit(1)
+        verdictBox(verdict)
       }
     }
   }
 
   // MARK: - Numbers
 
-  /// Measured plan when the server has one, otherwise a host estimate.
+  /// Measured plan only while the running server matches the saved config;
+  /// otherwise a host estimate.
   private func budget() -> MemoryBudget {
-    if let plan = stats.latest?.memoryPlan, let measured = MemoryBudget.measured(plan) {
+    if process.runningMatchesSaved == true, let plan = stats.latest?.memoryPlan,
+      let measured = MemoryBudget.measured(plan)
+    {
       return measured
     }
     let physical = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
@@ -54,6 +61,40 @@ struct MemoryBudgetBar: View {
       modelFloorGiB: Double(active?.minMaxMemoryGiB ?? 0),
       floorMeasured: false,
       kvBytesPerToken: nil
+    )
+  }
+
+  private func presetTitle() -> String {
+    ModelPreset.presets(for: config.config).values.first { $0.matches(config.config) }?.title
+      ?? "Custom"
+  }
+
+  // shortcut: digits plus an optional K/M suffix, the only form the config
+  // writes; upgrade if another unit ever lands.
+  private func contextTokens() -> Int {
+    guard let raw = config.config.maxContext else {
+      return stats.latest?.memoryPlan?.maximumContextTokens ?? 0
+    }
+    let s = raw.uppercased()
+    guard let digits = Int(s.filter { $0.isNumber }) else {
+      return stats.latest?.memoryPlan?.maximumContextTokens ?? 0
+    }
+    if s.hasSuffix("K") { return digits * 1024 }
+    if s.hasSuffix("M") { return digits * 1_048_576 }
+    return digits
+  }
+
+  // shortcut: "48G" / "48"; nil or "auto" is the 48 GiB default.
+  private func ssdCacheGiB() -> Double {
+    Double(Int(config.config.maxCacheDisk?.filter { $0.isNumber } ?? "") ?? 48)
+  }
+
+  private func verdictFor(_ b: MemoryBudget, _ gib: Double) -> Verdict {
+    b.verdict(
+      budget: gib,
+      lanes: config.config.maxConcurrentRequests ?? 1,
+      contextTokens: contextTokens(),
+      ssdCacheGiB: ssdCacheGiB()
     )
   }
 
@@ -106,28 +147,47 @@ struct MemoryBudgetBar: View {
       let floor = min(b.modelFloorGiB, b.physicalGiB)
       let budget = min(gib, b.physicalGiB)
       let ceiling = min(b.gpuCeilingGiB, b.physicalGiB)
-      let kv = max(budget - floor, 0)
+      let room = max(budget - floor, 0)
       let free = max(ceiling - budget, 0)
+      let demand = b.demandGiB(
+        lanes: config.config.maxConcurrentRequests ?? 1, contextTokens: contextTokens()
+      )
       let scale = width / b.physicalGiB
       ZStack(alignment: .topLeading) {
+        RoundedRectangle(cornerRadius: barRadius)
+          .fill(Color.primary.opacity(0.06))
+          .frame(width: width, height: barHeight)
         HStack(spacing: 0) {
-          segment(floor * scale, "model \(gibText(floor))", Color.secondary.opacity(0.35))
-          segment(kv * scale, "KV \(gibText(kv))", Color.accentColor.opacity(0.55))
-          segment(free * scale, "free \(gibText(free))", Color.primary.opacity(0.06))
-          segment((b.physicalGiB - ceiling) * scale, "GPU cap", Color.primary.opacity(0.03))
+          segment(floor * scale, "model \(gibText(floor))", Color.primary.opacity(0.18), .primary)
+          kvSegment(room * scale, room, demand)
+          segment(free * scale, "free \(gibText(free))", Color.primary.opacity(0.06), .secondary)
+          segment(
+            (b.physicalGiB - ceiling) * scale, "GPU cap",
+            HatchPattern(color: Color.primary.opacity(0.12)), .tertiary
+          )
         }
         .clipShape(RoundedRectangle(cornerRadius: barRadius))
         .offset(y: (handleHeight - barHeight) / 2)
         RoundedRectangle(cornerRadius: 3)
           .fill(Color.white)
           .frame(width: 6, height: handleHeight)
-          .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.accentColor, lineWidth: 1.5))
+          .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.accentColor, lineWidth: 2))
+          .shadow(radius: 2)
           .offset(x: budget * scale - 3)
       }
       .gesture(
         DragGesture(minimumDistance: 0)
           .onChanged { value in set(b, Double(value.location.x) / width * b.physicalGiB) }
       )
+      .focusable()
+      .onKeyPress(.leftArrow) {
+        set(b, budget - 1)
+        return .handled
+      }
+      .onKeyPress(.rightArrow) {
+        set(b, budget + 1)
+        return .handled
+      }
       .accessibilityElement()
       .accessibilityLabel("Memory budget")
       .accessibilityValue("\(Int(budget)) gigabytes")
@@ -137,18 +197,101 @@ struct MemoryBudgetBar: View {
     }
   }
 
-  private func segment(_ width: CGFloat, _ label: String, _ color: Color) -> some View {
-    Rectangle()
-      .fill(color)
+  /// One segment: a fill (flat or hatched) with its label inside, dropped when
+  /// the segment is narrower than 60 pt (DESIGN.md § 2.13).
+  private func segment(
+    _ width: CGFloat, _ label: String, _ fill: some View, _ labelColor: some ShapeStyle
+  ) -> some View {
+    fill
       .frame(width: max(width, 0), height: barHeight)
       .overlay {
         if width >= 60 {
           Text(label)
             .font(f(size: 9.5, weight: .medium))
-            .foregroundStyle(.primary)
+            .foregroundStyle(labelColor)
             .lineLimit(1)
         }
       }
+  }
+
+  private func kvSegment(_ width: CGFloat, _ room: Double, _ demand: Double?) -> some View {
+    Rectangle()
+      .fill(Color.accentColor.opacity(0.25))
+      .frame(width: max(width, 0), height: barHeight)
+      .overlay(alignment: .leading) {
+        if let demand, room > 0 {
+          Rectangle()
+            .fill(Color.accentColor.opacity(0.6))
+            .frame(width: max(width, 0) * min(demand / room, 1), height: barHeight)
+        }
+      }
+      .overlay {
+        if width >= 60 {
+          Text(
+            demand == nil
+              ? "KV \(gibText(room))"
+              : "KV \(gibText(room)) · \(gibText(min(demand!, room))) used"
+          )
+          .font(f(size: 9.5, weight: .medium))
+          .foregroundStyle(.primary)
+          .lineLimit(1)
+        }
+      }
+  }
+
+  @ViewBuilder
+  private func spillRow(_ b: MemoryBudget, _ gib: Double, _ verdict: Verdict) -> some View {
+    let spill =
+      switch verdict {
+      case .spills(let gig): gig
+      case .exceedsSSD(let over): ssdCacheGiB() + over
+      default: 0.0
+      }
+    let ink =
+      switch verdict {
+      case .exceedsSSD: Color.red
+      default: Color.orange
+      }
+    if spill > 0 {
+      GeometryReader { geo in
+        HatchPattern(color: Color.orange.opacity(0.5))
+          .frame(width: max(spill / b.physicalGiB * geo.size.width, 6), height: 10)
+          .clipShape(RoundedRectangle(cornerRadius: 3))
+          .offset(x: min(gib / b.physicalGiB * geo.size.width, geo.size.width - 6))
+      }
+      .frame(height: 10)
+      Text("↳ \(gibText(spill)) GiB spills to SSD")
+        .font(f(size: 10))
+        .foregroundStyle(ink)
+        .lineLimit(1)
+    }
+  }
+
+  private func verdictBox(_ verdict: Verdict) -> some View {
+    let (outcome, color) =
+      switch verdict {
+      case .fitsInRAM(let spare):
+        ("fits in RAM · \(gibText(spare)) GiB KV to spare", Color.green)
+      case .spills(let gig):
+        ("\(gibText(gig)) GiB spills to SSD · slower on long requests, not an error", Color.orange)
+      case .exceedsSSD(let over):
+        ("\(gibText(over)) GiB past the SSD cache", Color.red)
+      case .unknown:
+        ("unknown until first start", Color.secondary)
+      }
+    return HStack(spacing: 4) {
+      Text("Verdict:")
+        .font(f(size: 12))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+      Text(outcome)
+        .font(f(size: 12, weight: .bold))
+        .foregroundStyle(color)
+        .lineLimit(1)
+    }
+    .padding(.vertical, 8)
+    .padding(.horizontal, 10)
+    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
   }
 
   private func snaps(_ b: MemoryBudget, _ width: CGFloat) -> some View {
@@ -205,13 +348,26 @@ struct MemoryBudgetBar: View {
     )
   }
 
-  private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content)
-    -> some View
-  {
+  private func card<Content: View>(
+    _ title: String, family: String, detail: String, @ViewBuilder content: () -> Content
+  ) -> some View {
     cardChrome {
-      Text(title.uppercased())
-        .font(f(.caption2, .bold))
-        .foregroundStyle(.secondary)
+      HStack(spacing: 6) {
+        Text(title.uppercased())
+          .font(f(.caption2, .bold))
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+        Spacer()
+        if !family.isEmpty {
+          Text(family)
+            .font(f(.caption, .bold))
+            .lineLimit(1)
+          Text(detail)
+            .font(f(.caption))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+      }
       content()
     }
   }

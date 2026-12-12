@@ -61,7 +61,7 @@ struct SettingsView: View {
 
         switch subTab {
         case .memory:
-          MemoryBudgetBar(config: config, stats: stats)
+          MemoryBudgetBar(config: config, stats: stats, process: process)
           memoryCard
         case .compute:
           computeCard
