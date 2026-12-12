@@ -321,6 +321,21 @@ column; they never re-derive a look from prose.
 4 pt off; never a flat fill standing in for a hatch. Labels sit inside their
 segment (§ 2.13); a segment under 60 pt drops its label.
 
+### 2.15 Control widths
+Settings controls never take an ad-hoc pixel width. `ControlWidth` (Sources/SplashControl/ControlWidth.swift) pins them to a token, trailing-aligned so right edges form one column.
+
+| Token | pt | Use |
+|---|---|---|
+| `.s` | 80 | short values ≤ ~6 chars: 48G, 30m, port, counts |
+| `.m` | 140 | selects whose options are all short |
+| `.l` | 220 | selects with long options (INT8 (Compact, Default)) |
+| `.xl` | 320 | paths, model ids, hosts, env values |
+
+Rules: all selects in one card share one token (widest option decides); text
+fields are sized by content; every control is trailing-aligned so right edges
+form one column; never write a raw `.frame(width: N * uiScale)` on a Settings
+control — use `.controlWidth`.
+
 ## 3. Do / Don't
 
 **Do** — separate disparate workflows with nested tabs; use uppercase bold

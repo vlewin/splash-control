@@ -184,6 +184,7 @@ struct SettingsView: View {
     _ subtitle: String,
     placeholder: String,
     field: Binding<String?>,
+    width: ControlWidth = .xl,
     warning: String? = nil,
     help: String? = nil
   ) -> some View {
@@ -199,7 +200,7 @@ struct SettingsView: View {
         )
       )
       .zoomField()
-      .frame(width: 240 * uiScale, alignment: .trailing)
+      .controlWidth(width, scale: uiScale)
     }
   }
 
@@ -365,7 +366,7 @@ struct SettingsView: View {
               )
             )
             .zoomField()
-            .frame(width: 200 * uiScale, alignment: .trailing)
+            .controlWidth(.xl, scale: uiScale)
             Button {
               chooseLoopAdapter()
             } label: {
@@ -528,7 +529,7 @@ struct SettingsView: View {
           ? (memVerdict?.text ?? "Unified RAM budget · blank = auto (\(defMaxMemory))") : ""
         optionalTextRow(
           "Max Memory", memSubtitle, placeholder: "Auto (\(defMaxMemory))",
-          field: $config.config.maxMemory, warning: memWarning,
+          field: $config.config.maxMemory, width: .s, warning: memWarning,
           help:
             "Unified-memory budget for the engine. \(defMaxMemory) is auto on this host; leaving host headroom keeps macOS from paging the model out."
         )
@@ -561,7 +562,7 @@ struct SettingsView: View {
           .controlSize(uiScale.zoomedControlSize(base: .regular))
           .font(f(size: 13))
           .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
+          .controlWidth(.l, scale: uiScale)
         }
 
         // Concurrent Requests (splash 1.7.1+)
@@ -587,7 +588,7 @@ struct SettingsView: View {
           .controlSize(uiScale.zoomedControlSize(base: .regular))
           .font(f(size: 13))
           .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
+          .controlWidth(.l, scale: uiScale)
         }
 
         kvFormatRow
@@ -597,7 +598,7 @@ struct SettingsView: View {
         let (idleSub, idleWarn) = idleReleaseSubtitle()
         optionalTextRow(
           "Idle Release", idleSub, placeholder: "10m (Default)",
-          field: $config.config.idleRelease, warning: idleWarn,
+          field: $config.config.idleRelease, width: .s, warning: idleWarn,
           help:
             "How long the engine keeps weights in memory without a request. A longer interval keeps the model ready and the memory figure honest; off keeps weights allocated between requests."
         )
@@ -639,7 +640,7 @@ struct SettingsView: View {
           .controlSize(uiScale.zoomedControlSize(base: .regular))
           .font(f(size: 13))
           .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
+          .controlWidth(.l, scale: uiScale)
         }
 
         // Activations (splash 1.6.1+; model-dependent default in 1.7.4+)
@@ -666,7 +667,7 @@ struct SettingsView: View {
           .controlSize(uiScale.zoomedControlSize(base: .regular))
           .font(f(size: 13))
           .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
+          .controlWidth(.l, scale: uiScale)
         }
 
         // Draft Verification
@@ -695,7 +696,7 @@ struct SettingsView: View {
           .controlSize(uiScale.zoomedControlSize(base: .regular))
           .font(f(size: 13))
           .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
+          .controlWidth(.l, scale: uiScale)
         }
 
         Divider().opacity(0.4)
@@ -732,7 +733,7 @@ struct SettingsView: View {
       .controlSize(uiScale.zoomedControlSize(base: .regular))
       .font(f(size: 13))
       .labelsHidden()
-      .frame(width: 190 * uiScale, alignment: .trailing)
+      .controlWidth(.l, scale: uiScale)
     }
   }
   private var kvFormatRow: some View {
@@ -765,7 +766,7 @@ struct SettingsView: View {
       .controlSize(uiScale.zoomedControlSize(base: .regular))
       .font(f(size: 13))
       .labelsHidden()
-      .frame(width: 190 * uiScale, alignment: .trailing)
+      .controlWidth(.l, scale: uiScale)
     }
   }
   private var stateFormatRow: some View {
@@ -790,7 +791,7 @@ struct SettingsView: View {
       .controlSize(uiScale.zoomedControlSize(base: .regular))
       .font(f(size: 13))
       .labelsHidden()
-      .frame(width: 190 * uiScale, alignment: .trailing)
+      .controlWidth(.l, scale: uiScale)
     }
   }
   private var pleFileCacheRow: some View {
@@ -829,7 +830,7 @@ struct SettingsView: View {
       .controlSize(uiScale.zoomedControlSize(base: .regular))
       .font(f(size: 13))
       .labelsHidden()
-      .frame(width: 190 * uiScale, alignment: .trailing)
+      .controlWidth(.l, scale: uiScale)
     }
   }
 
@@ -914,7 +915,7 @@ struct SettingsView: View {
             .controlSize(uiScale.zoomedControlSize(base: .regular))
             .font(f(size: 13))
             .labelsHidden()
-            .frame(width: 190 * uiScale, alignment: .trailing)
+            .controlWidth(.l, scale: uiScale)
 
             if isCustomTier {
               TextField(
@@ -928,7 +929,7 @@ struct SettingsView: View {
                 )
               )
               .zoomField()
-              .frame(width: 70 * uiScale, alignment: .trailing)
+              .controlWidth(.s, scale: uiScale)
             }
           }
         }
@@ -970,7 +971,7 @@ struct SettingsView: View {
               )
             )
             .zoomField()
-            .frame(width: 220 * uiScale, alignment: .trailing)
+            .controlWidth(.xl, scale: uiScale)
             Button("Choose…") { chooseCacheDir() }
               .controlSize(uiScale.zoomedControlSize(base: .small))
           }
@@ -1008,7 +1009,7 @@ struct SettingsView: View {
         )
       )
       .zoomField()
-      .frame(width: 240 * uiScale, alignment: .trailing)
+      .controlWidth(.s, scale: uiScale)
     }
   }
 
@@ -1096,7 +1097,7 @@ struct SettingsView: View {
         ) {
           TextField("8000", value: $config.config.port, format: .number.grouping(.never))
             .zoomField()
-            .frame(width: 240 * uiScale, alignment: .trailing)
+            .controlWidth(.s, scale: uiScale)
         }
 
         optionalTextRow(
@@ -1158,7 +1159,7 @@ struct SettingsView: View {
     ) {
       TextField("mlx-community/Qwen3.8-27B-4bit", text: $modelIdDraft)
         .zoomField()
-        .frame(width: 360 * uiScale, alignment: .trailing)
+        .controlWidth(.xl, scale: uiScale)
         .focused($modelIdFocused)
         .onSubmit(commitModelId)
         .onChange(of: modelIdFocused) { _, focused in
@@ -1209,7 +1210,7 @@ struct SettingsView: View {
           .controlSize(uiScale.zoomedControlSize(base: .regular))
           .font(f(size: 13))
           .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
+          .controlWidth(.l, scale: uiScale)
         }
 
         toggleRow(
