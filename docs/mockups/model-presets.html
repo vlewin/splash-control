@@ -212,6 +212,41 @@
 </div>
 
 <div class="section">
+  <h2>4 · Custom: profile matches no preset <span class="tag new">new</span></h2>
+  <p class="note">Expert memory was set to 24G by hand in the fields below. No card is ACTIVE; the header names the state and the value that differs. Clicking any card returns to a defined preset. Changing Max Memory on the Memory tab never causes this state: it changes only the fit row.</p>
+  <div class="window">
+    <div class="card isnew">
+      <div class="card-h">Model presets
+        <span class="family"><b>Qwen3.8 Flash-Next</b> · <span style="color:var(--primary)">Custom · experts 24G</span></span></div>
+      <div class="presets">
+        <div class="p">
+          <div class="p-h"><span class="ic">⚡</span><span class="t">Max Speed</span><span class="ev">measured</span></div>
+          <div class="spec mono">experts auto (all resident)</div>
+          <div class="gain">+ fastest decode</div>
+          <div class="cost">− most RAM</div>
+          <div class="fit">needs 39.4 GiB (measured) · budget 48G</div>
+        </div>
+        <div class="p">
+          <div class="p-h"><span class="ic">❧</span><span class="t">Low Memory</span><span class="ev">est.</span></div>
+          <div class="spec mono">--expert-memory 16G</div>
+          <div class="gain">+ frees ~16 GB</div>
+          <div class="cost">− slower decode (SSD reads)</div>
+          <div class="fit">needs ≈ 24 GiB (est.) · budget 48G</div>
+        </div>
+        <div class="p na">
+          <div class="p-h"><span class="ic">✦</span><span class="t">Max Quality</span></div>
+          <div class="spec mono">Not available for this model</div>
+          <div class="gain">—</div>
+          <div class="cost">—</div>
+          <div class="fit">No loop adapter for Qwen3.8 Flash-Next</div>
+        </div>
+      </div>
+      <div class="foot">Writes this model's profile · lanes, window and RAM stay global · applied after Restart Server (⌘R).</div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
   <h2>Preset table: values and evidence</h2>
   <p class="note">Minimum --max-memory assumes the current 4 lanes. Every "est." needs one benchmark-tab run before it ships as a default.</p>
   <table>

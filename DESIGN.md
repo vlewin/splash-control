@@ -279,6 +279,26 @@ reason in the fit row and its tooltip. Cards in one group have equal width;
 height is equal because the rows are equal, never because of a fixed frame.
 Positive before negative, always.
 
+### 2.13 Memory budget bar
+One horizontal bar is both the readout and the control for `--max-memory`.
+
+- **Scale**: this Mac's physical RAM, 0 at the left. Never a fixed GiB range.
+- **Segments**, in order, labelled inside, never above or below: model floor
+  (secondary ink) · KV (accent) · free (tile) · GPU cap (hatched, unusable).
+  A label that does not fit is dropped, never truncated.
+- **One handle**, between KV and free. The model segment and the GPU cap are
+  hard stops; the handle never enters them.
+- **Snap points** generated from RAM (4–7 steps, start at the GPU cap, stop at
+  half of RAM); a snap that cuts into a hard stop is dimmed. Arrow keys move
+  1 GiB; `accessibilityAdjustableAction` does the same for VoiceOver.
+- **Result line** under the bar: `Max Memory NNG · keep free NN GiB`. A typed
+  value wins and is marked `Custom`; Reset returns to the nearest snap.
+- **Colour**: neutral by default. Warning only when the model's preset no
+  longer fits; a model that cannot fit at all fills the bar in danger tint
+  with no handle.
+- **Source**: measured `memory_plan` values once the model has loaded, tagged
+  `est.` before.
+
 ## 3. Do / Don't
 
 **Do** — separate disparate workflows with nested tabs; use uppercase bold
