@@ -100,6 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // from the previous day.
         self.config.save()
         self.process.updateConfig(cfg)
+        // The pickers scan the app's own environment, which a GUI launch
+        // inherits from launchd — not the `HF_*` lines configured here.
+        self.applyHubCacheRoot(cfg)
         if cfg.model != self.lastModel {
           self.lastModel = cfg.model
           // A different model needs a fresh engine; restart if live.
@@ -132,6 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Watch the model directory instead of rescanning it whenever the tray
     // menu opens. Skipped harmlessly when the directory does not exist yet —
     // the catalog keeps a short TTL fallback.
+    // Before the first scan: the config sink delivers on the next runloop
+    // turn, so the warm scan below would otherwise read the default cache
+    // while the server is about to read another volume.
+    applyHubCacheRoot(config.config)
     ModelCatalog.startWatching()
     // Models an MLX tool downloaded sit in the Hugging Face cache rather than
     // the models directory; the scan takes about a second, so it runs in the
@@ -365,6 +372,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func restartPolling() {
     // The poll loop re-reads config each tick, so port/model changes apply
     // within 2 s without restarting the task.
+  }
+
+  /// Mirror the configured Hugging Face cache into the app's own model scan.
+  /// A GUI process inherits launchd's environment, so a `HF_HUB_CACHE` /
+  /// `HF_HOME` set in Settings reaches `splash serve` but not this process;
+  /// without the mirror the pickers list the default cache while the server
+  /// serves models from another volume (issue #84).
+  private func applyHubCacheRoot(_ cfg: SplashConfig) {
+    if let hub = SplashProcess.hubCacheDirectory(cfg.envVars) {
+      ModelCatalog.hubRootOverride = URL(fileURLWithPath: hub, isDirectory: true)
+    } else {
+      ModelCatalog.hubRootOverride = nil
+    }
   }
 
   private func applyLoginItem(_ enabled: Bool) {

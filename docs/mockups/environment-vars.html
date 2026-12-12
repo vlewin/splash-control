@@ -99,6 +99,9 @@
     white-space: pre-wrap; margin: 0;
   }
   .editor.placeholder pre { color: var(--text3); }
+  /* focus state: the AppKit text view has no bezel, so the box draws the
+     system accent ring while the editing session is active. */
+  .editor.focused { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 
   .newbox { border: 1.5px dashed rgba(10,132,255,.55); border-radius: 10px; padding: 10px; position: relative; }
   .newbox > .badge {
@@ -194,7 +197,7 @@
 <!-- ============================================================ -->
 <div class="section">
   <div class="section-head"><h2>State A · configured</h2><span class="tag new">new block</span></div>
-  <div class="note">Existing rows and the preview are untouched. Only the dashed block is new. Values are realistic; the volume name is generic on purpose (docs stay environment-agnostic).</div>
+  <div class="note">Existing rows and the preview are untouched. Only the dashed block is new. Values are realistic; the volume name is generic on purpose (docs stay environment-agnostic). The box shown is the <b>focused</b> state: the AppKit editor has no bezel, so the box draws the 2 pt system-accent ring while editing (same treatment for Extra Serve Args and Allowed Hosts).</div>
 
   <div class="window">
     <div class="titlebar">
@@ -225,7 +228,7 @@
           <div class="fieldblock">
             <div class="fieldlabel">Extra Serve Args</div>
             <div class="fieldsub">Only flags with no control above · appended verbatim</div>
-            <div class="editor"><pre>--cache-dir /Volumes/Models/splash-cache</pre></div>
+            <div class="editor"><pre>--cache-history-spacing 16K</pre></div>
           </div>
 
           <div class="newbox">
@@ -233,7 +236,7 @@
             <div class="fieldblock">
               <div class="fieldlabel">Environment Variables</div>
               <div class="fieldsub">One KEY=VALUE per line · passed to splash serve only</div>
-              <div class="editor"><pre>HF_HOME=/Volumes/Models/huggingface
+              <div class="editor focused"><pre>HF_HOME=/Volumes/Models/huggingface
 HF_HUB_CACHE=/Volumes/Models/huggingface/hub
 HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxxxx</pre></div>
               <div class="hint">Applies on the next <b>Start Server</b> · <b>HF_HUB_CACHE</b> wins over <b>HF_HOME</b>’s hub folder when both are set</div>
@@ -324,16 +327,72 @@ HF_HUB_CACHE /Volumes/Models/hub</pre></div>
 
 <!-- ============================================================ -->
 <div class="section">
+  <div class="section-head"><h2>Storage · Persistent Cache Folder</h2><span class="tag new">new row</span></div>
+  <div class="note">The other half of the issue’s example: the prefix-KV cache may live on another volume too. <b>--cache-dir</b> requires <b>--persistent-cache</b> — the server exits 2 on the flag alone — so the row is sent only when the toggle above is on, and the control is disabled while it is off. Blank means the engine default; a relative path is dropped rather than resolved against the server’s working directory.</div>
+
+  <div class="states">
+    <div class="state">
+      <h3>Default</h3>
+      <div class="card" style="padding:12px">
+        <div class="row">
+          <div class="grow">
+            <div class="row-title">Persistent Cache Folder</div>
+            <div class="row-sub">Prefix cache root · blank = ~/Library/Caches/Splash/prefix-cache</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <div class="textfield placeholder">Default</div>
+            <span class="copybtn">Choose…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="state">
+      <h3>Another volume</h3>
+      <div class="card" style="padding:12px">
+        <div class="row">
+          <div class="grow">
+            <div class="row-title">Persistent Cache Folder</div>
+            <div class="row-sub">Prefix cache root · blank = ~/Library/Caches/Splash/prefix-cache</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <div class="textfield">/Volumes/Models/prefix-cache</div>
+            <span class="copybtn">Choose…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="state">
+      <h3>Persist Cache off</h3>
+      <div class="card" style="padding:12px;opacity:.55">
+        <div class="row">
+          <div class="grow">
+            <div class="row-title">Persistent Cache Folder</div>
+            <div class="row-sub">Prefix cache root · blank = ~/Library/Caches/Splash/prefix-cache</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <div class="textfield placeholder">Default</div>
+            <span class="copybtn">Choose…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
   <div class="section-head"><h2>What changes</h2></div>
   <table class="table">
     <tr><th>File</th><th>Change</th></tr>
-    <tr><td>Config.swift</td><td><code>envVars: String?</code> + key in <code>CodingKeys</code> (tolerant decode already covers nil)</td></tr>
-    <tr><td>SplashProcess.swift</td><td><code>parseEnvironment(_:)</code>; merge into <code>buildLaunchEnvironment</code> before <code>SPLASH_API_KEY</code>; masked env prefix in <code>launchCommandPreview</code></td></tr>
-    <tr><td>SettingsView.swift</td><td>new block in <code>cliCard</code>; invalid-line hint; Copy button label note</td></tr>
-    <tr><td>Scripts/check_core.sh</td><td>var reaches env · value with spaces stays whole · <code>SPLASH_API_KEY</code> wins · malformed line skipped · preview masks secrets</td></tr>
-    <tr><td>Tests (swift-testing)</td><td>parse + merge + preview masking round-trip</td></tr>
+    <tr><td>Config.swift</td><td><code>envVars: String?</code> and <code>cacheDir: String?</code> + keys in <code>CodingKeys</code> (tolerant decode already covers nil)</td></tr>
+    <tr><td>SplashProcess.swift</td><td><code>parseEnvironment(_:)</code>; merge into <code>buildLaunchEnvironment</code> before <code>SPLASH_API_KEY</code>; masked env prefix in <code>launchCommandPreview</code>; <code>hubCacheDirectory(_:)</code>; <code>--cache-dir</code> emitted only as a pair with <code>--persistent-cache</code></td></tr>
+    <tr><td>ModelCatalog.swift · AppDelegate.swift</td><td><code>hubRootOverride</code> mirrors the configured <code>HF_HUB_CACHE</code> / <code>HF_HOME</code>, so the model pickers scan the folder the server will read; nil restores the inherited lookup</td></tr>
+    <tr><td>SettingsView.swift</td><td>new block in <code>cliCard</code>; invalid-line hint; Copy button label note; Persistent Cache Folder row in <code>ssdCacheCard</code> with a folder picker</td></tr>
+    <tr><td>Scripts/check_core.sh</td><td>var reaches env · value with spaces stays whole · <code>SPLASH_API_KEY</code> wins · malformed line skipped · preview masks secrets · hub scan root · <code>--cache-dir</code> pairing</td></tr>
   </table>
-  <div class="footnote">Fit check: the CLI sub-tab grows by ~110 pt. DESIGN.md § 2.6 forbids scrolling sub-tabs; the mockup adds a compact 56 pt editor, and the post-build screenshot is the gate that it still fits at 100 % and 200 % zoom.</div>
+  <div class="footnote">Fit check: the CLI sub-tab grows by ~110 pt and Storage by one row. DESIGN.md § 2.6 forbids scrolling sub-tabs; the post-build screenshot is the gate that both still fit at 100 % and 200 % zoom.</div>
 </div>
 
 </body>
