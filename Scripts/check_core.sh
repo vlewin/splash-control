@@ -977,6 +977,48 @@ check("languageOnly survives a save/load round-trip",
              SplashProcess.buildLaunchEnvironment(SplashConfig(), base: [:])["SPLASH_API_KEY"])
     check("PATH widened, inherited tail kept", env["PATH"]?.hasSuffix(":/usr/bin") ?? false, true)
 
+    // Issue #84: a GUI app never inherits the login shell's HF_HOME, so the
+    // free-form field is the only path to a cache on another volume.
+    var e = SplashConfig()
+    e.envVars = """
+      HF_HOME=/Volumes/Models/huggingface
+      HF_HUB_CACHE=/Volumes/Models/hub
+
+      NOT A PAIR
+      HF_TOKEN=hf_secret
+      """
+    let parsed = SplashProcess.parseEnvironment(e.envVars)
+    check("env lines reach the child", parsed.pairs.map(\.name),
+          ["HF_HOME", "HF_HUB_CACHE", "HF_TOKEN"])
+    check("malformed line is named, not forwarded", parsed.invalidLines, [4])
+    check("env value with a space stays whole",
+          SplashProcess.buildLaunchEnvironment(e, base: [:])["HF_HUB_CACHE"] ?? "",
+          "/Volumes/Models/hub")
+    // The app's own model scan needs the same answer the server gets, or the
+    // pickers list the default cache while the server serves another volume.
+    check("hub scan root follows HF_HUB_CACHE",
+          SplashProcess.hubCacheDirectory(e.envVars), "/Volumes/Models/hub")
+    var homeOnly = SplashConfig()
+    homeOnly.envVars = "HF_HOME=/Volumes/Models/huggingface"
+    check("hub scan root falls back to HF_HOME + /hub",
+          SplashProcess.hubCacheDirectory(homeOnly.envVars),
+          "/Volumes/Models/huggingface/hub")
+    homeOnly.envVars = "HF_HOME=~/models"
+    check("hub scan root expands ~",
+          SplashProcess.hubCacheDirectory(homeOnly.envVars),
+          ("~/models/hub" as NSString).expandingTildeInPath)
+    homeOnly.envVars = "HF_HUB_CACHE=relative/hub"
+    checkNil("hub scan root ignores a relative path",
+             SplashProcess.hubCacheDirectory(homeOnly.envVars))
+    checkNil("no HF_* line, no scan-root override",
+             SplashProcess.hubCacheDirectory(SplashConfig().envVars))
+    e.apiKey = "field"
+    check("the API key field wins over an env line naming it",
+          SplashProcess.buildLaunchEnvironment(e, base: [:])["SPLASH_API_KEY"] ?? "", "field")
+    check("preview masks secrets only", SplashProcess.environmentPreview(e.envVars),
+          ["HF_HOME=/Volumes/Models/huggingface", "HF_HUB_CACHE=/Volumes/Models/hub",
+           "HF_TOKEN=••••••"])
+
     // Every flag the app emits must exist in the installed splash. Verified
     // against `splash serve --help` on 1.1.0.
     let known: Set<String> = ["--model", "--port", "--max-memory", "--max-context",
@@ -1108,6 +1150,33 @@ check("languageOnly survives a save/load round-trip",
     // ...but --idle-release is independent of the tier.
     check("gated: idle-release is unaffected by the tier",
           SplashProcess.buildLaunchArgs(withTier("0"), supports: all).contains("--idle-release"), true)
+
+    // `--cache-dir` needs `--persistent-cache` (the server exits 2 without it),
+    // so it is emitted only as that pair. The engine creates a missing root;
+    // a relative path is dropped because the server resolves it against its
+    // own cwd, which is not the folder the user meant.
+    let cacheSupports: Set<String> = ["--persistent-cache", "--cache-dir"]
+    func cacheDirArg(_ c: SplashConfig) -> String? {
+        let a = SplashProcess.buildLaunchArgs(c, supports: cacheSupports)
+        guard let i = a.firstIndex(of: "--cache-dir"), i + 1 < a.count else { return nil }
+        return a[i + 1]
+    }
+    var dir = gated
+    dir.maxCacheDisk = "10G"
+    dir.persistentCache = true
+    dir.cacheDir = "~/Caches/splash-prefix"
+    check("gated: cache-dir is expanded and follows persistent-cache",
+          cacheDirArg(dir), ("~/Caches/splash-prefix" as NSString).expandingTildeInPath)
+    dir.cacheDir = "/Volumes/Models/prefix-cache"
+    check("gated: absolute cache-dir passes as typed", cacheDirArg(dir), "/Volumes/Models/prefix-cache")
+    dir.cacheDir = "relative/cache"
+    checkNil("gated: relative cache-dir is dropped, not resolved to cwd", cacheDirArg(dir))
+    dir.cacheDir = "/Volumes/Models/prefix-cache"
+    check("gated: cache-dir is not passed to a binary without the flag",
+          SplashProcess.buildLaunchArgs(dir, supports: ["--persistent-cache"]).contains("--cache-dir"),
+          false)
+    dir.persistentCache = false
+    checkNil("gated: cache-dir never rides alone", cacheDirArg(dir))
 
     // `--default-reasoning-effort` has a dedicated menu; the closed set comes
     // from `serve --help`, and anything outside it is refused like a malformed

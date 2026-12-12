@@ -37,8 +37,21 @@ enum ModelCatalog {
     let directory: URL
   }
 
+  /// Set from Settings → CLI env lines. A GUI app inherits launchd's, never
+  /// the login shell's, so a `HF_HUB_CACHE` reaches `splash serve` through
+  /// `SplashProcess` but not this process; without the mirror the pickers
+  /// scan the default cache while the server serves from another volume
+  /// (issue #84). Nil restores the inherited/default lookup below.
+  nonisolated(unsafe) static var hubRootOverride: URL? {
+    didSet {
+      guard oldValue != hubRootOverride else { return }
+      local.withLock { $0 = LocalCache(models: nil, at: .distantPast, scanning: false) }
+    }
+  }
+
   /// Where the Hugging Face cache lives, as `huggingface_hub` resolves it.
   static var hubRoot: URL {
+    if let override = hubRootOverride { return override }
     if let cache = ProcessInfo.processInfo.environment["HF_HUB_CACHE"], !cache.isEmpty {
       return URL(fileURLWithPath: cache)
     }
@@ -62,9 +75,10 @@ enum ModelCatalog {
     if local.withLock({ $0.scanning }) { return }
     local.withLock { $0.scanning = true }
     Task.detached(priority: .utility) {
+      let root = hubRoot
       let models = scanLocal()
       SplashLog.shared.log(
-        "local_models_scanned path=\(hubRoot.path) servable=\(models.count)")
+        "local_models_scanned path=\(root.path) servable=\(models.count)")
       local.withLock { $0 = LocalCache(models: models, at: Date(), scanning: false) }
     }
   }

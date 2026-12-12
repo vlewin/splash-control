@@ -183,7 +183,8 @@ final class SplashProcess: ObservableObject {
   /// The flags `buildLaunchArgs` gates on. A flag absent from this list is
   /// never passed, whatever the config says.
   nonisolated static let gatedFlags = [
-    "--persistent-cache", "--idle-release", "--served-model-name", "--announce-served-name",
+    "--persistent-cache", "--cache-dir", "--idle-release", "--served-model-name",
+    "--announce-served-name",
     "--default-reasoning-effort", "--disable-ane", "--state-format", "--cached-states", "--weights",
     "--max-concurrent-requests", "--allow-idle-sleep", "--expert-memory", "--ple-memory",
     "--sparse-kv-memory", "--verify-rows", "--activations", "--model-dir", "--loop-adapter",
@@ -207,6 +208,7 @@ final class SplashProcess: ObservableObject {
   private func gatedFlags(_ binary: String) -> [String] {
     var want: [String] = []
     if config.persistentCache { want.append("--persistent-cache") }
+    if Self.sanitizedCacheDir(config.cacheDir) != nil { want.append("--cache-dir") }
     if let idle = config.idleRelease, !idle.isEmpty { want.append("--idle-release") }
     if let name = config.servedModelName?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
       want.append("--served-model-name")
@@ -260,8 +262,9 @@ final class SplashProcess: ObservableObject {
   }
 
   /// The environment the child gets: PATH widened for a GUI launch (launchd
-  /// hands apps a minimal one), plus the API key. The key travels here and not
-  /// on argv, which `ps` shows to every account on the machine.
+  /// hands apps a minimal one), the user's `envVars` lines, plus the API key.
+  /// The key travels here and not on argv, which `ps` shows to every account
+  /// on the machine; the dedicated key field wins over a line naming it.
   nonisolated static func buildLaunchEnvironment(
     _ cfg: SplashConfig, base: [String: String] = ProcessInfo.processInfo.environment
   ) -> [String: String] {
@@ -270,8 +273,59 @@ final class SplashProcess: ObservableObject {
     env["PATH"] =
       "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
       + (inherited.isEmpty ? "" : ":\(inherited)")
+    for pair in parseEnvironment(cfg.envVars).pairs { env[pair.name] = pair.value }
     if let k = cfg.apiKey, !k.isEmpty { env["SPLASH_API_KEY"] = k }
     return env
+  }
+
+  /// Parse the free-form environment field, one `KEY=VALUE` per line.
+  /// Pairs keep the user's order (the preview shows it); a line without `=`,
+  /// an empty key, or a key with whitespace is skipped and its 1-based line
+  /// number returned, so Settings can name it instead of half-forwarding it.
+  nonisolated static func parseEnvironment(_ raw: String?)
+    -> (pairs: [(name: String, value: String)], invalidLines: [Int])
+  {
+    var pairs: [(name: String, value: String)] = []
+    var invalid: [Int] = []
+    for (index, line) in (raw ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+      .enumerated()
+    {
+      let text = line.trimmingCharacters(in: .whitespaces)
+      if text.isEmpty { continue }
+      guard let equals = text.firstIndex(of: "=") else {
+        invalid.append(index + 1)
+        continue
+      }
+      let name = text[..<equals].trimmingCharacters(in: .whitespaces)
+      guard !name.isEmpty, !name.contains(where: \.isWhitespace) else {
+        invalid.append(index + 1)
+        continue
+      }
+      pairs.append(
+        (name, String(text[text.index(after: equals)...]).trimmingCharacters(in: .whitespaces)))
+    }
+    return (pairs, invalid)
+  }
+
+  /// The preview's `KEY=VALUE` words, with secret-looking values masked: the
+  /// command is on screen and one click from the pasteboard, while the child
+  /// still receives the real value.
+  nonisolated static func environmentPreview(_ raw: String?) -> [String] {
+    parseEnvironment(raw).pairs.map { pair in
+      isSecretEnvironmentName(pair.name)
+        ? "\(pair.name)=\(maskedValue)" : "\(pair.name)=\(pair.value)"
+    }
+  }
+
+  /// Whether a preview hides a value, so Settings can say the copy is masked.
+  nonisolated static func masksEnvironment(_ raw: String?) -> Bool {
+    parseEnvironment(raw).pairs.contains { isSecretEnvironmentName($0.name) }
+  }
+
+  nonisolated static let maskedValue = "••••••"
+  nonisolated static func isSecretEnvironmentName(_ name: String) -> Bool {
+    let upper = name.uppercased()
+    return ["TOKEN", "KEY", "SECRET", "PASSWORD"].contains { upper.contains($0) }
   }
 
   /// Whether the probed binary accepts `--disable-ane` (splash 1.3.0+).
@@ -289,7 +343,8 @@ final class SplashProcess: ObservableObject {
       binary == "/usr/bin/env" || binary.hasSuffix("/splash")
       ? ["splash"]
       : [binary]
-    return (command + launchArgs).joined(separator: " ")
+    return (Self.environmentPreview(config.envVars) + command + launchArgs)
+      .joined(separator: " ")
   }
 
   /// The OpenAI-compatible base URL clients are pointed at. The thing a user
@@ -391,6 +446,11 @@ final class SplashProcess: ObservableObject {
     let tierOn = (cfg.maxCacheDisk?.isEmpty == false) && cfg.maxCacheDisk != "0"
     if cfg.persistentCache, tierOn, supports.contains("--persistent-cache") {
       args += ["--persistent-cache"]
+      // `--cache-dir` needs `--persistent-cache` (the server exits 2 without
+      // it), so the two are emitted as one pair, never alone.
+      if let dir = Self.sanitizedCacheDir(cfg.cacheDir), supports.contains("--cache-dir") {
+        args += ["--cache-dir", dir]
+      }
     }
     if supports.contains("--idle-release"),
       let idle = Self.sanitizedIdleRelease(cfg.idleRelease)
@@ -490,6 +550,37 @@ final class SplashProcess: ObservableObject {
     }
     if let n = Double(raw), n > 0 { return raw }
     return nil
+  }
+
+  /// The Hub cache a config's env lines name, if any: `HF_HUB_CACHE` first,
+  /// else `HF_HOME` + `/hub` (huggingface_hub's own rule; an explicit
+  /// `HF_HUB_CACHE` outranks it). Points the app's model scan at the folder
+  /// the server will read. Nil = no usable value: nothing set, a relative
+  /// path, or an empty value.
+  nonisolated static func hubCacheDirectory(_ raw: String?) -> String? {
+    let pairs = parseEnvironment(raw).pairs
+    func value(_ name: String) -> String? {
+      guard let pair = pairs.first(where: { $0.name == name }), !pair.value.isEmpty else {
+        return nil
+      }
+      let expanded = (pair.value as NSString).expandingTildeInPath
+      return expanded.hasPrefix("/") ? expanded : nil
+    }
+    if let hub = value("HF_HUB_CACHE") { return hub }
+    guard let home = value("HF_HOME") else { return nil }
+    return (home as NSString).appendingPathComponent("hub")
+  }
+
+  /// `--cache-dir` takes the persistent cache's root. The server expands `~`
+  /// and makes a relative path absolute against its own cwd, so only an
+  /// absolute path is passed; anything else drops the flag. The directory need
+  /// not exist — the engine creates its root.
+  nonisolated static func sanitizedCacheDir(_ value: String?) -> String? {
+    guard let value else { return nil }
+    let raw = value.trimmingCharacters(in: .whitespaces)
+    guard !raw.isEmpty else { return nil }
+    let expanded = (raw as NSString).expandingTildeInPath
+    return expanded.hasPrefix("/") ? expanded : nil
   }
 
   /// `--loop-adapter` takes a folder holding `loop_adapter_mlx.json`; the

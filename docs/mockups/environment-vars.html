@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Environment variables mockup · issue #84</title>
+<style>
+  :root {
+    --primary: #0A84FF; --secondary: #5E5CE6; --success: #30D158;
+    --warning: #FF9F0A; --danger: #FF453A;
+    --bg: #1c1c1e; --card: #2c2c2e; --tile: #3a3a3c;
+    --text: #f5f5f7; --text2: #98989d; --text3: #6c6c70;
+    --border: rgba(255,255,255,0.08); --hair: rgba(255,255,255,0.06);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 32px; width: 1080px; margin: 0 auto;
+  }
+  h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: var(--text2); margin-bottom: 24px; }
+
+  .concept {
+    background: rgba(10,132,255,.08); border: 1px solid rgba(10,132,255,.35);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; font-size: 13px;
+  }
+  .concept b { color: var(--primary); }
+  .concept ul { margin: 8px 0 0 16px; }
+  .concept li { margin-top: 4px; color: var(--text2); }
+  .concept li b { color: var(--text); }
+
+  .recommend {
+    background: rgba(48,209,88,.07); border: 1px solid rgba(48,209,88,.3);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 32px;
+  }
+  .recommend .kicker {
+    font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--success); margin-bottom: 6px;
+  }
+  .recommend p { color: var(--text2); }
+  .recommend b { color: var(--text); }
+
+  .section { margin-bottom: 44px; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+  .section-head h2 { font-size: 16px; }
+  .note { color: var(--text2); font-size: 12px; margin-bottom: 14px; max-width: 920px; }
+  .note b { color: var(--text); }
+  .tag {
+    font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    padding: 2px 8px; border-radius: 999px; text-transform: uppercase;
+  }
+  .tag.new { background: rgba(10,132,255,.15); color: var(--primary); }
+  .tag.warn { background: rgba(255,159,10,.15); color: var(--warning); }
+
+  /* window */
+  .window { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .titlebar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .titlebar .t { color: var(--text2); font-size: 12px; margin-left: 8px; }
+  .winbody { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+
+  .segmented {
+    align-self: center; display: flex; background: var(--tile);
+    border-radius: 8px; padding: 2px; width: 580px; margin: 4px 0 8px;
+  }
+  .seg {
+    flex: 1; text-align: center; font-size: 11.5px; padding: 4px 0;
+    border-radius: 6px; color: var(--text2); white-space: nowrap;
+  }
+  .seg.on { background: rgba(255,255,255,.14); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+
+  .card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 12px; }
+  .card-title {
+    font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--text2);
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+
+  .row { display: flex; align-items: center; gap: 12px; }
+  .row .grow { flex: 1; min-width: 0; }
+  .row-title { font-size: 13px; font-weight: 500; color: var(--text); }
+  .row-sub { font-size: 11px; color: var(--text3); margin-top: 2px; }
+  .textfield {
+    width: 240px; background: rgba(255,255,255,.05); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 12px; color: var(--text);
+    font-family: ui-monospace, "SF Mono", monospace;
+  }
+  .textfield.placeholder { color: var(--text3); }
+
+  .fieldblock { display: flex; flex-direction: column; gap: 4px; }
+  .fieldlabel { font-size: 13px; font-weight: 500; }
+  .fieldsub { font-size: 11px; color: var(--text3); }
+  .editor {
+    background: rgba(255,255,255,.03); border: 1px solid var(--hair);
+    border-radius: 6px; padding: 6px; min-height: 56px; max-height: 84px;
+  }
+  .editor pre {
+    font: 12px/1.5 ui-monospace, "SF Mono", monospace; color: var(--text);
+    white-space: pre-wrap; margin: 0;
+  }
+  .editor.placeholder pre { color: var(--text3); }
+  /* focus state: the AppKit text view has no bezel, so the box draws the
+     system accent ring while the editing session is active. */
+  .editor.focused { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+
+  .newbox { border: 1.5px dashed rgba(10,132,255,.55); border-radius: 10px; padding: 10px; position: relative; }
+  .newbox > .badge {
+    position: absolute; top: -9px; right: 10px; background: var(--bg);
+    font-size: 9px; font-weight: 700; letter-spacing: .08em; color: var(--primary);
+    padding: 0 6px; text-transform: uppercase;
+  }
+
+  .hint { font-size: 11px; color: var(--text3); }
+  .hint b { color: var(--text2); font-weight: 500; }
+  .warnline {
+    display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--warning);
+  }
+  .warnline .ico { font-size: 11px; }
+  .editor .bad { color: var(--warning); }
+
+  .divider { height: 1px; background: var(--hair); opacity: .6; }
+
+  .cmdhead { display: flex; align-items: center; gap: 8px; }
+  .cmdhead .lbl {
+    font-size: 10px; font-weight: 700; letter-spacing: .06em; color: var(--text2);
+    text-transform: uppercase; flex: 1;
+  }
+  .copybtn {
+    font-size: 10px; font-weight: 500; padding: 2px 6px; border-radius: 5px;
+    background: rgba(255,255,255,.06); color: var(--text); display: inline-flex; gap: 3px;
+  }
+  .cmd {
+    margin-top: 6px; background: rgba(255,255,255,.04); border: 1px solid var(--hair);
+    border-radius: 8px; padding: 10px; font: 11px/1.55 ui-monospace, "SF Mono", monospace;
+    color: var(--text); white-space: pre-wrap; word-break: break-word;
+  }
+  .cmd .env { color: #9ee7b0; }
+  .cmd .mask { color: var(--text3); }
+  .cmd .flag { color: var(--text); }
+
+  .states { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .state { display: flex; flex-direction: column; gap: 8px; }
+  .state h3 { font-size: 13px; font-weight: 600; }
+
+  .alts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .alt { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 14px; }
+  .alt h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+  .alt p { font-size: 12px; color: var(--text2); margin-bottom: 8px; }
+  .alt ul { margin-left: 16px; font-size: 12px; color: var(--text2); }
+  .alt li { margin-top: 3px; }
+  .alt .cost { margin-top: 8px; font-size: 11px; color: var(--text3); }
+  .alt .cost b { color: var(--warning); }
+
+  .minirow { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  .minirow .l { flex: 1; font-size: 12px; color: var(--text2); }
+  .minifield {
+    width: 170px; background: rgba(255,255,255,.05); border: 1px solid var(--border);
+    border-radius: 6px; padding: 3px 8px; font-size: 11px; color: var(--text);
+    font-family: ui-monospace, "SF Mono", monospace;
+  }
+
+  .table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .table th {
+    text-align: left; font-size: 10px; font-weight: 700; letter-spacing: .04em;
+    color: var(--text2); text-transform: uppercase; padding: 6px 8px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .table td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.04); color: var(--text2); }
+  .table td:first-child { color: var(--text); font-family: ui-monospace, "SF Mono", monospace; font-size: 11px; }
+  .table tr:last-child td { border-bottom: none; }
+
+  .footnote { color: var(--text3); font-size: 11px; margin-top: 10px; max-width: 920px; }
+</style>
+</head>
+<body>
+
+<h1>Settings → CLI · Environment variables</h1>
+<div class="sub">Mockup for issue #84 — “Environment variables support” (HF_HOME for models on an external volume). Dark theme, tokens from DESIGN.md.</div>
+
+<div class="concept">
+  <b>Why the CLI sub-tab, not a new tab and not the Model tab</b>
+  <ul>
+    <li><b>Root job:</b> make <code>splash serve</code> see the same storage variables the user’s terminal sees. Today the tray forwards only launchd’s environment — a GUI app never gets <code>.zshrc</code>.</li>
+    <li><b>Primitive:</b> a <b>process environment</b> field — the third member of the existing “raw pass-through” family: <i>argv</i> (Extra Serve Args), <i>env</i> (this), <i>binary</i> (Splash Binary). One card, three sides of one launch.</li>
+    <li><b>Not Model:</b> that sub-tab is model identity &amp; input. A model switch must not relocate the download cache.</li>
+    <li><b>Not a new sub-tab:</b> one free-form box does not earn an eighth segment; <code>FixedSegmented</code> is already 580 pt wide with seven.</li>
+  </ul>
+</div>
+
+<div class="recommend">
+  <div class="kicker">Recommendation</div>
+  <p><b>Add an “Environment Variables” block to the existing CLI card, between Extra Serve Args and the launch-command preview.</b>
+  One <code>envVars</code> config string, one 10-line parser, one merge line in <code>buildLaunchEnvironment</code>, three asserts in <code>check_core.sh</code>.
+  The preview gains the env prefix with secret values masked; Copy Command copies that same masked line and is labelled so.</p>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>State A · configured</h2><span class="tag new">new block</span></div>
+  <div class="note">Existing rows and the preview are untouched. Only the dashed block is new. Values are realistic; the volume name is generic on purpose (docs stay environment-agnostic). The box shown is the <b>focused</b> state: the AppKit editor has no bezel, so the box draws the 2 pt system-accent ring while editing (same treatment for Extra Serve Args and Allowed Hosts).</div>
+
+  <div class="window">
+    <div class="titlebar">
+      <span class="dot" style="background:#ff5f57"></span>
+      <span class="dot" style="background:#febc2e"></span>
+      <span class="dot" style="background:#28c840"></span>
+      <span class="t">Splash Control — Settings</span>
+    </div>
+    <div class="winbody">
+      <div class="segmented">
+        <div class="seg">Memory</div><div class="seg">Compute</div><div class="seg">Storage</div>
+        <div class="seg">Network</div><div class="seg">Model</div><div class="seg">App</div>
+        <div class="seg on">CLI</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Binary &amp; launch command</div>
+        <div class="stack">
+
+          <div class="row">
+            <div class="grow">
+              <div class="row-title">Splash Binary</div>
+              <div class="row-sub">Executable path for splash serve · blank = /opt/homebrew/bin/splash</div>
+            </div>
+            <div class="textfield placeholder">/opt/homebrew/bin/splash</div>
+          </div>
+
+          <div class="fieldblock">
+            <div class="fieldlabel">Extra Serve Args</div>
+            <div class="fieldsub">Only flags with no control above · appended verbatim</div>
+            <div class="editor"><pre>--cache-history-spacing 16K</pre></div>
+          </div>
+
+          <div class="newbox">
+            <span class="badge">new</span>
+            <div class="fieldblock">
+              <div class="fieldlabel">Environment Variables</div>
+              <div class="fieldsub">One KEY=VALUE per line · passed to splash serve only</div>
+              <div class="editor focused"><pre>HF_HOME=/Volumes/Models/huggingface
+HF_HUB_CACHE=/Volumes/Models/huggingface/hub
+HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxxxx</pre></div>
+              <div class="hint">Applies on the next <b>Start Server</b> · <b>HF_HUB_CACHE</b> wins over <b>HF_HOME</b>’s hub folder when both are set</div>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div>
+            <div class="cmdhead">
+              <span class="lbl">Launch command</span>
+              <span class="copybtn">⧉ Copy Command</span>
+            </div>
+            <div class="cmd"><span class="env">HF_HOME=/Volumes/Models/huggingface</span> <span class="env">HF_HUB_CACHE=/Volumes/Models/huggingface/hub</span> <span class="env">HF_TOKEN=</span><span class="mask">••••••••</span> splash serve --model mlx-community/Qwen3.8-27B-4bit --port 8000 --max-memory 48G --max-context 128K --persistent-cache</div>
+            <div class="hint" style="margin-top:6px">Copy copies this line as shown — secrets masked, so it is for the record, not for the shell.</div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>State B · empty and invalid</h2><span class="tag warn">edge states</span></div>
+  <div class="note">An empty box is the default and changes nothing: no prefix in the preview, the server inherits the app’s environment. A line without <code>=</code>, an empty key, or a key with spaces is skipped and named — never forwarded half-parsed.</div>
+
+  <div class="states">
+    <div class="state">
+      <h3>Empty (first run)</h3>
+      <div class="card" style="padding:12px">
+        <div class="fieldblock">
+          <div class="fieldlabel">Environment Variables</div>
+          <div class="fieldsub">One KEY=VALUE per line · passed to splash serve only</div>
+          <div class="editor placeholder"><pre>HF_HOME=/Volumes/Models/huggingface</pre></div>
+          <div class="hint">No variables · server inherits the app’s environment</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="state">
+      <h3>One line has no “=”</h3>
+      <div class="card" style="padding:12px">
+        <div class="fieldblock">
+          <div class="fieldlabel">Environment Variables</div>
+          <div class="fieldsub">One KEY=VALUE per line · passed to splash serve only</div>
+          <div class="editor"><pre>HF_HOME=/Volumes/Models/huggingface
+HF_HUB_CACHE /Volumes/Models/hub</pre></div>
+          <div class="warnline"><span class="ico">⚠️</span> Line 2 has no “=” · skipped</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Alternatives considered</h2></div>
+  <div class="note">Both solve #84. Neither covers the general case at the same cost.</div>
+
+  <div class="alts">
+    <div class="alt">
+      <h3>B · Curated row in Storage <span class="tag new">fallback</span></h3>
+      <div class="minirow"><span class="l">Hub Cache Folder</span><span class="minifield">/Volumes/Models/hub</span></div>
+      <p>One labelled field that writes <code>HF_HUB_CACHE</code>. Most discoverable for the reporter; needs a folder picker to feel native.</p>
+      <ul>
+        <li>Smaller UI surface, narrower meaning.</li>
+        <li>Cannot set <code>HF_HOME</code>, <code>HF_TOKEN</code>, <code>SPLASH_PORT</code> without another field.</li>
+        <li>Must explain the <code>hub/</code> nesting in help text.</li>
+      </ul>
+      <div class="cost">Cost: <b>same parser not needed</b>, but a new row + picker; every future variable is another row.</div>
+    </div>
+
+    <div class="alt">
+      <h3>C · Read the login shell <span class="tag new">upstream</span></h3>
+      <p>What Splash.app does: spawn the shell, forward <code>HF_*</code> / <code>HUGGINGFACE_*</code> / <code>XDG_CACHE_HOME</code>. Zero settings UI.</p>
+      <ul>
+        <li>No UI to build; matches terminal expectations.</li>
+        <li>Starts an interactive login shell (~5 s budget) on every launch.</li>
+        <li>Secrets (<code>HF_TOKEN</code>) enter the environment silently.</li>
+        <li>Invisible: a typo in <code>.zshrc</code> is undebuggable from the app.</li>
+      </ul>
+      <div class="cost">Cost: <b>+shell process per launch</b>; no way to override per-app without editing dotfiles.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Storage · Persistent Cache Folder</h2><span class="tag new">new row</span></div>
+  <div class="note">The other half of the issue’s example: the prefix-KV cache may live on another volume too. <b>--cache-dir</b> requires <b>--persistent-cache</b> — the server exits 2 on the flag alone — so the row is sent only when the toggle above is on, and the control is disabled while it is off. Blank means the engine default; a relative path is dropped rather than resolved against the server’s working directory.</div>
+
+  <div class="states">
+    <div class="state">
+      <h3>Default</h3>
+      <div class="card" style="padding:12px">
+        <div class="row">
+          <div class="grow">
+            <div class="row-title">Persistent Cache Folder (--cache-dir)</div>
+            <div class="row-sub">Restart-surviving prompt cache · blank = ~/Library/Caches/Splash/prefix-cache</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <div class="textfield placeholder">Default</div>
+            <span class="copybtn">Choose…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="state">
+      <h3>Another volume</h3>
+      <div class="card" style="padding:12px">
+        <div class="row">
+          <div class="grow">
+            <div class="row-title">Persistent Cache Folder (--cache-dir)</div>
+            <div class="row-sub">Restart-surviving prompt cache · blank = ~/Library/Caches/Splash/prefix-cache</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <div class="textfield">/Volumes/Models/prefix-cache</div>
+            <span class="copybtn">Choose…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="state">
+      <h3>Persist Cache off</h3>
+      <div class="card" style="padding:12px;opacity:.55">
+        <div class="row">
+          <div class="grow">
+            <div class="row-title">Persistent Cache Folder (--cache-dir)</div>
+            <div class="row-sub">Restart-surviving prompt cache · blank = ~/Library/Caches/Splash/prefix-cache</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <div class="textfield placeholder">Default</div>
+            <span class="copybtn">Choose…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>What changes</h2></div>
+  <table class="table">
+    <tr><th>File</th><th>Change</th></tr>
+    <tr><td>Config.swift</td><td><code>envVars: String?</code> and <code>cacheDir: String?</code> + keys in <code>CodingKeys</code> (tolerant decode already covers nil)</td></tr>
+    <tr><td>SplashProcess.swift</td><td><code>parseEnvironment(_:)</code>; merge into <code>buildLaunchEnvironment</code> before <code>SPLASH_API_KEY</code>; masked env prefix in <code>launchCommandPreview</code>; <code>hubCacheDirectory(_:)</code>; <code>--cache-dir</code> emitted only as a pair with <code>--persistent-cache</code></td></tr>
+    <tr><td>ModelCatalog.swift · AppDelegate.swift</td><td><code>hubRootOverride</code> mirrors the configured <code>HF_HUB_CACHE</code> / <code>HF_HOME</code>, so the model pickers scan the folder the server will read; nil restores the inherited lookup</td></tr>
+    <tr><td>SettingsView.swift</td><td>new block in <code>cliCard</code>; invalid-line hint; Copy button label note; Persistent Cache Folder row in <code>ssdCacheCard</code> with a folder picker</td></tr>
+    <tr><td>Scripts/check_core.sh</td><td>var reaches env · value with spaces stays whole · <code>SPLASH_API_KEY</code> wins · malformed line skipped · preview masks secrets · hub scan root · <code>--cache-dir</code> pairing</td></tr>
+  </table>
+  <div class="footnote">Fit check: the CLI sub-tab grows by ~110 pt and Storage by one row. DESIGN.md § 2.6 forbids scrolling sub-tabs; the post-build screenshot is the gate that both still fit at 100 % and 200 % zoom.</div>
+</div>
+
+</body>
+</html>
