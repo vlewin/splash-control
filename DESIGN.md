@@ -261,6 +261,24 @@ cache reset):
    draws an empty grey box. Use a `Menu` of buttons, or an explicit sentinel
    tag.
 
+### 2.12 Preset cards
+One layout for every preset card (Hardware, Model). Rows, in order, each always
+rendered and each `.lineLimit(1)`:
+
+1. **Title row**: icon · title · right slot (`ACTIVE` capsule, else the
+   tagline or the `est.`/`measured` tag).
+2. **Spec row**: monospaced, secondary ink; the flags or values the preset
+   writes.
+3. **Gain row**: `+ …` in success colour.
+4. **Cost row**: `− …` in warning colour.
+5. **Fit row**: secondary ink when the preset fits; warning or danger only when
+   it does not. No green checkmark.
+
+An unavailable preset keeps every row: 50% opacity, `—` in empty rows, the
+reason in the fit row and its tooltip. Cards in one group have equal width;
+height is equal because the rows are equal, never because of a fixed frame.
+Positive before negative, always.
+
 ## 3. Do / Don't
 
 **Do** — separate disparate workflows with nested tabs; use uppercase bold

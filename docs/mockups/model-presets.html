@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Model presets · mockup</title>
+<style>
+  :root {
+    --primary: #0A84FF; --success: #30D158; --warning: #FF9F0A; --danger: #FF453A;
+    --bg: #1c1c1e; --card: #2c2c2e; --tile: #3a3a3c;
+    --text: #f5f5f7; --text2: #98989d; --text3: #6c6c70;
+    --border: rgba(255,255,255,0.08);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 32px; max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  .sub { color: var(--text2); margin-bottom: 22px; }
+  code, .mono { font-family: ui-monospace, "SF Mono", monospace; }
+  .box { border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; }
+  .concept { background: rgba(10,132,255,.08); border: 1px solid rgba(10,132,255,.35); }
+  .recommend { background: rgba(48,209,88,.07); border: 1px solid rgba(48,209,88,.3); }
+  .kicker { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 6px; }
+  .concept .kicker { color: var(--primary); } .recommend .kicker { color: var(--success); }
+  .box p, .box li { color: var(--text2); } .box b { color: var(--text); }
+  .box ul { margin: 6px 0 0 18px; } .box li { margin-top: 3px; }
+  .section { margin: 34px 0; }
+  .section h2 { font-size: 16px; margin-bottom: 4px; }
+  .note { color: var(--text2); font-size: 12px; margin-bottom: 12px; }
+  .tag { font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 2px 8px;
+    border-radius: 999px; text-transform: uppercase; }
+  .tag.new { background: rgba(10,132,255,.15); color: var(--primary); }
+  .tag.ok { background: rgba(48,209,88,.15); color: var(--success); }
+  .tag.warn { background: rgba(255,159,10,.15); color: var(--warning); }
+
+  .window { border: 1px solid var(--border); border-radius: 12px; padding: 18px; background: var(--bg); }
+  .tabs { display: flex; background: var(--card); border-radius: 9px; padding: 3px; width: max-content; margin: 0 auto 16px; }
+  .tabs span { padding: 5px 22px; border-radius: 7px; color: var(--text); font-size: 13px; }
+  .tabs span.on { background: var(--primary); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .card.isnew { outline: 1.5px dashed var(--primary); outline-offset: 3px; }
+  .card-h { display: flex; align-items: center; gap: 8px; margin-bottom: 10px;
+    font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--text2); text-transform: uppercase; }
+  .family { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text2); }
+  .family b { color: var(--text); font-weight: 600; }
+  .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .p { background: rgba(255,255,255,.03); border: .5px solid rgba(255,255,255,.07); border-radius: 8px; padding: 9px 12px; }
+  .p.active { background: rgba(10,132,255,.08); border: 1.5px solid var(--primary); }
+  .p-h { display: flex; align-items: center; gap: 6px; }
+  .p-h .ic { color: var(--text2); width: 14px; text-align: center; }
+  .p.active .ic { color: var(--primary); }
+  .p-h .t { font-weight: 600; }
+  .p-h .ev, .p-h .tl { margin-left: auto; font-size: 9px; font-weight: 500; color: var(--text3); }
+  .p-h .act { margin-left: auto; font-size: 9px; font-weight: 700; color: var(--primary);
+    background: rgba(10,132,255,.12); border-radius: 999px; padding: 1px 6px; }
+  .spec { font-size: 11px; color: var(--text2); margin-top: 6px; }
+  .p.active .spec { color: var(--text); }
+  .fit { font-size: 10.5px; margin-top: 6px; }
+   .fit.warn { color: var(--warning); } .fit.bad { color: var(--danger); }
+  .foot { font-size: 11px; color: var(--text3); margin-top: 10px; }
+  .row { display: flex; justify-content: space-between; padding: 7px 0; border-top: 1px solid var(--border); }
+  .row:first-of-type { border-top: 0; }
+  .row .l b { display: block; font-weight: 500; } .row .l span { font-size: 11px; color: var(--text2); }
+  .row .v { color: var(--text2); align-self: center; }
+  .muted { opacity: .55; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 8px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text2); font-weight: 600; }
+  td.mono { font-size: 11.5px; }
+  .p.na { opacity: .5; }
+  .p.na .spec, .p.na .fit { color: var(--text3); }
+  .gain, .cost { font-size: 10.5px; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gain { color: var(--success); } .cost { color: var(--warning); }
+  .spec, .fit { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fit { color: var(--text2); }
+  .gain .g { color: var(--success); } .gain .c { color: var(--warning); } .gain .e { color: var(--text3); }
+</style>
+</head>
+<body>
+<h1>Model presets · mockup</h1>
+<p class="sub">Settings → Model. Three fixed presets that name what you gain and what you give up. Hardware presets keep sizing the host.</p>
+
+<div class="box concept">
+  <div class="kicker">Primitive</div>
+  <p><b>Model preset = one outcome per card, written only into that model's existing <code>ModelProfile</code>.</b></p>
+  <ul>
+    <li><b>Max Speed:</b> every expert stays in RAM and nothing slows decoding.</li>
+    <li><b>Low Memory:</b> experts are capped and the rest stream from SSD.</li>
+    <li><b>Max Quality:</b> a setting that spends speed on quality. Today that's only Qwen4's loop adapter; the folder you've set is kept, and the preset only switches it on.</li>
+    <li><b>Global, not per model:</b> <code>--max-concurrent-requests</code>, <code>--max-context</code>, <code>--max-memory</code>, <code>--max-cache-disk</code>. KV format also stays a manual setting.</li>
+    <li><b>Unavailable presets stay visible but muted</b>, so the three columns never move.</li>
+  </ul>
+</div>
+
+<div class="box recommend">
+  <div class="kicker">Recommendation</div>
+  <p><b>Put the card at the top of the Model sub-tab, reusing the Hardware preset card's layout.</b> Every field a preset writes already exists in <code>ModelProfile</code>, so the saved config doesn't change. Each gain/cost line is tagged <b>est.</b> until a benchmark run measures it; only Flash-Next Max Speed is measured today.</p>
+</div>
+
+<div class="section">
+  <h2>1 · Flash-Next Q2_0 loaded <span class="tag new">new card</span></h2>
+  <p class="note">Max Speed matches the running server and shows as ACTIVE. Max Quality is muted: this family has no loop adapter.</p>
+  <div class="window">
+    <div class="tabs"><span>Memory</span><span>Compute</span><span>Storage</span><span>Network</span><span class="on">Model</span><span>App</span><span>CLI</span></div>
+    <div class="card isnew">
+      <div class="card-h">Model presets <span class="tag new">new</span>
+        <span class="family"><b>Qwen3.8 Flash-Next</b> · GSQ-RCO Q2_0 · 37.6 GB resident</span></div>
+      <div class="presets">
+        <div class="p active">
+          <div class="p-h"><span class="ic">⚡</span><span class="t">Max Speed</span><span class="act">✓ ACTIVE</span></div>
+          <div class="spec mono">experts auto (all resident)</div>
+          <div class="gain">+ fastest decode</div>
+          <div class="cost">− most RAM</div>
+          <div class="fit">needs ≥ 48G · Hardware: 48G</div>
+        </div>
+        <div class="p">
+          <div class="p-h"><span class="ic">❧</span><span class="t">Low Memory</span><span class="ev">est.</span></div>
+          <div class="spec mono">--expert-memory 16G</div>
+          <div class="gain">+ frees ~16 GB</div>
+          <div class="cost">− slower decode (SSD reads)</div>
+          <div class="fit">needs ≥ 32G · Hardware: 48G</div>
+        </div>
+        <div class="p na">
+          <div class="p-h"><span class="ic">✦</span><span class="t">Max Quality</span></div>
+          <div class="spec mono">Not available for this model</div>
+          <div class="gain">—</div>
+          <div class="cost">—</div>
+          <div class="fit">No loop adapter for Qwen3.8 Flash-Next</div>
+        </div>
+      </div>
+      <div class="foot">Writes this model's profile · lanes (4), window and RAM stay global · applied after Restart Server (⌘R).</div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">Model identity &amp; input</div>
+      <div class="row"><div class="l"><b>Model ID</b><span>Hub id passed to --model</span></div><div class="v mono">ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0</div></div>
+      <div class="row"><div class="l"><b>Model Alias</b><span>Extra name clients can use</span></div><div class="v mono">default</div></div>
+      <div class="row"><div class="l"><b>Reasoning Effort</b><span>Default thinking depth</span></div><div class="v">Model Template</div></div>
+      <div class="row"><div class="l"><b>Language Only</b><span>Skip vision weights</span></div><div class="v">Off</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h2>2 · Qwen4-35B-A3B UD-Q4_K_M loaded</h2>
+  <p class="note">The saved profile has the T3 loop adapter on, so Max Quality shows as ACTIVE. Switching to Max Speed turns the adapter off but keeps its folder.</p>
+  <div class="window">
+    <div class="card isnew">
+      <div class="card-h">Model presets <span class="tag new">new</span>
+        <span class="family"><b>Qwen4-35B-A3B</b> · Unsloth UD-Q4_K_M · 23.7 GB + n-gram table on SSD</span></div>
+      <div class="presets">
+        <div class="p">
+          <div class="p-h"><span class="ic">⚡</span><span class="t">Max Speed</span><span class="ev">est.</span></div>
+          <div class="spec mono">experts auto · loop adapter off</div>
+          <div class="gain">+ fastest decode</div>
+          <div class="cost">− most RAM</div>
+          <div class="fit">needs ≥ 32G · Hardware: 48G</div>
+        </div>
+        <div class="p">
+          <div class="p-h"><span class="ic">❧</span><span class="t">Low Memory</span><span class="ev">est.</span></div>
+          <div class="spec mono">--expert-memory 16G · loop off</div>
+          <div class="gain">+ frees ~8 GB</div>
+          <div class="cost">− slower decode (SSD reads)</div>
+          <div class="fit">needs ≥ 24G · Hardware: 48G</div>
+        </div>
+        <div class="p active">
+          <div class="p-h"><span class="ic">✦</span><span class="t">Max Quality</span><span class="act">✓ ACTIVE</span></div>
+          <div class="spec mono">experts auto · loop adapter on (default_t3)</div>
+          <div class="gain">+ looped reasoning</div>
+          <div class="cost">− ~3 passes through middle layers</div>
+          <div class="fit">needs ≥ 36G · Hardware: 48G</div>
+        </div>
+      </div>
+      <div class="foot">Writes this model's profile · lanes (4), window and RAM stay global · applied after Restart Server (⌘R).</div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h2>3 · Model without a preset table</h2>
+  <p class="note">All three cards muted, so the layout stays the same. Settings below stay as you set them.</p>
+  <div class="window">
+    <div class="card isnew">
+      <div class="card-h">Model presets <span class="tag new">new</span>
+        <span class="family"><b>mlx-community/Qwen3.8-27B-4bit</b> · no presets for this family yet</span></div>
+      <div class="presets">
+        <div class="p na">
+          <div class="p-h"><span class="ic">⚡</span><span class="t">Max Speed</span></div>
+          <div class="spec mono">Not available for this model</div>
+          <div class="gain">—</div>
+          <div class="cost">—</div>
+          <div class="fit">No preset table for this model family</div>
+        </div>
+        <div class="p na">
+          <div class="p-h"><span class="ic">❧</span><span class="t">Low Memory</span></div>
+          <div class="spec mono">Not available for this model</div>
+          <div class="gain">—</div>
+          <div class="cost">—</div>
+          <div class="fit">No preset table for this model family</div>
+        </div>
+        <div class="p na">
+          <div class="p-h"><span class="ic">✦</span><span class="t">Max Quality</span></div>
+          <div class="spec mono">Not available for this model</div>
+          <div class="gain">—</div>
+          <div class="cost">—</div>
+          <div class="fit">No preset table for this model family</div>
+        </div>
+      </div>
+      <div class="foot">Writes this model's profile · lanes (4), window and RAM stay global · applied after Restart Server (⌘R).</div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h2>Preset table: values and evidence</h2>
+  <p class="note">Minimum --max-memory assumes the current 4 lanes. Every "est." needs one benchmark-tab run before it ships as a default.</p>
+  <table>
+    <tr><th>Family</th><th>Preset</th><th>Flags written</th><th>Min --max-memory</th><th>Evidence</th></tr>
+    <tr><td>Flash-Next Q2_0</td><td>Max Speed</td><td class="mono">(server defaults: --expert-memory auto)</td><td class="mono">48G</td><td><span class="tag ok">measured</span> served log 2026-12-12: 32.4 GB experts resident, 60–150 tok/s, 4 lanes</td></tr>
+    <tr><td>Flash-Next Q2_0</td><td>Low Memory</td><td class="mono">--expert-memory 16G</td><td class="mono">32G</td><td><span class="tag warn">est.</span> decode cost unknown</td></tr>
+    <tr><td>Flash-Next Q2_0</td><td>Max Quality</td><td class="mono">—</td><td class="mono">—</td><td><span class="tag warn">n/a</span> no quality setting for this family; muted card</td></tr>
+    <tr><td>Qwen4-35B Q4_K_M</td><td>Max Speed</td><td class="mono">--expert-memory auto, no --loop-adapter</td><td class="mono">32G</td><td><span class="tag warn">est.</span> 23.7 GB weights</td></tr>
+    <tr><td>Qwen4-35B Q4_K_M</td><td>Low Memory</td><td class="mono">--expert-memory 16G, no --loop-adapter</td><td class="mono">24G</td><td><span class="tag warn">est.</span> decode cost unknown</td></tr>
+    <tr><td>Qwen4-35B Q4_K_M</td><td>Max Quality</td><td class="mono">--expert-memory auto --loop-adapter &lt;your folder&gt;</td><td class="mono">36G</td><td><span class="tag warn">est.</span> adapter runs middle layers 2–3× per token with KV and state per pass (splash serve --help); quality gain unmeasured</td></tr>
+  </table>
+  <p class="note" style="margin-top:10px">Presets don't change sampling or reasoning effort: the GGUF's embedded defaults (temp 1.0, top-p 0.95, top-k 20) and the template's xhigh default already apply. Vision stays on; Language Only remains a manual toggle.</p>
+</div>
+</body>
+</html>
