@@ -61,6 +61,54 @@ final class SplashProcess: ObservableObject {
   @Published private(set) var adoptedArgs: [String]?
   /// The `--model` value parsed out of `adoptedArgs`, when there is one.
   var adoptedModel: String? { Self.parseModel(adoptedArgs) }
+  /// The argv of a server **we** launched. `nil` until `start()` runs.
+  @Published private(set) var launchedArgs: [String]?
+
+  /// Flags that change what the running server keeps in memory. Comparing only
+  /// these is what makes "the config says X, the process runs Y" visible.
+  nonisolated static let memoryFlagNames: Set<String> = [
+    "--model", "--max-memory", "--max-context", "--max-concurrent-requests",
+    "--expert-memory", "--ple-memory", "--sparse-kv-memory", "--kv-format",
+    "--state-format", "--weights", "--language-only", "--loop-adapter",
+    "--max-cache-disk",
+  ]
+
+  /// Memory-relevant flags as name → value, from any command line: our own
+  /// `serve …` argv or an adopted `python3 -m server.server …` argv. Handles
+  /// `--flag value`, `--flag=value` and bare boolean flags; non-flag position
+  /// arguments and unrelated flags are ignored. Later duplicates win.
+  nonisolated static func memoryFlags(_ args: [String]) -> [String: String] {
+    var flags: [String: String] = [:]
+    var i = 0
+    while i < args.count {
+      let arg = args[i]
+      guard arg.hasPrefix("--") else {
+        i += 1
+        continue
+      }
+      if let eq = arg.firstIndex(of: "=") {
+        flags[String(arg.prefix(upTo: eq))] = String(arg.suffix(from: arg.index(after: eq)))
+        i += 1
+        continue
+      }
+      if i + 1 < args.count, !args[i + 1].hasPrefix("--") {
+        flags[arg] = args[i + 1]
+        i += 2
+      } else {
+        flags[arg] = ""
+        i += 1
+      }
+    }
+    return flags.filter { memoryFlagNames.contains($0.key) }
+  }
+
+  /// Does the process actually running use the same memory flags as the saved
+  /// config? `nil` when neither the launched nor the adopted command line is
+  /// known (nothing has started yet).
+  var runningMatchesSaved: Bool? {
+    guard let running = launchedArgs ?? adoptedArgs else { return nil }
+    return Self.memoryFlags(running) == Self.memoryFlags(launchArgs)
+  }
 
   /// Pure so the parse is assertable: `--model X` may appear as two argv
   /// entries or as `--model=X`, and a model id may contain dashes, so the
@@ -737,6 +785,7 @@ final class SplashProcess: ObservableObject {
       // Anything recorded about a previous adoption is stale now: this
       // process is ours, and its command line is `launchCommandPreview`.
       adoptedArgs = nil
+      launchedArgs = args
       SplashLog.shared.log(
         "startup_start model=\(config.model) binary=\(binary) port=\(config.port) PATH=\(pathDirs.count) dirs"
       )

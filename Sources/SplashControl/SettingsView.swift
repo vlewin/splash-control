@@ -24,11 +24,11 @@ struct SettingsView: View {
   var onClose: (() -> Void)? = nil
 
   enum SettingsSubTab: String, CaseIterable, Identifiable {
+    case model = "Model"
     case memory = "Memory"
     case compute = "Compute"
     case storage = "Storage"
     case network = "Network"
-    case model = "Model"
     case app = "App"
     case cli = "CLI"
 
@@ -61,18 +61,18 @@ struct SettingsView: View {
 
         switch subTab {
         case .memory:
-          presetsCard
+          MemoryBudgetBar(config: config, stats: stats)
           memoryCard
         case .compute:
           computeCard
         case .storage:
-          streamingCard
           ssdCacheCard
         case .network:
           networkCard
         case .model:
           ModelPresetsCard(config: config)
           modelCard
+          streamingCard
           if SplashConfig.isQwen4Family(config.config.model) {
             loopCard
           }
@@ -590,6 +590,9 @@ struct SettingsView: View {
           .frame(width: 190 * uiScale, alignment: .trailing)
         }
 
+        kvFormatRow
+        stateFormatRow
+
         // Idle Release
         let (idleSub, idleWarn) = idleReleaseSubtitle()
         optionalTextRow(
@@ -623,123 +626,6 @@ struct SettingsView: View {
             Text("Balanced").tag("balanced")
             Text("Deterministic").tag("deterministic")
             Text("Custom").tag("custom")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        // Weights Format (splash 1.7.4+)
-        formRow(
-          "Weights Format",
-          "Original preserves checkpoint precision · Auto quantizes BF16/F16 to Q8_0",
-          help:
-            "How a model's weights load (--weights). original keeps tensors as stored; auto loads BF16 and F16 projections, experts and output head in Q8_0 at roughly half memory. splash 1.7.4+."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: { config.config.weights ?? "original" },
-              set: { config.config.weights = $0 == "original" ? nil : $0 }
-            )
-          ) {
-            Text("Original (Default)").tag("original")
-            Text("Auto (Q8_0 on BF16/F16)").tag("auto")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        // KV Cache Precision. NVFP4 is Qwen4-only and 1.8.0-only: the row is
-        // shown only when both are true, and the value is stored per model.
-        formRow(
-          "KV Cache Precision",
-          "INT8 halves RAM usage · BF16 keeps full precision · NVFP4 is Qwen4-only",
-          help:
-            "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. Stored per model."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: {
-                config.config.kvFormat == "nvfp4"
-                  && !(SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4)
-                  ? "int8" : config.config.kvFormat ?? "int8"
-              },
-              set: { setKVFormat($0 == "int8" ? nil : $0) }
-            )
-          ) {
-            Text("INT8 (Compact, Default)").tag("int8")
-            Text("BF16 (Full Precision)").tag("bf16")
-            if SplashConfig.isQwen4Family(config.config.model), process.supportsNVFP4 {
-              Text("NVFP4 (4-bit, Qwen4)").tag("nvfp4")
-            }
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        // Recurrent State Format (splash 1.3.2+)
-        formRow(
-          "Recurrent State Format",
-          "FP32 default · BF16 halves running-request state RAM",
-          help:
-            "Format for running requests' recurrent state (--state-format). bf16 halves each state's size, doubling how many fit in RAM."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: { config.config.stateFormat ?? "fp32" },
-              set: { config.config.stateFormat = $0 == "fp32" ? nil : $0 }
-            )
-          ) {
-            Text("FP32 (Default)").tag("fp32")
-            Text("BF16 (Half Size)").tag("bf16")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        toggleRow(
-          "PLE File Cache",
-          config.config.pleFileCache
-            ? "On · --ple-file-cache on (splash 1.8.0+)"
-            : "Off · streamed PLE rows read uncached",
-          isOn: $config.config.pleFileCache,
-          help:
-            "Reads an MLX checkpoint's streamed PLE scales and biases through the macOS file cache when memory permits, turning a three-read row into one. Outside --max-memory; dropped under pressure. GGUF rows are uncached either way. Requires splash 1.8.0+."
-        )
-
-        // Cached States (splash 1.7.0+)
-        formRow(
-          "Cached States",
-          "INT8 default · Exact preserves full recurrent state on reuse",
-          help:
-            "Storage format for cached recurrent states (--cached-states). int8 keeps compact INT8 codes; exact retains --state-format precision for exact restores. splash 1.7.0+."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: { config.config.cachedStates ?? "int8" },
-              set: {
-                config.config.cachedStates = $0 == "int8" ? nil : $0
-                syncComputeMode()
-              }
-            )
-          ) {
-            Text("INT8 (Compact, Default)").tag("int8")
-            Text("Exact (Full Precision)").tag("exact")
           }
           .pickerStyle(.menu)
           .controlSize(uiScale.zoomedControlSize(base: .regular))
@@ -816,13 +702,138 @@ struct SettingsView: View {
     }
   }
 
+  private var weightsFormatRow: some View {
+    // Weights Format (splash 1.7.4+)
+    formRow(
+      "Weights Format",
+      "Original preserves checkpoint precision · Auto quantizes BF16/F16 to Q8_0",
+      help:
+        "How a model's weights load (--weights). original keeps tensors as stored; auto loads BF16 and F16 projections, experts and output head in Q8_0 at roughly half memory. splash 1.7.4+."
+    ) {
+      Picker(
+        "",
+        selection: Binding(
+          get: { config.config.weights ?? "original" },
+          set: { config.config.weights = $0 == "original" ? nil : $0 }
+        )
+      ) {
+        Text("Original (Default)").tag("original")
+        Text("Auto (Q8_0 on BF16/F16)").tag("auto")
+      }
+      .pickerStyle(.menu)
+      .controlSize(uiScale.zoomedControlSize(base: .regular))
+      .font(f(size: 13))
+      .labelsHidden()
+      .frame(width: 190 * uiScale, alignment: .trailing)
+    }
+  }
+  private var kvFormatRow: some View {
+    // KV Cache Precision. NVFP4 is Qwen4-only and 1.8.0-only: the row is
+    // shown only when both are true, and the value is stored per model.
+    formRow(
+      "KV Cache Precision",
+      "INT8 halves RAM usage · BF16 keeps full precision · NVFP4 is Qwen4-only",
+      help:
+        "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. Stored per model."
+    ) {
+      Picker(
+        "",
+        selection: Binding(
+          get: {
+            config.config.kvFormat == "nvfp4"
+              && !(SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4)
+              ? "int8" : config.config.kvFormat ?? "int8"
+          },
+          set: { setKVFormat($0 == "int8" ? nil : $0) }
+        )
+      ) {
+        Text("INT8 (Compact, Default)").tag("int8")
+        Text("BF16 (Full Precision)").tag("bf16")
+        if SplashConfig.isQwen4Family(config.config.model), process.supportsNVFP4 {
+          Text("NVFP4 (4-bit, Qwen4)").tag("nvfp4")
+        }
+      }
+      .pickerStyle(.menu)
+      .controlSize(uiScale.zoomedControlSize(base: .regular))
+      .font(f(size: 13))
+      .labelsHidden()
+      .frame(width: 190 * uiScale, alignment: .trailing)
+    }
+  }
+  private var stateFormatRow: some View {
+    // Recurrent State Format (splash 1.3.2+)
+    formRow(
+      "Recurrent State Format",
+      "FP32 default · BF16 halves running-request state RAM",
+      help:
+        "Format for running requests' recurrent state (--state-format). bf16 halves each state's size, doubling how many fit in RAM."
+    ) {
+      Picker(
+        "",
+        selection: Binding(
+          get: { config.config.stateFormat ?? "fp32" },
+          set: { config.config.stateFormat = $0 == "fp32" ? nil : $0 }
+        )
+      ) {
+        Text("FP32 (Default)").tag("fp32")
+        Text("BF16 (Half Size)").tag("bf16")
+      }
+      .pickerStyle(.menu)
+      .controlSize(uiScale.zoomedControlSize(base: .regular))
+      .font(f(size: 13))
+      .labelsHidden()
+      .frame(width: 190 * uiScale, alignment: .trailing)
+    }
+  }
+  private var pleFileCacheRow: some View {
+    toggleRow(
+      "PLE File Cache",
+      config.config.pleFileCache
+        ? "On · --ple-file-cache on (splash 1.8.0+)"
+        : "Off · streamed PLE rows read uncached",
+      isOn: $config.config.pleFileCache,
+      help:
+        "Reads an MLX checkpoint's streamed PLE scales and biases through the macOS file cache when memory permits, turning a three-read row into one. Outside --max-memory; dropped under pressure. GGUF rows are uncached either way. Requires splash 1.8.0+."
+    )
+  }
+  private var cachedStatesRow: some View {
+    // Cached States (splash 1.7.0+)
+    formRow(
+      "Cached States",
+      "INT8 default · Exact preserves full recurrent state on reuse",
+      help:
+        "Storage format for cached recurrent states (--cached-states). int8 keeps compact INT8 codes; exact retains --state-format precision for exact restores. splash 1.7.0+."
+    ) {
+      Picker(
+        "",
+        selection: Binding(
+          get: { config.config.cachedStates ?? "int8" },
+          set: {
+            config.config.cachedStates = $0 == "int8" ? nil : $0
+            syncComputeMode()
+          }
+        )
+      ) {
+        Text("INT8 (Compact, Default)").tag("int8")
+        Text("Exact (Full Precision)").tag("exact")
+      }
+      .pickerStyle(.menu)
+      .controlSize(uiScale.zoomedControlSize(base: .regular))
+      .font(f(size: 13))
+      .labelsHidden()
+      .frame(width: 190 * uiScale, alignment: .trailing)
+    }
+  }
+
   // MARK: - Sub-Tab 3: Storage (Streaming Stores + SSD Prefix Cache)
 
   // Streaming stores (splash 1.4.0+). The engine splits one memory budget
   // between weights, context and these caches; a store smaller than what fits
   // is read from the SSD tier instead of failing.
+
   private var streamingCard: some View {
-    card("Streaming stores (MoE / Flash-Next)") {
+    card("Model memory (weights & streaming)") {
+      weightsFormatRow
       storeRow(
         "Expert RAM", $config.config.expertMemory, placeholder: "16G", allowOff: true,
         live: SettingsValidator.expertAuto(
@@ -956,6 +967,8 @@ struct SettingsView: View {
               .controlSize(uiScale.zoomedControlSize(base: .small))
           }
         }
+        cachedStatesRow
+        pleFileCacheRow
       }
     }
   }

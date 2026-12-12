@@ -437,11 +437,17 @@ public struct StatusDTO: Codable, Equatable {
       /// given model — a floor, not a time series, so it belongs on a chart
       /// as a reference line rather than a plotted series.
       public var memory: ModelMemory?
+      /// splash 1.8.0+: bytes one KV page occupies.
+      public var kvPageBytes: UInt64?
+      /// splash 1.8.0+: tokens one KV page covers.
+      public var kvPageTokens: Int?
       enum CodingKeys: String, CodingKey {
         case modelName = "model_name"
         case maximumContextTokens = "maximum_context_tokens"
         case stateFormat = "state_format"
         case memory
+        case kvPageBytes = "kv_page_bytes"
+        case kvPageTokens = "kv_page_tokens"
       }
     }
 
@@ -480,8 +486,21 @@ public struct StatusDTO: Codable, Equatable {
 
     public struct Budget: Codable, Equatable {
       public var hardBudgetBytes: UInt64?
+      /// splash 1.8.0+: working set the plan wants resident, below the hard
+      /// ceiling in `hardBudgetBytes`.
+      public var recommendedWorkingSetBytes: UInt64?
+      /// splash 1.8.0+: smallest budget the model can run at at all.
+      public var minimumRequiredBytes: UInt64?
+      /// splash 1.8.0+: tokens the KV cache can hold at the planned budget.
+      public var kvCapacityTokens: Int?
+      /// splash 1.8.0+: requests the engine admits at once.
+      public var concurrentRequests: Int?
       enum CodingKeys: String, CodingKey {
         case hardBudgetBytes = "hard_budget_bytes"
+        case recommendedWorkingSetBytes = "recommended_working_set_bytes"
+        case minimumRequiredBytes = "minimum_required_bytes"
+        case kvCapacityTokens = "kv_capacity_tokens"
+        case concurrentRequests = "concurrent_requests"
       }
     }
   }
