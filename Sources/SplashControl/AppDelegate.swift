@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var pollTask: Task<Void, Never>?
   private var lastHealthy: Bool?
   private var lastReady: Bool?
+  private var lastAutoPurge: Date?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     // Creates the log file; logs launch for diagnosis.
@@ -363,6 +364,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if let status {
       let power = await PowerMode.current()
       stats.ingest(status, powerMode: power)
+      // Auto-purge is opt-in: freeing the weights costs a reload on the next
+      // request, so it only fires when macOS is actually short of RAM and the
+      // engine is idle. The 60 s floor stops a repeat on every poll tick.
+      if AutoPurge.shouldPurge(
+        enabled: config.config.autoPurgeOnPressure,
+        pressure: status.memoryPressure,
+        active: stats.hasActiveRequests,
+        released: stats.weightsReleased
+      ), lastAutoPurge == nil || Date().timeIntervalSince(lastAutoPurge ?? Date()) >= 60 {
+        lastAutoPurge = Date()
+        SplashLog.shared.log("auto_purge pressure=\(status.memoryPressure ?? "unknown")")
+        Task { _ = try? await client.releaseMemory(port: port) }
+      }
     }
     // WebUI availability derives from our own --no-webui setting; the app
     // only ever talks to /health and /status, never the root route.

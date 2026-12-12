@@ -601,6 +601,14 @@ struct SettingsView: View {
           help:
             "How long the engine keeps weights in memory without a request. A longer interval keeps the model ready and the memory figure honest; off keeps weights allocated between requests."
         )
+
+        toggleRow(
+          "Free Memory Under Pressure",
+          "Releases the weights when macOS reports memory pressure and no request runs · next request reloads them",
+          isOn: $config.config.autoPurgeOnPressure,
+          help:
+            "Off by default. Uses the same release as the tray's Free Model Memory. Idle Release still frees memory after the idle time."
+        )
       }
     }
   }

@@ -1096,9 +1096,10 @@ check("languageOnly survives a save/load round-trip",
     check("gated: blank idleRelease is dropped",
           SplashProcess.buildLaunchArgs({ var z = gated; z.idleRelease = ""; return z }(),
                                         supports: all).contains("--idle-release"), false)
-    check("gated: default config passes neither",
+    check("gated: default config releases after 15m, no persistent cache",
           SplashProcess.buildLaunchArgs(SplashConfig(), supports: all)
-              .filter { $0 == "--persistent-cache" || $0 == "--idle-release" }, [])
+              .filter { $0 == "--persistent-cache" || $0 == "--idle-release" || $0 == "15m" },
+          ["--idle-release", "15m"])
 
     // `--disable-ane` is splash 1.3.0+: same crash-loop guard, boolean shape.
     let ane: Set<String> = ["--disable-ane"]
@@ -1404,7 +1405,7 @@ check("languageOnly survives a save/load round-trip",
     check("config: idleRelease round-trips", persisted.idleRelease, "2h")
     let legacy = try! JSONDecoder().decode(SplashConfig.self, from: Data(#"{"model":"a/b"}"#.utf8))
     check("config: a pre-1.2.0 file defaults both new keys",
-          [legacy.persistentCache, legacy.idleRelease == nil], [false, true])
+          [legacy.persistentCache, legacy.idleRelease == "15m"], [false, true])
 }
 // MARK: - ModelCatalog
 // The list used to be a hardcoded constant of two IDs, so installing a third
@@ -2529,6 +2530,7 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/MemoryBudget.swift \
   Sources/SplashControl/MemoryBudgetBar.swift \
   Sources/SplashControl/HatchPattern.swift \
+  Sources/SplashControl/AutoPurge.swift \
   Sources/SplashControl/ModelStats.swift \
   Sources/SplashControl/LogsView.swift \
   Sources/SplashControl/LogTextView.swift \
