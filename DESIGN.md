@@ -299,6 +299,28 @@ One horizontal bar is both the readout and the control for `--max-memory`.
 - **Source**: measured `memory_plan` values once the model has loaded, tagged
   `est.` before.
 
+### 2.14 Visual tokens for bars and verdicts
+Mockup CSS classes map one to one to this SwiftUI. Agents copy the SwiftUI
+column; they never re-derive a look from prose.
+
+| Mockup class | Meaning | SwiftUI |
+|---|---|---|
+| `.rb` | bar track | `RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06))`, height 34, segments in an `HStack(spacing: 0)` clipped to it |
+| `.m` | model floor | `Color.primary.opacity(0.18)`, label `.primary` |
+| `.k` (room) | KV room | `Color.accentColor.opacity(0.25)` |
+| `.k` fill | KV demand inside room | overlay `Color.accentColor.opacity(0.6)`, width = demand / room, leading |
+| `.f` | free | track colour, label `.secondary` |
+| `.c` | GPU cap / unusable | `HatchPattern(color: .primary.opacity(0.12))`, label `.tertiary` |
+| spill strip | KV past the budget | 10 pt bar under the track starting at the handle, `HatchPattern(color: .orange.opacity(0.5))`, caption `↳ N GiB spills to SSD` in `.orange` |
+| `.handle` | budget handle | `RoundedRectangle(cornerRadius: 3)` 6×42, `.white` fill, `.stroke(Color.accentColor, lineWidth: 2)`, shadow radius 2 |
+| `.card-h .family` | header trailing slot | same `HStack` as the uppercase title, `Spacer()`, then `.caption` text: bold name + secondary detail |
+| verdict box | one-line outcome | `RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.03))`, padding 8/10, `Verdict:` secondary + outcome bold in success / warning / danger |
+| `.sval` | value chip | monospaced 12, `Color.primary.opacity(0.08)` capsule-rect radius 6 |
+
+`HatchPattern` is one shared `Shape`/`Canvas` drawing 45° stripes, 4 pt on /
+4 pt off; never a flat fill standing in for a hatch. Labels sit inside their
+segment (§ 2.13); a segment under 60 pt drops its label.
+
 ## 3. Do / Don't
 
 **Do** — separate disparate workflows with nested tabs; use uppercase bold
