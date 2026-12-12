@@ -358,6 +358,10 @@ final class BenchmarkEngine: ObservableObject {
   @Published private(set) var selectedRunAt: Date?
   /// Set of installed model IDs chosen to run in the benchmark.
   @Published var selectedModels: Set<String> = []
+  /// The selection the bench chose for the user. Cleared on the first manual
+  /// edit, so a late scan never re-adds a model the user left out.
+  var autoSelected: Set<String>?
+  private var localModelsObserver: NSObjectProtocol?
   /// The selectable presets. Saved presets are gone — `Default` is the only
   /// preset that exists — and the results-side "Re-run with…" still resolves
   /// a legacy run's recorded config ids against this list.
@@ -414,17 +418,38 @@ final class BenchmarkEngine: ObservableObject {
     runs = archive.runs
     if let latest = archive.latest { load(latest) }
     syncAvailableModels()
+    localModelsObserver = NotificationCenter.default.addObserver(
+      forName: ModelCatalog.localModelsDidChange, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.adoptLateModels() }
+    }
   }
 
-  /// Synchronizes selectedModels against the currently installed models in ModelCatalog.
+  deinit {
+    if let localModelsObserver { NotificationCenter.default.removeObserver(localModelsObserver) }
+  }
+
+  /// Synchronizes selectedModels against the currently selectable models in ModelCatalog.
   func syncAvailableModels() {
-    let installed = ModelCatalog.installed()
+    let available = ModelCatalog.selectable()
     if selectedModels.isEmpty {
-      selectedModels = Set(installed)
+      selectedModels = Set(available)
+      autoSelected = selectedModels
     } else {
-      let filtered = selectedModels.intersection(Set(installed))
-      selectedModels = filtered.isEmpty ? Set(installed) : filtered
+      let filtered = selectedModels.intersection(Set(available))
+      selectedModels = filtered.isEmpty ? Set(available) : filtered
     }
+  }
+
+  /// The Hub-cache scan runs in the background, so the launch list names
+  /// only prepared models. Until the user edits the selection, adopt the
+  /// fuller list when it lands.
+  func adoptLateModels() {
+    let available = Set(ModelCatalog.selectable())
+    guard let autoSelected, selectedModels == autoSelected, autoSelected != available
+    else { return }
+    selectedModels = available
+    self.autoSelected = available
   }
 
   // MARK: - Preset editor support
@@ -638,7 +663,7 @@ final class BenchmarkEngine: ObservableObject {
 
   /// Newest run measured at `k`, or nil. `runs` is newest-first, so the first
   /// match is the newest. Pure, so the rule is testable without a live server
-  /// — the same treatment `plan(installed:current:)` gets.
+  /// — the same treatment `plan(installed:selected:)` gets.
   nonisolated static func run(forContextK k: Int, in runs: [BenchHistory]) -> BenchHistory? {
     runs.first { $0.longContextK == k }
   }
@@ -661,20 +686,18 @@ final class BenchmarkEngine: ObservableObject {
   /// The prompt text for a scenario in the current (or loaded) run.
   func promptText(_ id: String) -> String? { runPrompts[id] }
 
-  /// The model in service when the bench starts goes **last**, so the run ends
-  /// on the user's model with no restore step. Ordering is otherwise
-  /// discovery order, which is stable.
+  /// Ordered by display name, matching the setup rows; the engine restores
+  /// the model in service after the run.
   private func buildPlan() -> [String] {
     BenchmarkEngine.plan(
-      installed: ModelCatalog.installed(),
-      selected: selectedModels,
-      current: stats.latest?.instance?.model ?? config.config.model)
+      installed: ModelCatalog.selectable(),
+      selected: selectedModels)
   }
 
   /// The run order of the current selection — the very `buildPlan()` a run
   /// starts with, so the setup's MODELS chips number models in the order the
-  /// run will measure them (the model in service last). Cheap enough to
-  /// recompute per body: a set intersection over the installed list.
+  /// run will measure them. Cheap enough to recompute per body: a set
+  /// intersection and a name sort over the selectable list.
   var plannedModels: [String] { buildPlan() }
 
   /// The settings `model` actually runs with: its per-model profile, else
@@ -710,17 +733,16 @@ final class BenchmarkEngine: ObservableObject {
     return parts.joined(separator: " · ")
   }
 
-  /// Pure so the ordering rule is testable without a live server. The model in
-  /// service goes last, so the run ends on it and no restore step is needed.
-  /// If selected is specified, only installed models in selected are included.
+  /// The models a run measures, in display-name order — the order the setup's
+  /// chips show, so badge numbers and the run cannot disagree. The model in
+  /// service is measured where its name falls; the engine returns to it
+  /// afterwards through `restoreServingModelIfNeeded`.
   nonisolated static func plan(
     installed: [String],
-    selected: Set<String>? = nil,
-    current: String?
+    selected: Set<String>? = nil
   ) -> [String] {
     let pool = selected.map { s in installed.filter { s.contains($0) } } ?? installed
-    guard let current, pool.contains(current) else { return pool }
-    return pool.filter { $0 != current } + [current]
+    return ModelCatalog.sortedByDisplayName(pool)
   }
 
   /// The measurement points of a per-model variant plan, in run order: each
@@ -1135,7 +1157,7 @@ final class BenchmarkEngine: ObservableObject {
       if i == 0 {
         // Force a cold engine for the first point. Setting config.model only
         // restarts when the value actually *changes*, so a single installed
-        // model (or a `current` not in installed) would leave the bench
+        // model would leave the bench
         // measuring an already-warm process. There is no cache-clear endpoint
         // in splash, so a fresh `splash serve` process is the only way to
         // start from an empty KV cache. The forced restart below also applies

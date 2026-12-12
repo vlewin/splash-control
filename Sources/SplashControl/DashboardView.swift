@@ -1201,7 +1201,7 @@ struct DashboardView: View {
   }
 
   private var availableModels: [String] {
-    var ids = (ModelCatalog.installed() + ModelCatalog.localModels().map { $0.id }).sorted()
+    var ids = ModelCatalog.sortedByDisplayName(ModelCatalog.selectable())
     let current = config.config.model
     if !ids.contains(current) {
       ids.insert(current, at: 0)

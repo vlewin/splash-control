@@ -1780,23 +1780,26 @@ for path in CommandLine.arguments.dropFirst() {
 
 // MARK: - Benchmark rules
 do {
-    // The ordering decision: the pre-selected model runs LAST so the run ends
-    // on it and there is no restore step.
+    // The ordering rule: display-name order — the order the setup's chips
+    // show, so badge numbers and the run cannot disagree. The model in
+    // service is measured where its name falls; the engine restores it
+    // after the run.
     let three = ["incoai/Qwen3.6-35B-A3B-Splash",
                  "incoai/Qwen3.8-27B-Splash",
                  "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0"]
-    let p = BenchmarkEngine.plan(installed: three, current: "incoai/Qwen3.8-27B-Splash")
-    check("plan puts the pre-selected model last", p.last, "incoai/Qwen3.8-27B-Splash")
+    // Discovery order is scrambled here; the plan must come back ordered by
+    // display name, not by the order the models were discovered in.
+    let p = BenchmarkEngine.plan(installed: Array(three.reversed()))
+    check("plan orders by display name", p, three)
     check("plan keeps every model", p.count, 3)
     check("plan has no duplicates", Set(p).count, p.count)
-    check("plan preserves discovery order for the rest",
-          Array(p.dropLast()), three.filter { $0 != "incoai/Qwen3.8-27B-Splash" })
-    // A current model that is no longer installed must not be appended.
-    check("unknown current falls back to discovery order",
-          BenchmarkEngine.plan(installed: three, current: "gone/model"), three)
-    check("nil current falls back",
-          BenchmarkEngine.plan(installed: three, current: nil), three)
-    check("single model is its own last", BenchmarkEngine.plan(installed: ["a"], current: "a"), ["a"])
+    // A selected subset is measured in display order too.
+    check("plan respects selection",
+          BenchmarkEngine.plan(installed: Array(three.reversed()),
+                               selected: ["prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0",
+                                          "incoai/Qwen3.8-27B-Splash"]),
+          ["incoai/Qwen3.8-27B-Splash", "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0"])
+    check("single model is its own plan", BenchmarkEngine.plan(installed: ["a"]), ["a"])
 
     // Noncing is what keeps a repeat run off the prefix cache.
     let a = BenchRules.prompts(nonce: "aaa")

@@ -78,6 +78,20 @@ struct ChipFlow: Layout {
   }
 }
 
+/// One model row's hover flag: the row under the pointer draws the 1 pt
+/// ring and sharpens its trailing × (docs/mockups/bench-row-remove.html
+/// § Proposed row states). Each row owns its own flag — only one row can
+/// be under the pointer at a time, so a shared value would read the same.
+private struct ModelRowHover<Content: View>: View {
+  @State private var hovered = false
+  @ViewBuilder var content: (Bool) -> Content
+
+  var body: some View {
+    content(hovered)
+      .onHover { inside in hovered = inside }
+  }
+}
+
 extension BenchSection {
   // MARK: - Model rows
 
@@ -97,23 +111,47 @@ extension BenchSection {
   }
 
   /// One model's row: its chips on a tile (the mockup's `.modelrow`:
-  /// surface-tile, radius `md`, no stroke), wrapping when they outgrow the
-  /// card.
+  /// surface-tile, radius `md`), wrapping when they outgrow the card — with
+  /// the row's remove × at the trailing edge and the hover ring
+  /// (docs/mockups/bench-row-remove.html § Proposed row states).
   private func modelRow(number: Int, model: String) -> some View {
-    ChipFlow(spacing: 8) {
-      modelChip(number: number, model: model)
-      baselineChip(model)
-      ForEach(Array(variantsOf(model).enumerated()), id: \.element.id) { i, preset in
-        variantChip(number: i + 1, model: model, preset: preset) {
-          variantsByModel[model, default: []].removeAll { $0.id == preset.id }
+    ModelRowHover { hovered in
+      HStack(spacing: 8) {
+        ChipFlow(spacing: 8) {
+          modelChip(number: number, model: model)
+          baselineChip(model)
+          ForEach(Array(variantsOf(model).enumerated()), id: \.element.id) { i, preset in
+            variantChip(number: i + 1, model: model, preset: preset) {
+              variantsByModel[model, default: []].removeAll { $0.id == preset.id }
+            }
+          }
+          addVariantChip(model)
         }
+        Spacer(minLength: 8)
+        Button {
+          bench.autoSelected = nil
+          bench.selectedModels.remove(model)
+          variantsByModel[model] = nil
+        } label: {
+          Image(systemName: "xmark")
+            .font(f(size: 10, weight: .bold))
+            .foregroundStyle(hovered ? Color.red : Color.secondary.opacity(0.45))
+            .frame(width: 22, height: 22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Remove \(ModelCatalog.displayName(for: model)) and its variants from the run")
+        .accessibilityLabel("Remove \(ModelCatalog.displayName(for: model)) from the run")
       }
-      addVariantChip(model)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+      .overlay(
+        RoundedRectangle(cornerRadius: 8)
+          .stroke(hovered ? Color.accentColor : Color.clear, lineWidth: 1)
+      )
     }
-    .padding(.horizontal, 10)
-    .padding(.vertical, 8)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
   }
 
   /// The variants a model's row carries, in chip order.
@@ -122,8 +160,9 @@ extension BenchSection {
   }
 
   /// The model's selection chip (DESIGN.md § 2.4): run-order badge on the
-  /// models axis colour, the name in SF Pro — never monospaced, it is a
-  /// label — and the remove control.
+  /// models axis colour and the name in SF Pro — never monospaced, it is a
+  /// label. The chip stands for the whole row, so it carries no × of its
+  /// own; removal lives at the row's trailing edge.
   private func modelChip(number: Int, model: String) -> some View {
     chipShell(stroke: .green.opacity(0.5)) {
       chipBadge("\(number)", fill: .green, ink: .black)
@@ -132,10 +171,6 @@ extension BenchSection {
         .lineLimit(1)
         .truncationMode(.middle)
         .frame(maxWidth: 300 * uiScale, alignment: .leading)
-      removeChipButton {
-        bench.selectedModels.remove(model)
-        variantsByModel[model] = nil
-      }
     }
   }
 
@@ -336,17 +371,20 @@ extension BenchSection {
     )
   }
 
-  /// Adds an installed model the run does not carry yet. Never disabled:
-  /// when every installed model is already in, the chip keeps its full
+  /// Adds a selectable model the run does not carry yet. Never disabled:
+  /// when every selectable model is already in, the chip keeps its full
   /// strength and its menu says so, so the row's shape never changes.
   private var addModelChip: some View {
-    let available = ModelCatalog.installed().filter { !bench.selectedModels.contains($0) }
+    let available = ModelCatalog.sortedByDisplayName(
+      ModelCatalog.selectable()
+    ).filter { !bench.selectedModels.contains($0) }
     return Menu {
       if available.isEmpty {
-        Text("All installed models are in the run")
+        Text("All selectable models are in the run")
       } else {
         ForEach(available, id: \.self) { model in
           Button(ModelCatalog.displayName(for: model)) {
+            bench.autoSelected = nil
             bench.selectedModels.insert(model)
           }
         }
@@ -359,7 +397,7 @@ extension BenchSection {
     .menuIndicator(.hidden)
     .fixedSize()
     .padding(.leading, 2)
-    .help("Adds an installed model to the run. The chip numbers show the run order.")
+    .help("Adds a selectable model to the run. The chip numbers show the run order.")
   }
 
   /// The dashed border-subtle stroke of the add chips (DESIGN.md § 2.4).

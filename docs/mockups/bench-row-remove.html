@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bench row removal · mockup</title>
+<style>
+  :root {
+    --primary: #0A84FF; --secondary: #5E5CE6; --success: #30D158;
+    --warning: #FF9F0A; --danger: #FF453A;
+    --bg: #1c1c1e; --card: #2c2c2e; --tile: #3a3a3c;
+    --text: #f5f5f7; --text2: #98989d; --text3: #6c6c70;
+    --border: rgba(255,255,255,0.08); --hair: rgba(255,255,255,0.06);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 32px; width: 1080px; margin: 0 auto;
+  }
+  h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: var(--text2); margin-bottom: 24px; }
+  code { font-family: ui-monospace, "SF Mono", monospace; font-size: 11.5px; }
+
+  .concept {
+    background: rgba(10,132,255,.08); border: 1px solid rgba(10,132,255,.35);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; font-size: 13px;
+  }
+  .concept b { color: var(--primary); }
+  .concept ul { margin: 8px 0 0 16px; }
+  .concept li { margin-top: 4px; color: var(--text2); }
+  .concept li b { color: var(--text); }
+
+  .recommend {
+    background: rgba(48,209,88,.07); border: 1px solid rgba(48,209,88,.3);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 28px; font-size: 13px;
+  }
+  .recommend .kicker {
+    font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--success);
+    text-transform: uppercase; margin-bottom: 6px;
+  }
+  .recommend p { color: var(--text2); }
+  .recommend b { color: var(--text); }
+
+  .section { margin-bottom: 40px; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+  .section-head h2 { font-size: 16px; }
+  .note { color: var(--text2); font-size: 12px; margin-bottom: 14px; max-width: 920px; }
+  .note b { color: var(--text); }
+  .tag { font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; }
+  .tag.new { background: rgba(10,132,255,.15); color: var(--primary); }
+  .tag.bad { background: rgba(255,69,58,.15); color: var(--danger); }
+
+  .window { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .titlebar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .titlebar .t { color: var(--text2); font-size: 12px; margin-left: 8px; }
+  .winbody { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+
+  /* one model row of the bench */
+  .row {
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(255,255,255,.04); border-radius: 8px;
+    padding: 8px 10px; position: relative;
+    border: 1px solid transparent;
+  }
+  .row.hover { border-color: var(--primary); }
+  .chips { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(255,255,255,.10); border-radius: 8px;
+    padding: 6px 10px; font-size: 12px; border: 1px solid rgba(255,255,255,.06);
+    white-space: nowrap;
+  }
+  .chip.model { border-color: rgba(48,209,88,.5); }
+  .chip.config { border-color: rgba(94,92,230,.5); }
+  .chip.add {
+    border: 1px dashed rgba(255,255,255,.14); background: transparent;
+    color: var(--text2); padding: 6px 10px;
+  }
+  .badge {
+    width: 16px; height: 16px; border-radius: 4px; display: inline-flex;
+    align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums;
+    background: var(--success); color: #000;
+  }
+  .badge.b { background: rgba(255,255,255,.10); color: var(--text3); }
+  .x { color: var(--text3); font-size: 12px; line-height: 1; }
+  .x.hot { color: var(--danger); }
+  .rowx {
+    width: 22px; height: 22px; border-radius: 5px; display: inline-flex;
+    align-items: center; justify-content: center; flex: 0 0 auto;
+    color: var(--text3); font-size: 12px;
+  }
+  .rowx.hover { background: rgba(255,69,58,.12); color: var(--danger); }
+  .rowx.idle { opacity: .45; }
+  .dim { color: var(--text3); font-size: 11px; }
+
+  .states { display: flex; flex-direction: column; gap: 18px; }
+  .state h3 { font-size: 12px; font-weight: 600; color: var(--text2); margin-bottom: 8px; }
+  .states .state { display: block; }
+
+  .alts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .alt { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 14px; }
+  .alt h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+  .alt p { font-size: 12px; color: var(--text2); margin-bottom: 10px; }
+  .alt ul { margin-left: 16px; font-size: 12px; color: var(--text2); }
+  .alt li { margin-top: 3px; }
+  .alt .cost { margin-top: 8px; font-size: 11px; color: var(--text3); }
+  .alt .cost b { color: var(--warning); }
+
+  .table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .table th {
+    text-align: left; font-size: 10px; font-weight: 700; letter-spacing: .04em;
+    color: var(--text2); text-transform: uppercase; padding: 6px 8px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .table td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.04); color: var(--text2); vertical-align: top; }
+  .table td:first-child { color: var(--text); font-family: ui-monospace, "SF Mono", monospace; font-size: 11px; }
+  .table tr:last-child td { border-bottom: none; }
+  .footnote { color: var(--text3); font-size: 11px; margin-top: 10px; max-width: 920px; }
+</style>
+</head>
+<body>
+
+<h1>Bench model row · where the remove control lives</h1>
+<div class="sub">Follow-up to the model-chip screenshot. One row = one model + its Baseline + its variants; the question is which click deletes which unit.</div>
+
+<div class="concept">
+  <b>The scope problem</b>
+  <ul>
+    <li>The × today sits <b>inside the model chip</b>, but its action deletes the <b>whole row</b>: model, Baseline, every variant, and the measured points they stand for. The icon promises the smaller thing.</li>
+    <li>A row can hold several chips that each mean "remove me": a variant chip's × removes one variant. Two removal scopes inside one visual unit need different shapes.</li>
+    <li>The tile is a single object on the page — <b>surface-tile</b>, radius 8 — so it can carry the box-level affordance (hover ring + row ×) the way a list row does in Finder.</li>
+  </ul>
+</div>
+
+<div class="recommend">
+  <div class="kicker">Recommendation</div>
+  <p><b>Move the × out of the model chip to the row's trailing edge, and give the row a hover ring.</b> Hovering anywhere on the row draws the 1 pt <b>primary</b> ring (same treatment as the focused editor); the × then reads full-strength and turns <b>danger</b> on its own hover. Variant chips keep their own × — it removes that variant only. No confirm dialog: removal is a selection change, and "+ add model" undoes it.</p>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Proposed row states</h2><span class="tag new">new</span></div>
+  <div class="note">Same row data in all three states, so only the affordance changes. The × is present at rest (not hover-only) so the row never hides a destructive control behind a guess; it is dimmed to 45 % and sharpens with the row.</div>
+
+  <div class="window">
+    <div class="titlebar">
+      <span class="dot" style="background:#ff5f57"></span>
+      <span class="dot" style="background:#febc2e"></span>
+      <span class="dot" style="background:#28c840"></span>
+      <span class="t">Splash Control — Statistics · Benchmark</span>
+    </div>
+    <div class="winbody">
+      <div class="states">
+
+        <div class="state">
+          <h3>1 · Idle — × dimmed at the row's right edge</h3>
+          <div class="row">
+            <div class="chips">
+              <span class="chip model"><span class="badge">5</span>Qwen3.8 27B 4bit</span>
+              <span class="chip config"><span class="badge b">B</span>Baseline <span class="dim">· kv int8 · ane on</span></span>
+              <span class="chip add">+ variant</span>
+            </div>
+            <span class="rowx idle">✕</span>
+          </div>
+        </div>
+
+        <div class="state">
+          <h3>2 · Row hover — 1 pt primary ring, × full-strength</h3>
+          <div class="row hover">
+            <div class="chips">
+              <span class="chip model"><span class="badge">5</span>Qwen3.8 27B 4bit</span>
+              <span class="chip config"><span class="badge b">B</span>Baseline <span class="dim">· kv int8 · ane on</span></span>
+              <span class="chip add">+ variant</span>
+            </div>
+            <span class="rowx">✕</span>
+          </div>
+        </div>
+
+        <div class="state">
+          <h3>3 · × hover — danger, soft red fill, row ring stays</h3>
+          <div class="row hover">
+            <div class="chips">
+              <span class="chip model"><span class="badge">5</span>Qwen3.8 27B 4bit</span>
+              <span class="chip config"><span class="badge b">B</span>Baseline <span class="dim">· kv int8 · ane on</span></span>
+              <span class="chip add">+ variant</span>
+            </div>
+            <span class="rowx hover">✕</span>
+          </div>
+        </div>
+
+        <div class="state">
+          <h3>4 · A variant chip keeps its own × — removes that variant only</h3>
+          <div class="row">
+            <div class="chips">
+              <span class="chip model"><span class="badge">5</span>Qwen3.8 27B 4bit</span>
+              <span class="chip config"><span class="badge b">B</span>Baseline <span class="dim">· kv int8 · ane on</span></span>
+              <span class="chip config"><span class="badge" style="background:var(--secondary);color:#fff">1</span>kv nvfp4 <span class="x hot">✕</span></span>
+              <span class="chip add">+ variant</span>
+            </div>
+            <span class="rowx idle">✕</span>
+          </div>
+          <div class="footnote">Two × marks, two scopes: the chip's × removes the variant (10-20 min point), the row's × removes the model and everything under it. The position carries the meaning — inside = this chip, edge = this row.</div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Rejected alternatives</h2></div>
+  <div class="alts">
+    <div class="alt">
+      <h3>× stays inside the model chip <span class="tag bad">today</span></h3>
+      <p>Icon scope says "remove this chip", action removes the row.</p>
+      <ul>
+        <li>Cheap: no layout change.</li>
+        <li>A user who hovered the × expecting to drop the name instead loses the model's variants too.</li>
+        <li>Two removal scopes look identical.</li>
+      </ul>
+      <div class="cost">Cost: <b>wrong promise</b>, not extra code.</div>
+    </div>
+
+    <div class="alt">
+      <h3>Whole model chip click removes</h3>
+      <p>Any click on the name/badge removes the row.</p>
+      <ul>
+        <li>No target to read as destructive; selection chips elsewhere are not buttons.</li>
+        <li>Clicking a long truncated name to inspect it would delete the row.</li>
+        <li>Keyboard/VoiceOver still needs an explicit Remove action.</li>
+      </ul>
+      <div class="cost">Cost: <b>accidental removal</b>; the chip has no other click action to justify it.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>What changes</h2></div>
+  <table class="table">
+    <tr><th>File</th><th>Change</th></tr>
+    <tr><td>BenchSetupView.swift</td><td>`modelRow` becomes a small view with `@State private var hovering`; the tile gets the primary 1 pt ring on hover, and an `HStack` places the remove button at the trailing edge. `modelChip` loses its trailing ×.</td></tr>
+    <tr><td>DESIGN.md § 2.4</td><td>One bullet: a chip that stands for more than itself (the model chip) carries no ×; its row carries the remove control at the trailing edge, ring on hover, danger on button hover.</td></tr>
+    <tr><td>Accessibility</td><td>Row button gets `.help("Remove <model> and its variants from the run")` and an accessibility label; variant × stays "Remove variant".</td></tr>
+  </table>
+  <div class="footnote">No config, no bench engine, no data-model change: the remove action is the same three lines, moved one level up. Screenshot gate: Statistics → Benchmark at 100 %, row idle + row hover.</div>
+</div>
+
+</body>
+</html>

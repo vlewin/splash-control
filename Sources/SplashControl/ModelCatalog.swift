@@ -80,6 +80,9 @@ enum ModelCatalog {
       SplashLog.shared.log(
         "local_models_scanned path=\(root.path) servable=\(models.count)")
       local.withLock { $0 = LocalCache(models: models, at: Date(), scanning: false) }
+      await MainActor.run {
+        NotificationCenter.default.post(name: ModelCatalog.localModelsDidChange, object: nil)
+      }
     }
   }
 
@@ -107,6 +110,27 @@ enum ModelCatalog {
     let ids = scan()
     cache.withLock { $0 = Cache(ids: ids, at: Date()) }
     return ids
+  }
+
+  /// Posted after the background Hub-cache scan finishes. Views that seeded
+  /// their list before it ran adopt the models it found.
+  static let localModelsDidChange = Notification.Name("ModelCatalog.localModelsDidChange")
+
+  /// Every model a picker may offer: prepared models plus validated MLX
+  /// folders in the Hub cache. One list, so the Live menu, the bench and the
+  /// run plan cannot disagree about what is selectable.
+  static func selectable() -> [String] {
+    (installed() + localModels().map(\.id)).sorted()
+  }
+
+  /// Model ids ordered by the label a picker shows, never by raw id: sorting
+  /// by id groups every `mlx-community/...` row before `ornith-ai/...` and
+  /// hides the displayed order from the user.
+  static func sortedByDisplayName(_ ids: [String]) -> [String] {
+    ids.sorted {
+      displayName(for: $0).localizedStandardCompare(displayName(for: $1))
+        == .orderedAscending
+    }
   }
 
   /// Backstop so a stale list is impossible even where the watch cannot run

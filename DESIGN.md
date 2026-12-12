@@ -144,7 +144,11 @@ removes (benchmark models, configs, variants):
   configs/variants `secondary`); a baseline/fixed chip uses `border-subtle`.
 - Leading order badge: 16 × 16 pt, radius `sm`, filled with the axis colour,
   `chipBadge` type; the baseline badge reads "B" on `text-tertiary`.
-- Trailing × in `text-tertiary`; removes from the current selection only.
+- Trailing × in `text-tertiary`; removes from the current selection only. A chip
+  that stands for more than itself carries no ×: the benchmark model chip
+  leaves removal to its row, whose trailing × sits outside the chips and turns
+  `danger` while the row is hovered; the row draws a 1 pt `primary` ring on
+  hover.
 - Changed values inside a chip use `warning` semibold; held values
   `text-tertiary`.
 - The add affordance is a chip of the same size with a dashed `border-subtle`
