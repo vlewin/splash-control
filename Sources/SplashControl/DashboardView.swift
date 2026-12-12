@@ -1260,6 +1260,13 @@ struct DashboardView: View {
       }
       Divider()
       Button {
+        UserDefaults.standard.set(
+          SettingsView.SettingsSubTab.model.rawValue, forKey: SettingsView.subTabDefaultsKey)
+        navigation.selectedTab = 4
+      } label: {
+        Label("Use Model ID…", systemImage: "character.cursor.ibeam")
+      }
+      Button {
         NSWorkspace.shared.open(ModelCatalog.modelsRoot)
       } label: {
         Label("Reveal Models in Finder", systemImage: "folder")

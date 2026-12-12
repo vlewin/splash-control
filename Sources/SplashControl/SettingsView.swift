@@ -35,11 +35,14 @@ struct SettingsView: View {
     var id: String { rawValue }
   }
 
-  @AppStorage("settings_subtab_v2") private var subTab: SettingsSubTab = .memory
+  static let subTabDefaultsKey = "settings_subtab_v2"
+  @AppStorage(SettingsView.subTabDefaultsKey) private var subTab: SettingsSubTab = .memory
   @State private var copiedEndpoint = false
   @State private var extraArgsFocused = false
   @State private var envFocused = false
   @State private var hostsFocused = false
+  @State private var modelIdDraft: String = ""
+  @FocusState private var modelIdFocused: Bool
 
   // Effective server defaults, shown in inline placeholders.
   private let defMaxMemory = "58G"  // auto resolves to 58G on a 64 GiB Mac
@@ -1114,9 +1117,40 @@ struct SettingsView: View {
 
   // MARK: - Sub-Tab 5: Model & Input
 
+  private func commitModelId() {
+    let id = modelIdDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !id.isEmpty else {
+      modelIdDraft = config.config.model
+      return
+    }
+    guard id != config.config.model else { return }
+    config.setModel(id)
+  }
+
+  private var modelIdRow: some View {
+    formRow(
+      "Model ID",
+      "Hub id passed to --model · resolved from the Hub cache",
+      help:
+        "The cache is the one CLI → Environment Variables points at (HF_HUB_CACHE or HF_HOME). Not a folder path. Setting an id clears the local model folder; splash reports at Start Server whether it can serve the id. Blank keeps the menu selection."
+    ) {
+      TextField("mlx-community/Qwen3.8-27B-4bit", text: $modelIdDraft)
+        .zoomField()
+        .frame(width: 360 * uiScale, alignment: .trailing)
+        .focused($modelIdFocused)
+        .onSubmit(commitModelId)
+        .onChange(of: modelIdFocused) { _, focused in
+          if !focused { commitModelId() }
+        }
+    }
+    .onAppear { modelIdDraft = config.config.model }
+  }
+
   private var modelCard: some View {
     card("Model identity & input") {
       VStack(alignment: .leading, spacing: 10) {
+        modelIdRow
+
         optionalTextRow(
           "Model Alias", "Extra name clients can use instead of the model id · blank = none",
           placeholder: "default", field: $config.config.servedModelName,

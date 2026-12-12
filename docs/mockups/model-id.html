@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Model id entry · mockup</title>
+<style>
+  :root {
+    --primary: #0A84FF; --secondary: #5E5CE6; --success: #30D158;
+    --warning: #FF9F0A; --danger: #FF453A;
+    --bg: #1c1c1e; --card: #2c2c2e; --tile: #3a3a3c;
+    --text: #f5f5f7; --text2: #98989d; --text3: #6c6c70;
+    --border: rgba(255,255,255,0.08); --hair: rgba(255,255,255,0.06);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 32px; width: 1080px; margin: 0 auto;
+  }
+  h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: var(--text2); margin-bottom: 24px; }
+  code { font-family: ui-monospace, "SF Mono", monospace; font-size: 11.5px; }
+
+  .concept {
+    background: rgba(10,132,255,.08); border: 1px solid rgba(10,132,255,.35);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; font-size: 13px;
+  }
+  .concept b { color: var(--primary); }
+  .concept ul { margin: 8px 0 0 16px; }
+  .concept li { margin-top: 4px; color: var(--text2); }
+  .concept li b { color: var(--text); }
+
+  .recommend {
+    background: rgba(48,209,88,.07); border: 1px solid rgba(48,209,88,.3);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 28px; font-size: 13px;
+  }
+  .recommend .kicker {
+    font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--success);
+    text-transform: uppercase; margin-bottom: 6px;
+  }
+  .recommend p { color: var(--text2); }
+  .recommend b { color: var(--text); }
+
+  .section { margin-bottom: 44px; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+  .section-head h2 { font-size: 16px; }
+  .note { color: var(--text2); font-size: 12px; margin-bottom: 14px; max-width: 920px; }
+  .note b { color: var(--text); }
+  .tag {
+    font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    padding: 2px 8px; border-radius: 999px; text-transform: uppercase;
+  }
+  .tag.new { background: rgba(10,132,255,.15); color: var(--primary); }
+  .tag.warn { background: rgba(255,159,10,.15); color: var(--warning); }
+  .tag.bad { background: rgba(255,69,58,.15); color: var(--danger); }
+  .tag.ok { background: rgba(48,209,88,.15); color: var(--success); }
+
+  .window { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .titlebar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .titlebar .t { color: var(--text2); font-size: 12px; margin-left: 8px; }
+  .winbody { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+
+  .segmented {
+    align-self: center; display: flex; background: var(--tile);
+    border-radius: 8px; padding: 2px; width: 580px; margin: 4px 0 8px;
+  }
+  .seg {
+    flex: 1; text-align: center; font-size: 11.5px; padding: 4px 0;
+    border-radius: 6px; color: var(--text2); white-space: nowrap;
+  }
+  .seg.on { background: rgba(255,255,255,.14); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+
+  .card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 12px; }
+  .card-title {
+    font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--text2);
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+
+  .row { display: flex; align-items: center; gap: 12px; }
+  .row .grow { flex: 1; min-width: 0; }
+  .row-title { font-size: 13px; font-weight: 500; color: var(--text); }
+  .row-sub { font-size: 11px; color: var(--text3); margin-top: 2px; }
+  .textfield {
+    width: 240px; background: rgba(255,255,255,.05); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 12px; color: var(--text);
+    font-family: ui-monospace, "SF Mono", monospace;
+  }
+  .textfield.placeholder { color: var(--text3); }
+  .textfield.wide { width: 360px; }
+
+  .fieldblock { display: flex; flex-direction: column; gap: 4px; }
+  .fieldlabel { font-size: 13px; font-weight: 500; }
+  .fieldsub { font-size: 11px; color: var(--text3); }
+  .editor {
+    background: rgba(255,255,255,.03); border: 1px solid var(--hair);
+    border-radius: 6px; padding: 6px; min-height: 28px;
+  }
+  .editor pre {
+    font: 12px/1.5 ui-monospace, "SF Mono", monospace; color: var(--text);
+    white-space: pre-wrap; margin: 0;
+  }
+  .editor.placeholder pre { color: var(--text3); }
+  .editor.focused { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+
+  .newbox { border: 1.5px dashed rgba(10,132,255,.55); border-radius: 10px; padding: 10px; position: relative; }
+  .newbox > .badge {
+    position: absolute; top: -9px; right: 10px; background: var(--card);
+    font-size: 9px; font-weight: 700; letter-spacing: .08em; color: var(--primary);
+    padding: 0 6px; text-transform: uppercase;
+  }
+
+  .hint { font-size: 11px; color: var(--text3); }
+  .hint b { color: var(--text2); font-weight: 500; }
+  .warnline { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--warning); }
+  .divider { height: 1px; background: var(--hair); opacity: .6; }
+
+  /* menu */
+  .menu {
+    background: rgba(44,44,46,.98); border: 1px solid var(--border); border-radius: 8px;
+    padding: 4px; width: 340px; box-shadow: 0 12px 28px rgba(0,0,0,.5);
+  }
+  .menu .label {
+    font-size: 10px; font-weight: 700; letter-spacing: .06em; color: var(--text3);
+    text-transform: uppercase; padding: 5px 8px 3px;
+  }
+  .mi {
+    display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+    border-radius: 5px; font-size: 12.5px; color: var(--text);
+  }
+  .mi .ck { width: 14px; color: var(--text); }
+  .mi .dim { color: var(--text3); font-size: 11px; }
+  .mi.on { background: var(--primary); color: #fff; }
+  .mi.on .dim { color: rgba(255,255,255,.75); }
+  .mi.hover { background: rgba(255,255,255,.08); }
+  .menu .sep { height: 1px; background: var(--hair); margin: 4px 6px; }
+
+  .states { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .state { display: flex; flex-direction: column; gap: 8px; }
+  .state h3 { font-size: 13px; font-weight: 600; }
+
+  .alts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .alt { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 14px; }
+  .alt h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+  .alt p { font-size: 12px; color: var(--text2); margin-bottom: 8px; }
+  .alt ul { margin-left: 16px; font-size: 12px; color: var(--text2); }
+  .alt li { margin-top: 3px; }
+  .alt .cost { margin-top: 8px; font-size: 11px; color: var(--text3); }
+  .alt .cost b { color: var(--warning); }
+
+  .table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .table th {
+    text-align: left; font-size: 10px; font-weight: 700; letter-spacing: .04em;
+    color: var(--text2); text-transform: uppercase; padding: 6px 8px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .table td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.04); color: var(--text2); vertical-align: top; }
+  .table td:first-child { color: var(--text); font-family: ui-monospace, "SF Mono", monospace; font-size: 11px; }
+  .table tr:last-child td { border-bottom: none; }
+  .footnote { color: var(--text3); font-size: 11px; margin-top: 10px; max-width: 920px; }
+</style>
+</head>
+<body>
+
+<h1>Choosing a model that lives in the external HF cache</h1>
+<div class="sub">Follow-up to issue #84 / PR #89. The env block made splash read the external cache; this is how the app lets you pick a model from it. Dark theme, tokens from DESIGN.md.</div>
+
+<div class="concept">
+  <b>Why this is still open — observed, not assumed</b>
+  <ul>
+    <li>With <code>HF_HOME=/Volumes/Models/huggingface</code> set, the scan now reaches that folder: log line <code>local_models_scanned path=…/huggingface/hub servable=0</code>. The server can read it; the menu still shows nothing new.</li>
+    <li>Cause: <code>ModelCatalog.scanLocal()</code> ignores every <code>models--*</code> directory (line ~182). Those are exactly the Hub cache entries.</li>
+    <li>MLX entries <i>can</i> be checked: <code>model-check mlx-affine none &lt;config.json&gt;</code> returns the family. GGUF snapshots cannot — the snapshot root has no <code>config.json</code>, and the gguf check needs a config plus a file path.</li>
+    <li>So a menu of cache entries would either hide GGUF models or list them unverified. An id typed by the user needs no check: the server already refuses what it cannot serve, at Start Server, with a real message.</li>
+  </ul>
+</div>
+
+<div class="recommend">
+  <div class="kicker">Recommendation · Option A</div>
+  <p><b>Add a “Model ID” field to Settings → Model, above Model Alias.</b> Typed id goes to <code>--model</code>; <code>modelDir</code> is cleared so splash resolves it from the configured Hub cache. The Live menu already inserts a configured-but-uninstalled model first (<code>DashboardView.availableModels</code>), so no menu change is needed.
+  One config field, one Settings row, one setter branch, three asserts. GGUF support falls out of the server, not out of our validation.</p>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Option A · Model ID in Settings → Model</h2><span class="tag new">recommended</span></div>
+  <div class="note">Placed directly above Model Alias: id is the identity, alias is a second name for it. The subtitle names the source of truth (<b>Hub cache</b>), so nobody expects Finder's Models folder to hold it. A stray <code>--model-dir</code> would shadow the cache lookup, so setting an id clears it; the field says so.</div>
+
+  <div class="window">
+    <div class="titlebar">
+      <span class="dot" style="background:#ff5f57"></span>
+      <span class="dot" style="background:#febc2e"></span>
+      <span class="dot" style="background:#28c840"></span>
+      <span class="t">Splash Control — Settings</span>
+    </div>
+    <div class="winbody">
+      <div class="segmented">
+        <div class="seg">Memory</div><div class="seg">Compute</div><div class="seg">Storage</div>
+        <div class="seg">Network</div><div class="seg on">Model</div><div class="seg">App</div>
+        <div class="seg">CLI</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Model identity &amp; input</div>
+        <div class="stack">
+          <div class="newbox">
+            <span class="badge">new</span>
+            <div class="row">
+              <div class="grow">
+                <div class="row-title">Model ID</div>
+                <div class="row-sub">Hub id passed to <b>--model</b> · resolved from the Hub cache</div>
+                <div class="row-sub">Blank = pick from Installed Models · setting an id clears the local model folder</div>
+              </div>
+              <div class="textfield wide">Abiray/Qwen3.6-35B-A3B-heretic-GGUF:Q3_K_M</div>
+            </div>
+            <div class="hint" style="margin-top:8px">Not a folder path · splash reports whether it can serve this id when the server starts</div>
+          </div>
+
+          <div class="row">
+            <div class="grow">
+              <div class="row-title">Model Alias</div>
+              <div class="row-sub">Extra name clients can use instead of the model id · blank = none</div>
+            </div>
+            <div class="textfield placeholder">default</div>
+          </div>
+
+          <div class="row">
+            <div class="grow">
+              <div class="row-title">Announce Alias</div>
+              <div class="row-sub">Report the alias first in /v1/models and replies (--announce-served-name)</div>
+            </div>
+            <div class="textfield placeholder">Off</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Live · header after saving</div>
+        <div class="row">
+          <div class="grow">
+            <div class="row-title">Qwen3.6-35B-A3B-heretic-GGUF:Q3_K_M <span class="tag warn">waiting to start</span></div>
+            <div class="row-sub">Configured model · served from the Hub cache on the external volume</div>
+          </div>
+          <div class="textfield wide" style="width:260px">Qwen3.6-35B-A3B-heretic… ▾</div>
+        </div>
+        <div class="hint" style="margin-top:8px">The menu shows the configured id first even though no local folder matches it — this already works today.</div>
+      </div>
+    </div>
+  </div>
+  <div class="footnote">Empty state: field blank, identical to today. Invalid shape (no <code>/</code>, ends in <code>.gguf</code>, starts with <code>/</code>) gets an inline warning only — saving is still allowed, because a local mirror can use ids the Hub never saw.</div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Option B · “Use Model ID…” in the Live menu</h2><span class="tag warn">alternative</span></div>
+  <div class="note">Same config write, reached from the dropdown. Costs a modal input dialog and a second place to learn the Hub-cache rule; gains proximity for people who never open Settings.</div>
+
+  <div class="states">
+    <div class="state">
+      <h3>Menu with the extra row</h3>
+      <div class="menu">
+        <div class="label">Installed Models</div>
+        <div class="mi on"><span class="ck">✓</span> Qwen3.8-27B-4bit</div>
+        <div class="mi"><span class="ck"></span> Qwen3.6-35B-A3B-8bit</div>
+        <div class="mi"><span class="ck"></span> Flint-4bit</div>
+        <div class="sep"></div>
+        <div class="mi hover"><span class="ck">✎</span> Use Model ID…</div>
+        <div class="mi"><span class="ck">◎</span> Reveal Models in Finder</div>
+        <div class="mi"><span class="ck">⚙</span> Configure in Settings…</div>
+      </div>
+      <div class="hint">New row sits under the installed list, before the Finder/Settings actions.</div>
+    </div>
+
+    <div class="state">
+      <h3>Dialog it opens</h3>
+      <div class="card" style="padding:14px;width:340px">
+        <div style="font-size:13px;font-weight:600;margin-bottom:4px">Use Model ID</div>
+        <div style="font-size:11px;color:var(--text2);margin-bottom:10px">
+          A Hugging Face id, resolved from the Hub cache your environment variables point at.
+        </div>
+        <div class="editor"><pre>Abiray/Qwen3.6-35B-A3B-heretic-GGUF:Q3_K_M</pre></div>
+        <div class="hint" style="margin:6px 0 12px">Example format: <b>owner/repo:QUANT</b></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;font-size:12px">
+          <span class="copybtn" style="padding:4px 10px">Cancel</span>
+          <span class="copybtn" style="padding:4px 10px;background:var(--primary);color:#fff">Use Model</span>
+        </div>
+      </div>
+      <div class="hint">Switching while decoding keeps the existing confirmation alert.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Option C · List Hub-cache models in the menu</h2><span class="tag bad">rejected</span></div>
+  <div class="note">What the reporter probably pictured. It works for MLX and fails for GGUF: the snapshot has no <code>config.json</code>, so the row is either hidden or a guess. Showing both kinds with different confidence in one menu teaches users the wrong thing about which ids work.</div>
+
+  <div class="states">
+    <div class="state">
+      <h3>What the menu would have to show</h3>
+      <div class="menu" style="width:100%">
+        <div class="label">Hub cache · 3 entries</div>
+        <div class="mi"><span class="ck">✓</span> <div><div>Qwen3.8-27B-4bit</div><div class="dim">mlx-community · verified</div></div></div>
+        <div class="mi"><span class="ck">?</span> <div><div>Abiray/Qwen3.6-35B-A3B-heretic-GGUF</div><div class="dim">gguf · no config.json — cannot verify</div></div></div>
+        <div class="mi"><span class="ck">?</span> <div><div>someone/Inkling-2-Mini-GGUF</div><div class="dim">gguf · no config.json — cannot verify</div></div></div>
+      </div>
+      <div class="hint">Two of three rows are unverified. “?” is not a state a menu row can carry well.</div>
+    </div>
+
+    <div class="state">
+      <h3>Why it fails</h3>
+      <ul style="margin-left:16px;font-size:12px;color:var(--text2);line-height:1.7">
+        <li>Raw GGUF snapshot dirs have no top-level <code>config.json</code>.</li>
+        <li>The gguf check needs a config path <i>and</i> a model path.</li>
+        <li>Model family lives in <code>.resolved/&lt;hash&gt;/</code>, written by splash itself — not present before first use.</li>
+        <li>Cache layout is an implementation detail of <code>huggingface_hub</code>; we would own a fragile parser.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Also rejected · model browser window</h2></div>
+  <div class="note">A table of every cache entry, sizes, downloads, delete buttons. Answers a different job (cache housekeeping) and turns a menu-bar controller into a download manager. Out of scope for #84.</div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Three paths, kept apart</h2></div>
+  <table class="table">
+    <tr><th>Setting</th><th>Holds</th><th>Set by</th></tr>
+    <tr><td>HF_HUB_CACHE / HF_HOME</td><td>Root of the Hugging Face download cache — many models, hub layout</td><td>CLI → Environment Variables</td></tr>
+    <tr><td>--model &lt;id&gt;</td><td>Which model to serve, by Hub id or local folder name</td><td>Live menu, or new Model ID field</td></tr>
+    <tr><td>--model-dir</td><td>One local model folder — plain files, not a cache</td><td>Existing local-model selection only</td></tr>
+  </table>
+  <div class="footnote">The Model ID field writes <code>--model</code> and clears <code>--model-dir</code>; the environment block only decides where splash looks the id up.</div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>What changes</h2></div>
+  <table class="table">
+    <tr><th>File</th><th>Option A</th><th>Option B</th></tr>
+    <tr><td>Config.swift</td><td>no new key — <code>model</code> already exists</td><td>same</td></tr>
+    <tr><td>ConfigStore</td><td><code>setModel</code> already clears <code>modelDir</code> when the id is not a local folder; verify it covers ids with <code>:</code></td><td>same</td></tr>
+    <tr><td>SettingsView.swift</td><td>one <code>optionalTextRow</code> + two hints</td><td>none</td></tr>
+    <tr><td>DashboardView.swift</td><td>none</td><td>one menu item + one <code>NSAlert</code> with a text field</td></tr>
+    <tr><td>check_core.sh</td><td>id reaches <code>--model</code> · modelDir cleared · release path preserved</td><td>same three</td></tr>
+  </table>
+  <div class="footnote">Either way, the screenshot gate is Settings → Model (A) or the open menu + dialog (B), plus a <code>make verify</code> run and a live Start Server against the external cache.</div>
+</div>
+
+</body>
+</html>
