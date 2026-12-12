@@ -501,3 +501,13 @@ func newServeFlagDefaults() throws {
   #expect(!cfg.strictThinking)
   #expect(!cfg.pleFileCache)
 }
+
+@Test("disk tier: unset is Auto and enabled; 0, off and empty disable it")
+func diskTierEnabledTreatsNilAsAuto() {
+  #expect(SettingsValidator.diskTierEnabled(nil))
+  #expect(SettingsValidator.diskTierEnabled("auto"))
+  #expect(SettingsValidator.diskTierEnabled("48G"))
+  #expect(!SettingsValidator.diskTierEnabled("0"))
+  #expect(!SettingsValidator.diskTierEnabled("off"))
+  #expect(!SettingsValidator.diskTierEnabled(""))
+}

@@ -1783,7 +1783,8 @@ enum SettingsValidator {
   }
 
   static func diskTier(_ value: String?) -> Verdict? {
-    guard let value, !value.isEmpty, value != "0", value.lowercased() != "off" else {
+    let value = value ?? "auto"  // nil is what the picker shows as Auto
+    guard !value.isEmpty, value != "0", value.lowercased() != "off" else {
       return Verdict(ok: true, text: "Disabled — cached KV pages stay in memory")
     }
     if value.lowercased() == "auto" {
@@ -1801,7 +1802,9 @@ enum SettingsValidator {
   /// non-zero tier: with none, the setting is inert, so its control is
   /// disabled rather than quietly accepting a value that does nothing.
   static func diskTierEnabled(_ value: String?) -> Bool {
-    guard let value, !value.isEmpty, value != "0", value.lowercased() != "off" else { return false }
+    // nil is what the picker shows as Auto: splash's default tier, which is on.
+    guard let value else { return true }
+    guard !value.isEmpty, value != "0", value.lowercased() != "off" else { return false }
     if value.lowercased() == "auto" { return true }
     return memory(value, physical: nil)?.ok ?? false
   }
