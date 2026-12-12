@@ -71,6 +71,7 @@ struct SettingsView: View {
         case .network:
           networkCard
         case .model:
+          ModelPresetsCard(config: config)
           modelCard
           if SplashConfig.isQwen4Family(config.config.model) {
             loopCard

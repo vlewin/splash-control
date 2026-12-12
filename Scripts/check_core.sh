@@ -2524,6 +2524,8 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/Config.swift \
   Sources/SplashControl/ScaledFonts.swift \
   Sources/SplashControl/ModelCatalog.swift \
+  Sources/SplashControl/ModelPreset.swift \
+  Sources/SplashControl/ModelPresetsCard.swift \
   Sources/SplashControl/ModelStats.swift \
   Sources/SplashControl/LogsView.swift \
   Sources/SplashControl/LogTextView.swift \
