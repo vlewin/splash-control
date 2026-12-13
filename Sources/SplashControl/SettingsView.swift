@@ -565,23 +565,17 @@ struct SettingsView: View {
           help:
             "Maximum requests the engine runs at once (--max-concurrent-requests, 1 to 8). More lanes serve more clients together at slightly higher per-lane state memory. splash 1.7.1+."
         ) {
-          Picker(
-            "",
+          SelectField(
             selection: Binding(
               get: { config.config.maxConcurrentRequests ?? 0 },
               set: { config.config.maxConcurrentRequests = $0 == 0 ? nil : $0 }
-            )
-          ) {
-            Text("Default (4)").tag(0)
-            ForEach(Array(SplashConfig.maxConcurrentRequestsRange), id: \.self) { n in
-              Text("\(n) \(n == 1 ? "lane" : "lanes")").tag(n)
-            }
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .controlWidth(.l, scale: uiScale)
+            ),
+            options: [("Default (4)", 0)]
+              + SplashConfig.maxConcurrentRequestsRange.map { n in
+                let label = "\(n) \(n == 1 ? "lane" : "lanes")"
+                return (label, n)
+              }
+          )
         }
 
         kvFormatRow
@@ -618,22 +612,17 @@ struct SettingsView: View {
           help:
             "A quality/parity choice, not a hardware tier. Balanced uses server defaults, so activations and verification stay auto and cached states stay compact. Deterministic sets bf16 activations, verifies all draft rows and keeps exact cached states — reproducible output, but pair it with a fresh cache directory."
         ) {
-          Picker(
-            "",
+          SelectField(
             selection: Binding(
               get: { config.config.computeMode },
               set: { applyComputeMode($0) }
-            )
-          ) {
-            Text("Balanced").tag("balanced")
-            Text("Deterministic").tag("deterministic")
-            Text("Custom").tag("custom")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .controlWidth(.l, scale: uiScale)
+            ),
+            options: [
+              ("Balanced", "balanced"),
+              ("Deterministic", "deterministic"),
+              ("Custom", "custom"),
+            ]
+          )
         }
 
         // Activations (splash 1.6.1+; model-dependent default in 1.7.4+)
@@ -642,25 +631,20 @@ struct SettingsView: View {
           help:
             "Passed as --activations. Server default chooses BF16 for Inkling-2 and auto (INT8 on M5+ where faster) for other models; choose bf16 for parity runs. splash 1.6.1+."
         ) {
-          Picker(
-            "",
+          SelectField(
             selection: Binding(
               get: { config.config.activations ?? "" },
               set: {
                 config.config.activations = $0.isEmpty ? nil : $0
                 syncComputeMode()
               }
-            )
-          ) {
-            Text("Default (Server)").tag("")
-            Text("Auto (Prefer INT8)").tag("auto")
-            Text("bf16 (Parity)").tag("bf16")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .controlWidth(.l, scale: uiScale)
+            ),
+            options: [
+              ("Default (Server)", ""),
+              ("Auto (Prefer INT8)", "auto"),
+              ("bf16 (Parity)", "bf16"),
+            ]
+          )
         }
 
         // Draft Verification
@@ -672,24 +656,19 @@ struct SettingsView: View {
           help:
             "Rows of each draft block the engine decodes verifies (--verify-rows). auto is faster but greedy output then differs run to run; all repeats. splash 1.4.0+; from 1.7.0 it applies to every model, not only ones whose experts stream."
         ) {
-          Picker(
-            "",
+          SelectField(
             selection: Binding(
               get: { config.config.verifyRows ?? "auto" },
               set: {
                 config.config.verifyRows = $0 == "auto" ? nil : $0
                 syncComputeMode()
               }
-            )
-          ) {
-            Text("Auto (Default)").tag("auto")
-            Text("All (Reproducible)").tag("all")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .controlWidth(.l, scale: uiScale)
+            ),
+            options: [
+              ("Auto (Default)", "auto"),
+              ("All (Reproducible)", "all"),
+            ]
+          )
         }
 
         Divider().opacity(0.4)
@@ -712,21 +691,16 @@ struct SettingsView: View {
       help:
         "How a model's weights load (--weights). original keeps tensors as stored; auto loads BF16 and F16 projections, experts and output head in Q8_0 at roughly half memory. splash 1.7.4+."
     ) {
-      Picker(
-        "",
+      SelectField(
         selection: Binding(
           get: { config.config.weights ?? "original" },
           set: { config.config.weights = $0 == "original" ? nil : $0 }
-        )
-      ) {
-        Text("Original (Default)").tag("original")
-        Text("Auto (Q8_0 on BF16/F16)").tag("auto")
-      }
-      .pickerStyle(.menu)
-      .controlSize(uiScale.zoomedControlSize(base: .regular))
-      .font(f(size: 13))
-      .labelsHidden()
-      .controlWidth(.l, scale: uiScale)
+        ),
+        options: [
+          ("Original (Default)", "original"),
+          ("Auto (Q8_0 on BF16/F16)", "auto"),
+        ]
+      )
     }
   }
   private var kvFormatRow: some View {
@@ -738,8 +712,7 @@ struct SettingsView: View {
       help:
         "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. Stored per model."
     ) {
-      Picker(
-        "",
+      SelectField(
         selection: Binding(
           get: {
             config.config.kvFormat == "nvfp4"
@@ -747,19 +720,14 @@ struct SettingsView: View {
               ? "int8" : config.config.kvFormat ?? "int8"
           },
           set: { setKVFormat($0 == "int8" ? nil : $0) }
-        )
-      ) {
-        Text("INT8 (Compact, Default)").tag("int8")
-        Text("BF16 (Full Precision)").tag("bf16")
-        if SplashConfig.isQwen4Family(config.config.model), process.supportsNVFP4 {
-          Text("NVFP4 (4-bit, Qwen4)").tag("nvfp4")
-        }
-      }
-      .pickerStyle(.menu)
-      .controlSize(uiScale.zoomedControlSize(base: .regular))
-      .font(f(size: 13))
-      .labelsHidden()
-      .controlWidth(.l, scale: uiScale)
+        ),
+        options: [
+          ("INT8 (Compact, Default)", "int8"),
+          ("BF16 (Full Precision)", "bf16"),
+        ]
+          + (SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4
+            ? [("NVFP4 (4-bit, Qwen4)", "nvfp4")] : [])
+      )
     }
   }
   private var stateFormatRow: some View {
@@ -770,21 +738,16 @@ struct SettingsView: View {
       help:
         "Format for running requests' recurrent state (--state-format). bf16 halves each state's size, doubling how many fit in RAM."
     ) {
-      Picker(
-        "",
+      SelectField(
         selection: Binding(
           get: { config.config.stateFormat ?? "fp32" },
           set: { config.config.stateFormat = $0 == "fp32" ? nil : $0 }
-        )
-      ) {
-        Text("FP32 (Default)").tag("fp32")
-        Text("BF16 (Half Size)").tag("bf16")
-      }
-      .pickerStyle(.menu)
-      .controlSize(uiScale.zoomedControlSize(base: .regular))
-      .font(f(size: 13))
-      .labelsHidden()
-      .controlWidth(.l, scale: uiScale)
+        ),
+        options: [
+          ("FP32 (Default)", "fp32"),
+          ("BF16 (Half Size)", "bf16"),
+        ]
+      )
     }
   }
   private var pleFileCacheRow: some View {
@@ -806,24 +769,19 @@ struct SettingsView: View {
       help:
         "Storage format for cached recurrent states (--cached-states). int8 keeps compact INT8 codes; exact retains --state-format precision for exact restores. splash 1.7.0+."
     ) {
-      Picker(
-        "",
+      SelectField(
         selection: Binding(
           get: { config.config.cachedStates ?? "int8" },
           set: {
             config.config.cachedStates = $0 == "int8" ? nil : $0
             syncComputeMode()
           }
-        )
-      ) {
-        Text("INT8 (Compact, Default)").tag("int8")
-        Text("Exact (Full Precision)").tag("exact")
-      }
-      .pickerStyle(.menu)
-      .controlSize(uiScale.zoomedControlSize(base: .regular))
-      .font(f(size: 13))
-      .labelsHidden()
-      .controlWidth(.l, scale: uiScale)
+        ),
+        options: [
+          ("INT8 (Compact, Default)", "int8"),
+          ("Exact (Full Precision)", "exact"),
+        ]
+      )
     }
   }
 
@@ -874,8 +832,7 @@ struct SettingsView: View {
             "SSD quota for cached KV pages and states (--max-cache-disk). Auto follows volume free space up to 32G, 0 disables. Temporary unless Persist Cache is on."
         ) {
           HStack(spacing: 6) {
-            Picker(
-              "",
+            SelectField(
               selection: Binding(
                 get: {
                   if isCustomTier { return "custom" }
@@ -892,23 +849,16 @@ struct SettingsView: View {
                     config.config.maxCacheDisk = val
                   }
                 }
-              )
-            ) {
-              Text("Auto (Up to 32 GiB, Default)").tag("auto")
-              Text("Off (Disabled)").tag("0")
-              Text("5 GiB").tag("5G")
-              Text("10 GiB").tag("10G")
-              Text("16 GiB").tag("16G")
-              Text("32 GiB").tag("32G")
-              if isCustomTier {
-                Text("Custom (\(currentDiskVal))").tag("custom")
-              }
-            }
-            .pickerStyle(.menu)
-            .controlSize(uiScale.zoomedControlSize(base: .regular))
-            .font(f(size: 13))
-            .labelsHidden()
-            .controlWidth(.l, scale: uiScale)
+              ),
+              options: [
+                ("Auto (Up to 32 GiB, Default)", "auto"),
+                ("Off (Disabled)", "0"),
+                ("5 GiB", "5G"),
+                ("10 GiB", "10G"),
+                ("16 GiB", "16G"),
+                ("32 GiB", "32G"),
+              ] + (isCustomTier ? [("Custom (\(currentDiskVal))", "custom")] : [])
+            )
 
             if isCustomTier {
               TextField(
@@ -1187,23 +1137,16 @@ struct SettingsView: View {
           help:
             "Passed as --default-reasoning-effort. Shapes the prompt via the chat template; a model whose template ignores it is unaffected. Upstream's off alias is accepted and stored as none, which older binaries also accept."
         ) {
-          Picker(
-            "",
+          SelectField(
             selection: Binding(
               get: { config.config.reasoningEffort ?? "" },
               set: { config.config.reasoningEffort = $0.isEmpty ? nil : $0 }
-            )
-          ) {
-            Text("Model Template").tag("")
-            ForEach(SplashConfig.reasoningEffortValues, id: \.self) { v in
-              Text(v == "none" ? "Off (None)" : v.capitalized).tag(v)
-            }
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .controlWidth(.l, scale: uiScale)
+            ),
+            options: [("Model Template", "")]
+              + SplashConfig.reasoningEffortValues.map { v in
+                (v == "none" ? "Off (None)" : v.capitalized, v)
+              }
+          )
         }
 
         toggleRow(
