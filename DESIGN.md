@@ -336,6 +336,17 @@ fields are sized by content; every control is trailing-aligned so right edges
 form one column; never write a raw `.frame(width: N * uiScale)` on a Settings
 control — use `.controlWidth`.
 
+Input states — every text input, select and text area shows the same ring:
+
+| State | Ring |
+|---|---|
+| idle | `.separator` hairline |
+| hover | accent 50 %, 1 pt |
+| focused | accent, 2 pt inset (`strokeBorder`, no layout shift) |
+
+Applies to `.zoomField()` (text fields and `SelectField`) and to the literal
+text areas (`EditorChrome`). Animated `easeOut` 0.12 s; no border at rest.
+
 ## 3. Do / Don't
 
 **Do** — separate disparate workflows with nested tabs; use uppercase bold
@@ -344,7 +355,7 @@ hierarchy levels visually distinct; mid-align paired icons; use grouped bars for
 discontinuous throughput; auto-fit window to measured content height.
 
 **Don't** — stack unrelated full-page forms into one scroll view; stretch a
-segmented picker across the window; use bare numbers; add coloured borders or
+segmented picker across the window; use bare numbers; add coloured borders at rest (hover/focus rings per §2.15 are the exception) or
 heavy shadows; show loud green checkmarks for normal inputs; hardcode arbitrary
 window heights when content can be measured; let a view grow past ~600 lines of
 new UI (split it).

@@ -233,12 +233,7 @@ struct SettingsView: View {
           .allowsHitTesting(false)
       }
     }
-    .overlay(
-      RoundedRectangle(cornerRadius: 6)
-        .stroke(
-          focused?.wrappedValue == true ? Color.accentColor : Color.primary.opacity(0.06),
-          lineWidth: focused?.wrappedValue == true ? 2 : 0.5)
-    )
+    .modifier(EditorChrome(isFocused: focused?.wrappedValue == true))
   }
 
   private func applyComputeMode(_ mode: String) {
@@ -1381,6 +1376,32 @@ private struct OptionalHelp: ViewModifier {
     } else {
       content
     }
+  }
+}
+
+// MARK: - Literal editor chrome
+
+/// Ring for the literal text editors: accent while the editor owns focus, half
+/// accent on hover, hairline at rest. A `ViewModifier` because the hover state
+/// is per box, and `literalEditorBox` is a func on the shared Settings view.
+private struct EditorChrome: ViewModifier {
+  let isFocused: Bool
+  @State private var hovered = false
+
+  func body(content: Content) -> some View {
+    content
+      .overlay(
+        RoundedRectangle(cornerRadius: 6)
+          .stroke(color, lineWidth: isFocused ? 2 : (hovered ? 1 : 0.5))
+      )
+      .onHover { hovered = $0 }
+      .animation(.easeOut(duration: 0.12), value: hovered)
+  }
+
+  private var color: Color {
+    if isFocused { return .accentColor }
+    if hovered { return .accentColor.opacity(0.5) }
+    return Color.primary.opacity(0.06)
   }
 }
 

@@ -65,10 +65,13 @@ struct ZoomButtonStyle: ButtonStyle {
 /// height, which sits stubby next to scaled text.
 struct ZoomFieldChrome: ViewModifier {
   @Environment(\.zoomChrome) private var chrome
+  @FocusState private var focused: Bool
+  @State private var hovered = false
 
   func body(content: Content) -> some View {
     content
       .textFieldStyle(.plain)
+      .focused($focused)
       // The plain field takes the system body font (13 pt), which stayed
       // small inside the grown chrome - the chrome scales with the step,
       // so the label must ride it too. At s = 1 this is the same 13 pt the
@@ -79,8 +82,19 @@ struct ZoomFieldChrome: ViewModifier {
       .background(.background.secondary, in: RoundedRectangle(cornerRadius: chrome.radius))
       .overlay(
         RoundedRectangle(cornerRadius: chrome.radius)
-          .strokeBorder(.separator, lineWidth: chrome.stroke)
+          .strokeBorder(border, lineWidth: focused ? 2 : chrome.stroke)
       )
+      .onHover { hovered = $0 }
+      .animation(.easeOut(duration: 0.12), value: focused)
+      .animation(.easeOut(duration: 0.12), value: hovered)
+  }
+
+  /// Accent ring on hover and focus. `strokeBorder` draws inside the bounds, so
+  /// the thicker focus ring never resizes the control.
+  private var border: AnyShapeStyle {
+    if focused { return AnyShapeStyle(Color.accentColor) }
+    if hovered { return AnyShapeStyle(Color.accentColor.opacity(0.5)) }
+    return AnyShapeStyle(.separator)
   }
 }
 
