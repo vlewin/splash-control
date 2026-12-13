@@ -60,10 +60,10 @@ struct SettingsView: View {
 
         switch subTab {
         case .memory:
-          MemoryBudgetBar(config: config, stats: stats, process: process) {
-            contextRow
-            lanesRow
-            kvFormatRow
+          MemoryBudgetBar(config: config, stats: stats, process: process) { s in
+            contextRow(s)
+            lanesRow(s)
+            kvFormatRow(s)
           }
           memoryCard
         case .compute:
@@ -529,8 +529,9 @@ struct SettingsView: View {
 
   // MARK: - Sub-Tab 1: Memory & Concurrency
 
-  /// The sizing rows that live inside the budget card, above its verdict.
-  private var contextRow: some View {
+  /// The sizing rows that live inside the budget card, above its verdict. Each
+  /// control carries the hub's own verdict line, from the same numbers as the bar.
+  private func contextRow(_ s: HubSummary) -> some View {
     let ctxVerdict = SettingsValidator.context(config.config.maxContext)
     let ctxWarning = ctxVerdict?.ok == false ? ctxVerdict?.text : nil
     let ctxSubtitle =
@@ -542,35 +543,70 @@ struct SettingsView: View {
       help:
         "The enforced context window. Keep it equal to what your client caps at, or a request is rejected before it reaches the engine. Auto lets the engine decide; 256K is the model's native window, and the rows above it (512K, 1M) stretch it with YaRN, which changes output at every length. Those rows are offered only on hosts with 64 GiB or more of unified memory."
     ) {
-      SelectField(
-        selection: Binding(
-          get: { config.config.maxContext ?? "" },
-          set: { config.config.maxContext = $0.isEmpty ? nil : $0 }
-        ),
-        options: [("Auto", "")] + contextWindowRows.map { row in (row, row) }
-      )
+      VStack(alignment: .trailing, spacing: 3) {
+        SelectField(
+          selection: Binding(
+            get: { config.config.maxContext ?? "" },
+            set: { config.config.maxContext = $0.isEmpty ? nil : $0 }
+          ),
+          options: [("Auto", "")] + contextWindowRows.map { row in (row, row) }
+        )
+        if let (line, color) = contextVerdict(s) {
+          Text(line)
+            .font(f(size: 10.5))
+            .foregroundStyle(color)
+            .lineLimit(1)
+        }
+      }
     }
   }
 
-  private var lanesRow: some View {
+  /// Nil when the KV page size is unknown (before the first model load).
+  private func contextVerdict(_ s: HubSummary) -> (String, Color)? {
+    switch s.verdict {
+    case .spills(let gig):
+      return ("spills \(HubSummary.gib(gig)) GiB with \(s.lanes) lanes", Color.orange)
+    case .exceedsSSD(let over):
+      return ("\(HubSummary.gib(over)) GiB past the SSD cache", Color.red)
+    case .fitsInRAM:
+      return ("fits in RAM", Color.secondary)
+    case .unknown:
+      return nil
+    }
+  }
+
+  private func lanesRow(_ s: HubSummary) -> some View {
     // Concurrent Requests (splash 1.7.1+)
-    formRow(
+    let kvColor =
+      switch s.verdict {
+      case .spills, .exceedsSSD: Color.orange
+      default: Color.secondary
+      }
+    return formRow(
       "Concurrent Requests",
       "Parallel engine lanes (--max-concurrent-requests) · default 4",
       help:
         "Maximum requests the engine runs at once (--max-concurrent-requests, 1 to 8). More lanes serve more clients together at slightly higher per-lane state memory. splash 1.7.1+."
     ) {
-      SelectField(
-        selection: Binding(
-          get: { config.config.maxConcurrentRequests ?? 0 },
-          set: { config.config.maxConcurrentRequests = $0 == 0 ? nil : $0 }
-        ),
-        options: [("Default (4)", 0)]
-          + SplashConfig.maxConcurrentRequestsRange.map { n in
-            let label = "\(n) \(n == 1 ? "lane" : "lanes")"
-            return (label, n)
-          }
-      )
+      VStack(alignment: .trailing, spacing: 3) {
+        SelectField(
+          selection: Binding(
+            get: { config.config.maxConcurrentRequests ?? 0 },
+            set: { config.config.maxConcurrentRequests = $0 == 0 ? nil : $0 }
+          ),
+          options: [("Default (4)", 0)]
+            + SplashConfig.maxConcurrentRequestsRange.map { n in
+              let label = "\(n) \(n == 1 ? "lane" : "lanes")"
+              return (label, n)
+            }
+        )
+        if let demand = s.demandGiB {
+          Text("\(s.lanes) × \(s.contextLabel) = \(HubSummary.gib(demand)) GiB of KV")
+            .font(f(size: 10.5))
+            .foregroundStyle(kvColor)
+            .lineLimit(1)
+        }
+      }
     }
   }
 
@@ -701,7 +737,7 @@ struct SettingsView: View {
       )
     }
   }
-  private var kvFormatRow: some View {
+  private func kvFormatRow(_ s: HubSummary) -> some View {
     // KV Cache Precision. NVFP4 is Qwen4-only and 1.8.0-only: the row is
     // shown only when both are true, and the value is stored per model.
     formRow(
@@ -710,22 +746,30 @@ struct SettingsView: View {
       help:
         "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. Stored per model."
     ) {
-      SelectField(
-        selection: Binding(
-          get: {
-            config.config.kvFormat == "nvfp4"
-              && !(SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4)
-              ? "int8" : config.config.kvFormat ?? "int8"
-          },
-          set: { setKVFormat($0 == "int8" ? nil : $0) }
-        ),
-        options: [
-          ("INT8 (Compact, Default)", "int8"),
-          ("BF16 (Full Precision)", "bf16"),
-        ]
-          + (SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4
-            ? [("NVFP4 (4-bit, Qwen4)", "nvfp4")] : [])
-      )
+      VStack(alignment: .trailing, spacing: 3) {
+        SelectField(
+          selection: Binding(
+            get: {
+              config.config.kvFormat == "nvfp4"
+                && !(SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4)
+                ? "int8" : config.config.kvFormat ?? "int8"
+            },
+            set: { setKVFormat($0 == "int8" ? nil : $0) }
+          ),
+          options: [
+            ("INT8 (Compact, Default)", "int8"),
+            ("BF16 (Full Precision)", "bf16"),
+          ]
+            + (SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4
+              ? [("NVFP4 (4-bit, Qwen4)", "nvfp4")] : [])
+        )
+        if let bytes = s.kvBytesPerToken {
+          Text(String(format: "%.1f KB/token", bytes / 1000))
+            .font(f(size: 10.5))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+      }
     }
   }
   private var stateFormatRow: some View {

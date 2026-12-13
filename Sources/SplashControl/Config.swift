@@ -272,6 +272,9 @@ struct SplashConfig: Codable, Equatable {
   /// Bounds for `--max-concurrent-requests` (splash 1.7.1+), from `serve --help`.
   static let maxConcurrentRequestsRange = 1...8
 
+  /// What the engine uses when `--max-concurrent-requests` is unset.
+  static let defaultConcurrentRequests = 4
+
   /// Closed value set for `dashboardScale`, in percent. Ordered for the menu.
   static let dashboardScaleValues = [100, 125, 150, 175, 200]
 

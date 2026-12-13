@@ -1,6 +1,21 @@
 import SplashControlKit
 import SwiftUI
 
+/// The numbers the hub rows print under their controls — the same ones the bar
+/// and the verdict box use, so a row can never disagree with the bar.
+struct HubSummary {
+  let lanes: Int
+  let contextLabel: String
+  let demandGiB: Double?
+  let verdict: Verdict
+  let kvBytesPerToken: Double?
+
+  /// Shared GiB formatting: "48" when whole, "48.3" otherwise.
+  static func gib(_ value: Double) -> String {
+    value.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(value))" : String(format: "%.1f", value)
+  }
+}
+
 /// The single control for `--max-memory` (DESIGN.md § 2.13, § 2.14): one bar
 /// scaled to this Mac's physical RAM, segmented model floor · KV room · free ·
 /// GPU cap, with one handle that writes the budget back into the config. The KV
@@ -14,16 +29,16 @@ struct MemoryBudgetBar<Rows: View>: View {
   @ObservedObject var config: ConfigStore
   @ObservedObject var stats: StatsModel
   @ObservedObject var process: SplashProcess
-  private let rows: Rows
+  private let rows: (HubSummary) -> Rows
 
   init(
     config: ConfigStore, stats: StatsModel, process: SplashProcess,
-    @ViewBuilder rows: () -> Rows
+    @ViewBuilder rows: @escaping (HubSummary) -> Rows
   ) {
     self.config = config
     self.stats = stats
     self.process = process
-    self.rows = rows()
+    self.rows = rows
   }
 
   private let barHeight: CGFloat = 34
@@ -34,6 +49,14 @@ struct MemoryBudgetBar<Rows: View>: View {
     let b = budget()
     let gib = currentBudgetGiB(b)
     let verdict = verdictFor(b, gib)
+    let lanes = config.config.maxConcurrentRequests ?? SplashConfig.defaultConcurrentRequests
+    let summary = HubSummary(
+      lanes: lanes,
+      contextLabel: config.config.maxContext ?? "Auto",
+      demandGiB: b.demandGiB(lanes: lanes, contextTokens: contextTokens()),
+      verdict: verdict,
+      kvBytesPerToken: b.kvBytesPerToken
+    )
     card(
       "Memory budget",
       family: ModelPreset.family(for: config.config.model) ?? "",
@@ -52,7 +75,7 @@ struct MemoryBudgetBar<Rows: View>: View {
           .foregroundStyle(.secondary)
           .lineLimit(1)
         VStack(alignment: .leading, spacing: 10) {
-          rows
+          rows(summary)
         }
         .padding(.top, 2)
         verdictBox(verdict, parts(b, gib).keepFree)
@@ -117,7 +140,7 @@ struct MemoryBudgetBar<Rows: View>: View {
   private func verdictFor(_ b: MemoryBudget, _ gib: Double) -> Verdict {
     b.verdict(
       budget: gib,
-      lanes: config.config.maxConcurrentRequests ?? 1,
+      lanes: config.config.maxConcurrentRequests ?? SplashConfig.defaultConcurrentRequests,
       contextTokens: contextTokens(),
       ssdCacheGiB: ssdCacheGiB()
     )
@@ -149,7 +172,7 @@ struct MemoryBudgetBar<Rows: View>: View {
   }
 
   private func gibText(_ value: Double) -> String {
-    value.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(value))" : String(format: "%.1f", value)
+    HubSummary.gib(value)
   }
 
   /// Whether a GiB amount is big enough to print; anything that rounds to 0 is
@@ -188,7 +211,8 @@ struct MemoryBudgetBar<Rows: View>: View {
       budget: budget,
       room: max(budget - floor, 0),
       demand: b.demandGiB(
-        lanes: config.config.maxConcurrentRequests ?? 1, contextTokens: contextTokens()),
+        lanes: config.config.maxConcurrentRequests ?? SplashConfig.defaultConcurrentRequests,
+        contextTokens: contextTokens()),
       keepFree: b.physicalGiB - budget,
       gpuLimit: b.physicalGiB - ceiling
     )
@@ -456,7 +480,8 @@ struct MemoryBudgetBar<Rows: View>: View {
 
   private func kvLine(_ b: MemoryBudget, _ gib: Double) -> String {
     guard let tokens = b.kvTokens(budget: gib) else { return "KV room — known after first start" }
-    let lanes = Double(config.config.maxConcurrentRequests ?? 1)
+    let lanes = Double(
+      config.config.maxConcurrentRequests ?? SplashConfig.defaultConcurrentRequests)
     return "KV room \(tokens / 1000)K tokens · \(Int(Double(tokens) / lanes / 1000))K per lane"
   }
 
