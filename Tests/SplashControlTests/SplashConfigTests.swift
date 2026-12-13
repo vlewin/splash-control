@@ -289,11 +289,11 @@ func freshMemoryAndDiskFollowPreset() {
 func recommendedPresetTierValues() {
   // The values the defaults read from, recorded before the preset UI was removed.
   let tiers: [(Double?, String, String, String?)] = [
-    (16, "8G", "64K", "10G"),
-    (32, "24G", "64K", "5G"),
-    (64, "52G", "128K", "10G"),
-    (128, "80G", "128K", "16G"),
-    (nil, "16G", "64K", "10G"),
+    (16, "8G", "64K", nil),
+    (32, "24G", "64K", nil),
+    (64, "52G", "128K", nil),
+    (128, "80G", "128K", nil),
+    (nil, "16G", "64K", nil),
   ]
   for (gib, memory, context, disk) in tiers {
     let preset = HardwarePreset.recommended(physicalGiB: gib)

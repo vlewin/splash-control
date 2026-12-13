@@ -1382,31 +1382,27 @@ struct HardwarePreset {
   /// `gib` GiB of unified memory; `nil` takes the smallest documented tier
   /// rather than guessing a large one.
   static func recommended(physicalGiB gib: Double?) -> HardwarePreset {
-    let (memory, context, disk): (String, String, String?)
+    let (memory, context): (String, String)
     let host = gib ?? 24
     switch host {
     case ..<32:
       memory = "\(Int(host - 8))G"
       context = "64K"
-      disk = "10G"
     case ..<48:
       memory = "24G"
       context = "64K"
-      disk = "5G"
     case ..<60:
       memory = "36G"
       context = "128K"
-      disk = "10G"
     case ..<80:
       memory = "52G"
       context = "128K"
-      disk = "10G"
     default:
       memory = "80G"
       context = "128K"
-      disk = "16G"
     }
-    return HardwarePreset(maxMemory: memory, maxContext: context, maxCacheDisk: disk)
+    // Disk stays Auto: the server sizes it from free space (≤ 32G); a fixed tier only shrank it.
+    return HardwarePreset(maxMemory: memory, maxContext: context, maxCacheDisk: nil)
   }
 
   /// The write. `check_core.sh` asserts through this: `SplashLog.shared` is

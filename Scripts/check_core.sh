@@ -2355,7 +2355,7 @@ do {
 
     check("24 GB host sizes for 24 GB", rec(24).maxMemory, "16G")
     check("24 GB host gets a 64K window", rec(24).maxContext, "64K")
-    check("24 GB host gets an SSD tier", rec(24).maxCacheDisk ?? nil, "10G")
+    checkNil("24 GB host keeps the Auto SSD tier", rec(24).maxCacheDisk)
     check("32 GB host sizes for 32/36 GB", rec(32).maxMemory, "24G")
     check("36 GB host lands in the same tier", rec(36).maxMemory, rec(32).maxMemory)
     check("48 GB host matches the README's floor+", rec(48).maxMemory, "36G")
@@ -2364,10 +2364,9 @@ do {
     // (recommended_max_working_set_bytes = 51.85 GiB), not a round number.
     check("64 GB host matches the server's auto budget", rec(64).maxMemory, "52G")
     check("64 GB host gets a 128K window", rec(64).maxContext, "128K")
-    check("64 GB host gets a 10G tier", rec(64).maxCacheDisk ?? nil, "10G")
     check("96 GB host takes the top tier", rec(96).maxMemory, "80G")
     check("128 GB host does too", rec(128).maxMemory, rec(96).maxMemory)
-    check("128 GB host gets the larger tier", rec(128).maxCacheDisk ?? nil, "16G")
+    checkNil("128 GB host keeps the Auto SSD tier", rec(128).maxCacheDisk)
     // Unknown host must not guess upward — offering a budget that does not fit
     // is the failure this whole redesign exists to prevent.
     check("an unknown host takes the small end", rec(nil).maxMemory, "16G")
@@ -2387,7 +2386,7 @@ do {
     rec(64).set(on: &c)
     check("preset sets memory", c.maxMemory, "52G")
     check("preset sets context", c.maxContext, "128K")
-    check("preset sets a disk tier", c.maxCacheDisk, "10G")
+    checkNil("preset keeps the Auto disk tier", c.maxCacheDisk)
     check("preset matches itself", rec(64).matches(c), true)
     check("a preset from another tier does not match", rec(128).matches(c), false)
     check("applying on another host does not still match", rec(24).matches(c), false)
@@ -2398,14 +2397,14 @@ do {
     rec(128).set(on: &top)
     check("the top tier raises the cap", top.maxMemory, "80G")
     check("the top tier sets a 128K window", top.maxContext, "128K")
-    check("the top tier sets the larger disk tier", top.maxCacheDisk, "16G")
+    checkNil("the top tier keeps the Auto disk tier", top.maxCacheDisk)
     check("the top tier matches itself", rec(128).matches(top), true)
 
     var small = SplashConfig()
     rec(16).set(on: &small)
     check("the small tier lowers the cap", small.maxMemory, "8G")
     check("the small tier narrows the window", small.maxContext, "64K")
-    check("the small tier keeps the 10G disk tier", small.maxCacheDisk, "10G")
+    checkNil("the small tier keeps the Auto disk tier", small.maxCacheDisk)
     check("the small tier matches itself", rec(16).matches(small), true)
     check("a small-host preset does not match a 64 GB config", rec(16).matches(c), false)
 }
