@@ -135,6 +135,21 @@ struct MemoryBudgetBar: View {
     value.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(value))" : String(format: "%.1f", value)
   }
 
+  /// Whether a GiB amount is big enough to print; anything that rounds to 0 is
+  /// dropped from the legend instead of showing "0".
+  private func printable(_ value: Double) -> Bool {
+    gibText(value) != "0" && gibText(value) != "0.0"
+  }
+
+  /// Bar label for the KV segment: demand over the room is shown as demand of
+  /// room, so the bar never claims the room is all used up.
+  private func kvLabel(_ room: Double, _ demand: Double?) -> String {
+    guard let demand else { return "KV \(gibText(room))" }
+    return demand > room
+      ? "KV \(gibText(demand)) of \(gibText(room))"
+      : "KV \(gibText(room)) · \(gibText(demand)) used"
+  }
+
   /// One source of the bar's numbers, so the legend can't drift from the bar.
   private struct Parts {
     let floor: Double
@@ -262,14 +277,10 @@ struct MemoryBudgetBar: View {
       }
       .overlay {
         if width >= 60 {
-          Text(
-            demand == nil
-              ? "KV \(gibText(room))"
-              : "KV \(gibText(room)) · \(gibText(min(demand!, room))) used"
-          )
-          .font(f(size: 9.5, weight: .medium))
-          .foregroundStyle(.primary)
-          .lineLimit(1)
+          Text(kvLabel(room, demand))
+            .font(f(size: 9.5, weight: .medium))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
         }
       }
   }
@@ -355,19 +366,31 @@ struct MemoryBudgetBar: View {
   private func legend(_ b: MemoryBudget, _ gib: Double) -> some View {
     let p = parts(b, gib)
     return HStack(spacing: 14) {
-      legendItem("model \(gibText(p.floor))") {
-        RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.18))
-      }
-      if p.demand != nil {
-        legendItem("KV in use \(gibText(p.used))") {
-          RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.6))
+      if printable(p.floor) {
+        legendItem("model \(gibText(p.floor))") {
+          RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.18))
         }
       }
-      legendItem("KV room \(gibText(p.roomLeft))") {
-        RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.25))
+      if let demand = p.demand {
+        if demand > p.room {
+          legendItem("KV demand \(gibText(demand))") {
+            RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.6))
+          }
+        } else if printable(demand) {
+          legendItem("KV in use \(gibText(demand))") {
+            RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.6))
+          }
+        }
       }
-      legendItem("free for macOS \(gibText(p.keepFree))") {
-        RoundedRectangle(cornerRadius: 2).fill(Color.green.opacity(0.35))
+      if printable(p.roomLeft) {
+        legendItem("KV room \(gibText(p.roomLeft))") {
+          RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.25))
+        }
+      }
+      if printable(p.keepFree) {
+        legendItem("free for macOS \(gibText(p.keepFree))") {
+          RoundedRectangle(cornerRadius: 2).fill(Color.green.opacity(0.35))
+        }
       }
       if p.gpuLimit > 0 {
         legendItem("GPU limit \(gibText(p.gpuLimit))") {
