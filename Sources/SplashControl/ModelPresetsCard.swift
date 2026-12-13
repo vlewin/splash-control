@@ -23,7 +23,10 @@ struct ModelPresetsCard: View {
       config: config, stats: stats, process: process
     )
 
-    card("Model presets", family: family) {
+    card(
+      "Model presets", family: family,
+      detail: ModelPreset.quant(for: config.config.model).map { " · \($0)" } ?? ""
+    ) {
       VStack(alignment: .leading, spacing: 10) {
         HStack(spacing: 10) {
           ForEach(ModelPreset.Kind.allCases, id: \.self) { kind in
@@ -40,7 +43,7 @@ struct ModelPresetsCard: View {
               let reason = ModelPreset.unavailableReason(kind, config: config.config)
               VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                  Image(systemName: "questionmark.circle")
+                  Image(systemName: ModelPreset.icon(for: kind))
                     .font(f(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
                   Text(kindTitle(kind))
@@ -213,7 +216,7 @@ struct ModelPresetsCard: View {
   }
 
   private func card<Content: View>(
-    _ title: String, family: String, @ViewBuilder content: () -> Content
+    _ title: String, family: String, detail: String, @ViewBuilder content: () -> Content
   )
     -> some View
   {
@@ -223,9 +226,15 @@ struct ModelPresetsCard: View {
           .font(f(.caption2, .bold))
           .foregroundStyle(.secondary)
         Spacer()
-        Text(family)
-          .font(f(.caption))
-          .foregroundStyle(.secondary)
+        HStack(spacing: 0) {
+          Text(family)
+            .font(f(.caption, .bold))
+            .lineLimit(1)
+          Text(detail)
+            .font(f(.caption))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
       }
       content()
     }

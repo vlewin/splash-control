@@ -37,6 +37,16 @@ struct ModelPreset: Identifiable, Equatable {
       loopAdapterEnabled: loop)
   }
 
+  /// SF Symbol for a kind, also drawn (muted) on a card that is unavailable.
+  static func icon(for kind: Kind) -> String { display[kind]!.1 }
+
+  /// GGUF quant tag after the colon in a model id ("org/repo:Q4_K_XL" → "Q4_K_XL").
+  static func quant(for modelId: String) -> String? {
+    guard let tag = modelId.split(separator: ":", maxSplits: 1).dropFirst().first, !tag.isEmpty
+    else { return nil }
+    return String(tag)
+  }
+
   static func family(for modelId: String) -> String? {
     if modelId.lowercased().contains("flash-next") { return "Qwen3.8 Flash-Next" }
     if SplashConfig.isQwen4Family(modelId) { return "Qwen4-35B-A3B" }

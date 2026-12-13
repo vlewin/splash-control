@@ -150,3 +150,9 @@ func Verdict() {
   #expect(MemoryBudget.autoSSDCacheGiB(freeGiB: 8, volumeGiB: 926) == 0)
   #expect(MemoryBudget.autoSSDCacheGiB(freeGiB: 45, volumeGiB: 100) == 10)
 }
+
+@Test func modelQuantTag() {
+  #expect(ModelPreset.quant(for: "ukisai/Swift-Qwen4-35B-A3B-GGUF:Q4_K_XL") == "Q4_K_XL")
+  #expect(ModelPreset.quant(for: "org/repo") == nil)
+  #expect(ModelPreset.quant(for: "org/repo:") == nil)
+}
