@@ -25,6 +25,8 @@ struct HubVerdict {
   let verdict: Verdict
   /// The GiB the outcome text prints: the spill, or the SSD overflow.
   let spillGiB: Double
+  /// The SSD cache the verdict was checked against (Auto resolved).
+  let ssdCacheGiB: Double
 }
 
 /// The single control for `--max-memory` (DESIGN.md § 2.13, § 2.14): one bar
@@ -223,9 +225,7 @@ struct MemoryBudgetBar<Rows: View>: View {
   /// worst case (every lane at full context at once), never what is loaded now.
   private func kvLabel(_ room: Double, _ demand: Double?) -> String {
     guard let demand else { return "KV \(gibText(room))" }
-    return demand > room
-      ? "KV \(gibText(room)) · worst \(gibText(demand))"
-      : "KV \(gibText(room)) · \(gibText(demand)) used"
+    return "KV \(gibText(room)) · worst \(gibText(demand))"
   }
 
   /// One source of the bar's numbers, so the legend can't drift from the bar.
@@ -473,7 +473,7 @@ struct MemoryBudgetBar<Rows: View>: View {
             RoundedRectangle(cornerRadius: 2).strokeBorder(Color.accentColor, lineWidth: 1.5)
           }
         } else if printable(demand) {
-          legendItem("KV in use \(gibText(demand))") {
+          legendItem("KV worst case \(gibText(demand))") {
             RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.6))
           }
         }
@@ -601,7 +601,8 @@ extension MemoryBudgetBar<EmptyView> {
       lanes: config.config.maxConcurrentRequests ?? SplashConfig.defaultConcurrentRequests,
       contextLabel: config.config.maxContext ?? "Auto",
       verdict: verdict,
-      spillGiB: spill
+      spillGiB: spill,
+      ssdCacheGiB: bar.ssdCacheGiB()
     )
   }
 }
