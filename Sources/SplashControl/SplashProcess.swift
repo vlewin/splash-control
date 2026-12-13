@@ -54,7 +54,7 @@ final class SplashProcess: ObservableObject {
   @Published private(set) var console: [String] = []
 
   /// The command line of an **adopted** (externally launched) server, from
-  /// `ps -o args=`. Recorded on adoption because the tray cannot restart that
+  /// `sysctl KERN_PROCARGS2` (exact argv; `ps` only as fallback). Recorded on adoption because the tray cannot restart that
   /// process safely without knowing how it was started — and because
   /// "what is actually running" is otherwise invisible: the tray only ever sees
   /// its own config, which may name a different model entirely.
@@ -122,16 +122,51 @@ final class SplashProcess: ObservableObject {
   }
 
   /// Records what an adopted server is actually running. Once per adoption —
-  /// `ps` is a subprocess spawn, and reconciliation asks this every poll.
+  /// argv comes from sysctl, `ps` is only the fallback when that fails.
   private func recordAdoption(pids: [pid_t]) {
     guard adoptedArgs == nil else { return }
     guard let pid = pids.first else { return }
-    let args = Self.runTool("/bin/ps", ["-p", String(pid), "-o", "args="])?
+    let args =
+      Self.processArgs(pid: pid)
+      ?? Self.runTool("/bin/ps", ["-p", String(pid), "-o", "args="])?
       .split(separator: " ").map(String.init)
     adoptedArgs = args
+    let shown = args?.map { $0.contains(" ") ? "\"\($0)\"" : $0 }.joined(separator: " ")
     SplashLog.shared.log(
-      "adopted_external pid=\(pid) args=\(args?.joined(separator: " ") ?? "unknown")"
+      "adopted_external pid=\(pid) args=\(shown ?? "unknown")"
         + " model=\(adoptedModel ?? "unknown")")
+  }
+
+  /// Exact argv of `pid` via sysctl KERN_PROCARGS2 (no shell splitting).
+  nonisolated static func processArgs(pid: pid_t) -> [String]? {
+    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+    var size = 0
+    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+    var buf = [UInt8](repeating: 0, count: size)
+    guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return nil }
+    return parseProcArgs(Array(buf.prefix(size)))
+  }
+
+  /// Layout: Int32 argc, exec path, NUL padding, then argc NUL-terminated
+  /// args.
+  nonisolated static func parseProcArgs(_ buf: [UInt8]) -> [String]? {
+    guard buf.count >= 4 else { return nil }
+    let argc = Int32(
+      UInt32(buf[0]) | UInt32(buf[1]) << 8 | UInt32(buf[2]) << 16 | UInt32(buf[3]) << 24)
+    guard argc > 0 else { return nil }
+    var i = 4
+    while i < buf.count, buf[i] != 0 { i += 1 }  // exec path
+    guard i < buf.count else { return nil }
+    while i < buf.count, buf[i] == 0 { i += 1 }  // padding
+    var args: [String] = []
+    while args.count < Int(argc) {
+      var j = i
+      while j < buf.count, buf[j] != 0 { j += 1 }
+      guard j < buf.count else { return nil }  // truncated
+      args.append(String(decoding: buf[i..<j], as: UTF8.self))
+      i = j + 1
+    }
+    return args
   }
 
   /// Resolved splash binary version ("1.2.0" from `splash --version`).
