@@ -2538,6 +2538,7 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/ZoomControls.swift \
   Sources/SplashControl/ControlWidth.swift \
   Sources/SplashControl/SelectField.swift \
+  Sources/SplashControl/SnapView.swift \
   Sources/SplashControl/FixedSegmented.swift \
   Sources/SplashControl/LiteralTextEditor.swift \
   Sources/SplashControl/SettingsView.swift \
