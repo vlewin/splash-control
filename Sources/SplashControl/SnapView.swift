@@ -29,35 +29,55 @@ enum SnapView {
       FileHandle.standardError.write(Data("missing --out <png>\n".utf8))
       exit(2)
     }
-    let selfCase = cases[name]!
-
     NSApplication.shared.setActivationPolicy(.prohibited)
     // Failsafe: a hung render must not wedge the agent.
     DispatchQueue.main.asyncAfter(deadline: .now() + 8) { exit(3) }
 
-    let view = selfCase()
-    let host = NSHostingView(
-      rootView: view.padding(16).frame(width: 480).fixedSize(horizontal: false, vertical: true))
-    host.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
-    host.layoutSubtreeIfNeeded()
-    host.frame.size = host.fittingSize
-    let win = NSWindow(
-      contentRect: NSRect(x: -10000, y: -10000, width: host.frame.width, height: host.frame.height),
-      styleMask: [.borderless], backing: .buffered, defer: false)
-    win.contentView = host
-    win.orderFront(nil)
-    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-    host.display()
-    host.layoutSubtreeIfNeeded()
-
-    guard let rep = render(host),
-      let png = rep.representation(using: .png, properties: [:]),
+    guard let png = renderPNG(name, dark: args.contains("--dark")),
       (try? png.write(to: URL(fileURLWithPath: out))) != nil
     else {
       FileHandle.standardError.write(Data("snap render failed\n".utf8))
       exit(1)
     }
     exit(0)
+  }
+
+  /// Renders one case to PNG data; no exit. Used by `run` and SnapshotTests.
+  static func renderPNG(_ name: String, dark: Bool) -> Data? {
+    guard let selfCase = cases[name] else { return nil }
+    let host = NSHostingView(
+      rootView: selfCase().padding(16).frame(width: 480).fixedSize(
+        horizontal: false, vertical: true))
+    host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    host.layoutSubtreeIfNeeded()
+    host.frame.size = host.fittingSize
+    let win = SnapWindow(
+      contentRect: NSRect(x: -10000, y: -10000, width: host.frame.width, height: host.frame.height),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    win.contentView = host
+    win.orderFront(nil)
+    win.makeFirstResponder(nil)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    host.display()
+    host.layoutSubtreeIfNeeded()
+
+    guard let rep = render(host), let png = rep.representation(using: .png, properties: [:]) else {
+      return nil
+    }
+    // Never closed: tearing AppKit windows down mid-process races the test
+    // harness's exit (objc_release crash). `run` exits right after anyway.
+    windows.append(win)
+    return png
+  }
+
+  /// Windows kept alive for the life of the process; see renderPNG.
+  private static var windows: [NSWindow] = []
+
+  /// Offscreen window that never takes key/main: a key window draws a focus
+  /// ring on the first TextField, which is display state, not case content.
+  private final class SnapWindow: NSWindow {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
   }
 
   /// Rasterise the hosting view into a bitmap by driving AppKit's own
