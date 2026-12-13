@@ -73,7 +73,7 @@ struct SettingsView: View {
         case .network:
           networkCard
         case .model:
-          ModelPresetsCard(config: config)
+          ModelPresetsCard(config: config, stats: stats, process: process)
           modelCard
           streamingCard
           if SplashConfig.isQwen4Family(config.config.model) {

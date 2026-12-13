@@ -16,6 +16,17 @@ struct HubSummary {
   }
 }
 
+/// The one-line verdict other cards print beside their controls, computed by the
+/// same calculator as the memory bar so the two can never disagree.
+struct HubVerdict {
+  let presetTitle: String
+  let lanes: Int
+  let contextLabel: String
+  let verdict: Verdict
+  /// The GiB the outcome text prints: the spill, or the SSD overflow.
+  let spillGiB: Double
+}
+
 /// The single control for `--max-memory` (DESIGN.md § 2.13, § 2.14): one bar
 /// scaled to this Mac's physical RAM, segmented model floor · KV room · free ·
 /// GPU cap, with one handle that writes the budget back into the config. The KV
@@ -87,7 +98,7 @@ struct MemoryBudgetBar<Rows: View>: View {
 
   /// Measured plan while the running server matches the saved config, or the
   /// last measured plan for this floor-flag combination; otherwise a host estimate.
-  private func budget() -> MemoryBudget {
+  func budget() -> MemoryBudget {
     if process.runningMatchesSaved == true, let plan = stats.latest?.memoryPlan,
       let measured = MemoryBudget.measured(plan)
     {
@@ -112,7 +123,7 @@ struct MemoryBudgetBar<Rows: View>: View {
     )
   }
 
-  private func presetTitle() -> String {
+  func presetTitle() -> String {
     ModelPreset.presets(for: config.config).values.first { $0.matches(config.config) }?.title
       ?? "Custom"
   }
@@ -133,11 +144,11 @@ struct MemoryBudgetBar<Rows: View>: View {
   }
 
   // shortcut: "48G" / "48"; nil or "auto" is the 48 GiB default.
-  private func ssdCacheGiB() -> Double {
+  func ssdCacheGiB() -> Double {
     Double(Int(config.config.maxCacheDisk?.filter { $0.isNumber } ?? "") ?? 48)
   }
 
-  private func verdictFor(_ b: MemoryBudget, _ gib: Double) -> Verdict {
+  func verdictFor(_ b: MemoryBudget, _ gib: Double) -> Verdict {
     b.verdict(
       budget: gib,
       lanes: config.config.maxConcurrentRequests ?? SplashConfig.defaultConcurrentRequests,
@@ -153,7 +164,7 @@ struct MemoryBudgetBar<Rows: View>: View {
   }
 
   /// The value the handle sits at: the typed config value, or the first snap.
-  private func currentBudgetGiB(_ b: MemoryBudget) -> Double {
+  func currentBudgetGiB(_ b: MemoryBudget) -> Double {
     let raw = typedGiB().map(Double.init) ?? b.budgetGiB(keepFree: b.snapPoints().first ?? 0)
     return min(max(raw, b.modelFloorGiB), b.gpuCeilingGiB)
   }
@@ -539,5 +550,31 @@ struct MemoryBudgetBar<Rows: View>: View {
       }
       content()
     }
+  }
+}
+
+extension MemoryBudgetBar<EmptyView> {
+  /// The verdict line other cards print beside their controls, built from this
+  /// bar's own numbers so no math is duplicated.
+  @MainActor
+  static func hubVerdict(
+    config: ConfigStore, stats: StatsModel, process: SplashProcess
+  ) -> HubVerdict {
+    let bar = MemoryBudgetBar(config: config, stats: stats, process: process) { _ in EmptyView() }
+    let b = bar.budget()
+    let verdict = bar.verdictFor(b, bar.currentBudgetGiB(b))
+    let spill =
+      switch verdict {
+      case .spills(let gig): gig
+      case .exceedsSSD(let over): over
+      default: 0.0
+      }
+    return HubVerdict(
+      presetTitle: bar.presetTitle(),
+      lanes: config.config.maxConcurrentRequests ?? SplashConfig.defaultConcurrentRequests,
+      contextLabel: config.config.maxContext ?? "Auto",
+      verdict: verdict,
+      spillGiB: spill
+    )
   }
 }

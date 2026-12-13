@@ -11,10 +11,17 @@ struct ModelPresetsCard: View {
   @Environment(\.uiScale) private var uiScale
   private var f: ScaledFont { ScaledFont(s: uiScale) }
   @ObservedObject var config: ConfigStore
+  @ObservedObject var stats: StatsModel
+  @ObservedObject var process: SplashProcess
+  @AppStorage(SettingsView.subTabDefaultsKey) private var subTab: SettingsView.SettingsSubTab =
+    .memory
 
   var body: some View {
     let presets = ModelPreset.presets(for: config.config)
     let family = ModelPreset.family(for: config.config.model) ?? config.config.model
+    let verdict = MemoryBudgetBar<EmptyView>.hubVerdict(
+      config: config, stats: stats, process: process
+    )
 
     card("Model presets", family: family) {
       VStack(alignment: .leading, spacing: 10) {
@@ -69,6 +76,37 @@ struct ModelPresetsCard: View {
               .opacity(0.5)
               .help(reason)
             }
+          }
+        }
+
+        if verdict.verdict != .unknown {
+          let (outcome, color) =
+            switch verdict.verdict {
+            case .fitsInRAM: ("fits in RAM", Color.green)
+            case .spills:
+              (
+                "\(verdict.lanes) full lanes spill \(HubSummary.gib(verdict.spillGiB)) GiB",
+                Color.orange
+              )
+            case .exceedsSSD:
+              ("overflows the SSD cache by \(HubSummary.gib(verdict.spillGiB)) GiB", Color.red)
+            case .unknown: ("", Color.secondary)
+            }
+          HStack(spacing: 4) {
+            Text("\(verdict.presetTitle) with \(verdict.lanes) × \(verdict.contextLabel):")
+              .font(f(size: 12))
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
+            Text(outcome)
+              .font(f(size: 12, weight: .bold))
+              .foregroundStyle(color)
+              .lineLimit(1)
+            Text("·")
+              .font(f(size: 12))
+              .foregroundStyle(.secondary)
+            Button("Memory →") { subTab = .memory }
+              .font(f(size: 12))
+              .buttonStyle(.link)
           }
         }
 
