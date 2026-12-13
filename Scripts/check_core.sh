@@ -1131,20 +1131,21 @@ check("languageOnly survives a save/load round-trip",
     check("saved config keeps allowIdleSleep",
           try! JSONDecoder().decode(SplashConfig.self, from: Data(#"{"allowIdleSleep":true}"#.utf8)).allowIdleSleep, true)
 
-    // `--persistent-cache` without a tier is not a warning, it is exit 2:
-    // "splash: error: --persistent-cache needs --max-cache-disk". Settings
-    // disables the toggle when the tier is off but never clears the stored
-    // value, so turning the tier back to 0 must not pass the flag.
+    // `--persistent-cache` is only refused when the tier is explicitly off:
+    // "splash: error: --persistent-cache needs the SSD cache --max-cache-disk 0
+    // turns off". `--max-cache-disk` defaults to auto (nil here), so Auto is a
+    // live tier. Settings never clears the stored flag, so an off tier must not
+    // pass it.
     func withTier(_ tier: String?) -> SplashConfig {
         var z = gated
         z.maxCacheDisk = tier
         return z
     }
-    check("gated: persistent-cache needs a tier",
-          SplashProcess.buildLaunchArgs(withTier(nil), supports: all).contains("--persistent-cache"), false)
-    check("gated: persistent-cache needs a non-zero tier",
+    check("gated: persistent-cache passes on the default auto tier",
+          SplashProcess.buildLaunchArgs(withTier(nil), supports: all).contains("--persistent-cache"), true)
+    check("gated: persistent-cache is withheld when the tier is off",
           SplashProcess.buildLaunchArgs(withTier("0"), supports: all).contains("--persistent-cache"), false)
-    check("gated: persistent-cache needs a non-blank tier",
+    check("gated: persistent-cache needs a tier",
           SplashProcess.buildLaunchArgs(withTier(""), supports: all).contains("--persistent-cache"), false)
     check("gated: persistent-cache passes once a tier exists",
           SplashProcess.buildLaunchArgs(withTier("10G"), supports: all).contains("--persistent-cache"), true)
@@ -2339,12 +2340,11 @@ do {
     check("disk tier: 5G is accepted", SettingsValidator.diskTier("5G")?.ok, true)
     check("disk tier: a bare number is rejected", SettingsValidator.diskTier("5")?.ok, false)
 
-    check("port: a free port is available", SettingsValidator.port(9100, inUse: false, external: false)?.ok, true)
+    check("port: a free port is available", SettingsValidator.port(9100, inUse: false)?.ok, true)
     check("port: a taken port is reported",
-          SettingsValidator.port(9000, inUse: true, external: false)?.ok, false)
-    check("port: an adopted server is named as such",
-          SettingsValidator.port(9000, inUse: true, external: true)?.text.contains("adopted"), true)
-    check("port: out of range is rejected", SettingsValidator.port(99999, inUse: false, external: false)?.ok, false)
+          SettingsValidator.port(9000, inUse: true)?.ok, false)
+    check("port: a taken port does not name an owner", SettingsValidator.port(9000, inUse: true)?.text.contains("another process"), true)
+    check("port: out of range is rejected", SettingsValidator.port(99999, inUse: false)?.ok, false)
 }
 
 // MARK: - Hardware presets

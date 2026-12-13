@@ -1,0 +1,114 @@
+import Testing
+
+@testable import SplashControl
+
+@Suite("server argv to config")
+struct ServerArgvConfigTests {
+  static let listenerArgv = [
+    "/usr/local/bin/python3", "-u", "-P", "-m", "server.server",
+    "/Users/example/Splash/models/unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
+    "--model", "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
+    "--binary", "/opt/homebrew/bin/splash",
+    "--port", "9000",
+    "--serve-record", "/tmp/serve-9000.json",
+    "--host=0.0.0.0",
+    "--allowed-host=localhost",
+    "--allowed-host=host.docker.internal",
+    "--allowed-origin=app://obsidian.md",
+    "--max-memory=51539607552",
+    "--max-context=262144",
+    "--kv-format=nvfp4",
+    "--idle-release=1800.0",
+    "--served-model-name=default",
+    "--announce-served-name",
+    "--loop-adapter=/Users/example/loop-adapters/qwen4-t3/mlx/default_t3",
+    "--allow-idle-sleep",
+  ]
+
+  @Test("the listener's flags become the config")
+  func mapsListenerArgv() {
+    var base = SplashConfig()
+    base.port = 9000
+    base.autoStart = true
+    let cfg = SplashProcess.configDescribingServer(Self.listenerArgv, base: base)
+
+    #expect(cfg.model == "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M")
+    #expect(cfg.maxMemory == "51539607552")
+    #expect(cfg.maxContext == "256K")
+    #expect(cfg.kvFormat == "nvfp4")
+    #expect(cfg.idleRelease == "30m")
+    #expect(cfg.servedModelName == "default")
+    #expect(cfg.announceServedName)
+    #expect(cfg.loopAdapterEnabled)
+    #expect(cfg.loopAdapter?.hasSuffix("default_t3") == true)
+    #expect(cfg.allowIdleSleep)
+    #expect(cfg.allowedHost == "localhost host.docker.internal")
+    #expect(cfg.extraArgs == "--allowed-origin app://obsidian.md")
+    // runtime flags are never replayed, app preferences are never touched
+    #expect(cfg.port == 9000)
+    #expect(cfg.autoStart)
+  }
+
+  @Test("a raw token count becomes the config's K form")
+  func canonicalContext() {
+    var base = SplashConfig()
+    func ctx(_ raw: String) -> String? {
+      SplashProcess.configDescribingServer(["--max-context", raw], base: base).maxContext
+    }
+    #expect(ctx("262144") == "256K")
+    #expect(ctx(" 524288 ") == "512K")
+    // Outside the vocabulary — 1M means 1,000,000 tokens here, not 1024K —
+    // and already-suffixed values pass through untouched.
+    #expect(ctx("1048576") == "1048576")
+    #expect(ctx("64K") == "64K")
+    #expect(ctx("512") == "512")
+  }
+
+  @Test("the server's seconds become the config's duration form")
+  func canonicalIdleRelease() {
+    var base = SplashConfig()
+    func idle(_ raw: String) -> String? {
+      SplashProcess.configDescribingServer(["--idle-release", raw], base: base).idleRelease
+    }
+    #expect(idle("1800.0") == "30m")
+    #expect(idle("7200") == "2h")
+    #expect(idle("90") == "90s")
+    // Not a duration the vocabulary can spell: untouched.
+    #expect(idle("off") == "off")
+    #expect(idle("abc") == "abc")
+  }
+
+  @Test("a flag the server never received resets its field")
+  func absentFlagResets() {
+    var base = SplashConfig()
+    base.kvFormat = "nvfp4"
+    base.maxCacheDisk = "32G"
+    base.persistentCache = true
+    let cfg = SplashProcess.configDescribingServer(["--model", "some/model"], base: base)
+
+    #expect(cfg.model == "some/model")
+    #expect(cfg.kvFormat == nil)
+    #expect(cfg.maxCacheDisk == nil)
+    #expect(!cfg.persistentCache)
+    #expect(cfg.extraArgs == nil)
+  }
+
+  @Test("an unverified extra flag is dropped with its value")
+  func dropsUnverifiedExtraArgs() {
+    let tokens = ["--allowed-origin", "app://obsidian.md", "--keep=true", "positional"]
+    let kept = SplashProcess.verifiedExtraArgs(tokens, supports: ["--keep"])
+    #expect(kept == ["--keep=true", "positional"])
+  }
+
+  @Test("a failed capability probe keeps extra args untouched")
+  func failedProbeKeepsExtraArgs() {
+    let tokens = ["--allowed-origin", "app://obsidian.md"]
+    #expect(SplashProcess.verifiedExtraArgs(tokens, supports: []) == tokens)
+  }
+
+  @Test("unmapped flags are named")
+  func namesUnmappedFlags() {
+    let args = ["--model", "m", "--port", "9000", "--allowed-origin=app://x", "--fancy"]
+    #expect(SplashProcess.unmappedFlagNames(args) == ["--allowed-origin", "--fancy"])
+  }
+}
