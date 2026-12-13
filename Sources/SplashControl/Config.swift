@@ -125,8 +125,9 @@ struct SplashConfig: Codable, Equatable {
   var cacheDir: String? = nil
   /// How long the engine keeps weights resident without a request, e.g. "30m"
   /// or "off" (`splash serve --idle-release`). nil/empty = server default
-  /// (10m). splash 1.2.1+ only; omitted entirely on an older binary.
-  var idleRelease: String? = nil
+  /// (10m). The app ships 15m so weights outlive a gap between requests.
+  /// splash 1.2.1+ only; omitted entirely on an older binary.
+  var idleRelease: String? = "15m"
   /// RAM the engine holds for the routed experts of a MoE model
   /// (`splash serve --expert-memory`, splash 1.4.0+). nil = auto: all experts
   /// where memory holds them, otherwise what the context leaves. "off" loads
@@ -157,6 +158,9 @@ struct SplashConfig: Codable, Equatable {
   /// --allow-idle-sleep`). splash 1.4.0+ only; omitted on an older binary.
   /// Off is the server default: the machine stays awake until the requests end.
   var allowIdleSleep: Bool = false
+  /// Free the weights on demand (`splash POST /v1/memory/release`) when macOS
+  /// reports memory pressure and no request is running. Off by default.
+  var autoPurgeOnPressure: Bool = false
   /// Keep a thinking reply inside its thinking block until the close
   /// (`splash serve --strict-thinking`). Server-wide, splash 1.7.8+.
   var strictThinking: Bool = false
@@ -268,6 +272,9 @@ struct SplashConfig: Codable, Equatable {
   /// Bounds for `--max-concurrent-requests` (splash 1.7.1+), from `serve --help`.
   static let maxConcurrentRequestsRange = 1...8
 
+  /// What the engine uses when `--max-concurrent-requests` is unset.
+  static let defaultConcurrentRequests = 4
+
   /// Closed value set for `dashboardScale`, in percent. Ordered for the menu.
   static let dashboardScaleValues = [100, 125, 150, 175, 200]
 
@@ -335,7 +342,7 @@ struct SplashConfig: Codable, Equatable {
     case model, modelDir, port, maxMemory, maxContext, kvFormat, stateFormat, cachedStates, weights,
       maxConcurrentRequests, maxCacheDisk, noWebUI,
       languageOnly,
-      disableAne, allowIdleSleep, strictThinking, pleFileCache,
+      disableAne, allowIdleSleep, autoPurgeOnPressure, strictThinking, pleFileCache,
       allowedHost,
       maxRequestSize, maxImagePixels, apiKey, extraArgs, envVars, splashPath,
       servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdapterEnabled,
@@ -381,6 +388,8 @@ struct SplashConfig: Codable, Equatable {
     languageOnly = try c.decodeIfPresent(Bool.self, forKey: .languageOnly) ?? d.languageOnly
     disableAne = try c.decodeIfPresent(Bool.self, forKey: .disableAne) ?? d.disableAne
     allowIdleSleep = try c.decodeIfPresent(Bool.self, forKey: .allowIdleSleep) ?? d.allowIdleSleep
+    autoPurgeOnPressure =
+      try c.decodeIfPresent(Bool.self, forKey: .autoPurgeOnPressure) ?? d.autoPurgeOnPressure
     strictThinking = try c.decodeIfPresent(Bool.self, forKey: .strictThinking) ?? d.strictThinking
     pleFileCache = try c.decodeIfPresent(Bool.self, forKey: .pleFileCache) ?? d.pleFileCache
     allowedHost = try c.decodeIfPresent(String.self, forKey: .allowedHost) ?? d.allowedHost

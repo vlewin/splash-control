@@ -285,6 +285,24 @@ func freshMemoryAndDiskFollowPreset() {
   #expect(SplashConfig().maxCacheDisk == rec.maxCacheDisk)
 }
 
+@Test("the recommended preset pins the host-sized tier values")
+func recommendedPresetTierValues() {
+  // The values the defaults read from, recorded before the preset UI was removed.
+  let tiers: [(Double?, String, String, String?)] = [
+    (16, "8G", "64K", nil),
+    (32, "24G", "64K", nil),
+    (64, "52G", "128K", nil),
+    (128, "80G", "128K", nil),
+    (nil, "16G", "64K", nil),
+  ]
+  for (gib, memory, context, disk) in tiers {
+    let preset = HardwarePreset.recommended(physicalGiB: gib)
+    #expect(preset.maxMemory == memory)
+    #expect(preset.maxContext == context)
+    #expect(preset.maxCacheDisk == disk)
+  }
+}
+
 @Test("a saved auto disk tier (absent key) stays auto on decode")
 func savedAutoDiskTierSurvivesDecode() throws {
   let cfg = try JSONDecoder().decode(SplashConfig.self, from: Data("{}".utf8))
@@ -500,4 +518,14 @@ func newServeFlagDefaults() throws {
   let cfg = try JSONDecoder().decode(SplashConfig.self, from: Data("{}".utf8))
   #expect(!cfg.strictThinking)
   #expect(!cfg.pleFileCache)
+}
+
+@Test("disk tier: unset is Auto and enabled; 0, off and empty disable it")
+func diskTierEnabledTreatsNilAsAuto() {
+  #expect(SettingsValidator.diskTierEnabled(nil))
+  #expect(SettingsValidator.diskTierEnabled("auto"))
+  #expect(SettingsValidator.diskTierEnabled("48G"))
+  #expect(!SettingsValidator.diskTierEnabled("0"))
+  #expect(!SettingsValidator.diskTierEnabled("off"))
+  #expect(!SettingsValidator.diskTierEnabled(""))
 }

@@ -25,10 +25,15 @@ long threads, and repeat expensive checks. Design every task for that.
 2. Files you own / files you must not touch.
 3. Exact signatures to call or add (copy them from the code; no "find the API").
 4. The 3–5 DESIGN.md / AGENTS.md rules that apply, pasted — not "read DESIGN.md".
-5. For UI: the one mockup section or a crop path, not the whole mockup.
+5. For UI: the mockup section's HTML fragment pasted verbatim plus the
+   matching DESIGN.md § 2.14 rows, not a description of the look.
 6. Commands: iterate with `make test-bench [FILTER=…]`; finish with `make app`.
+   UI tasks then run `make reload-ui` (restarts the UI only; the server keeps
+   running) and `make screenshot VIEW=<tab> SUB=<sub-tab>`, and compare the PNG
+   with the pasted fragment.
 7. Fixed lines: "Never end your turn while a command runs." "No commit, no
-   push, no git writes." "Never stop the splash server; never start a benchmark."
+   push, no git writes." "Never stop the splash server or quit the tray app;
+   `make reload-ui` is the only allowed restart; never start a benchmark."
 8. Report: 3–5 lines (what changed, gate output, open risk).
 
 ## 3. Who verifies what
@@ -54,3 +59,4 @@ long threads, and repeat expensive checks. Design every task for that.
   must compare against it; summarizing it from memory built the wrong axis.
 - Accepting a design-system deviation from an agent without the user
   silently degraded the UI; such choices go to the user.
+- UI spikes use `make snap-view SNAP=<case>` (offscreen, exits); never a standalone app — one hung the shell. Crop with `make screenshot … CARD=<slug>`.

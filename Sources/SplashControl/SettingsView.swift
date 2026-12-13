@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Settings, organized across seven compact single-purpose sub-tabs so every
 /// tab fits on laptop displays without vertical scrolling:
-/// - Memory: Hardware presets and RAM/concurrency sizing.
+/// - Memory: RAM and concurrency sizing.
 /// - Compute: Precision (NVFP4 on Qwen4), PLE file cache, activations, verification, and Neural Engine split.
 /// - Storage: Streaming RAM caches and persistent SSD prefix tier.
 /// - Network: HTTP endpoint, port, auth, allowed hosts, body limits, WebUI.
@@ -24,11 +24,11 @@ struct SettingsView: View {
   var onClose: (() -> Void)? = nil
 
   enum SettingsSubTab: String, CaseIterable, Identifiable {
+    case model = "Model"
     case memory = "Memory"
     case compute = "Compute"
     case storage = "Storage"
     case network = "Network"
-    case model = "Model"
     case app = "App"
     case cli = "CLI"
 
@@ -45,7 +45,6 @@ struct SettingsView: View {
   @FocusState private var modelIdFocused: Bool
 
   // Effective server defaults, shown in inline placeholders.
-  private let defMaxMemory = "58G"  // auto resolves to 58G on a 64 GiB Mac
   private let defMaxRequestSize = "128M"  // server default
 
   var body: some View {
@@ -61,17 +60,22 @@ struct SettingsView: View {
 
         switch subTab {
         case .memory:
-          presetsCard
+          MemoryBudgetBar(config: config, stats: stats, process: process) { s in
+            contextRow(s)
+            lanesRow(s)
+            kvFormatRow(s)
+          }
           memoryCard
         case .compute:
           computeCard
         case .storage:
-          streamingCard
           ssdCacheCard
         case .network:
           networkCard
         case .model:
+          ModelPresetsCard(config: config, stats: stats, process: process)
           modelCard
+          streamingCard
           if SplashConfig.isQwen4Family(config.config.model) {
             loopCard
           }
@@ -82,9 +86,6 @@ struct SettingsView: View {
         }
 
         HStack {
-          Text("Preset: \(activePresetName)")
-            .font(f(.caption2))
-            .foregroundStyle(.tertiary)
           Spacer()
           if let onClose {
             Button("Close") { onClose() }
@@ -100,7 +101,18 @@ struct SettingsView: View {
     .frame(minWidth: 760)
     .scrollIndicators(.automatic)
     .defaultScrollAnchor(.top)
-    .onAppear { PowerMode.invalidate() }
+    .onAppear {
+      PowerMode.invalidate()
+      clearFieldFocus()
+    }
+    .onChange(of: subTab) { _, _ in clearFieldFocus() }
+  }
+
+  /// SwiftUI makes the first text field of a window its first responder, so a
+  /// stray keystroke lands in Model ID or the cache folder. Focus is only wanted
+  /// when the user clicks a field.
+  private func clearFieldFocus() {
+    DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
   }
 
   private func cardChrome<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -124,6 +136,11 @@ struct SettingsView: View {
         .font(f(.caption2, .bold))
         .foregroundStyle(.secondary)
       content()
+    }
+    .onGeometryChange(for: CGRect.self) {
+      $0.frame(in: .global)
+    } action: {
+      CardFrames.record(CardFrames.slug(title), $0)
     }
   }
 
@@ -183,6 +200,7 @@ struct SettingsView: View {
     _ subtitle: String,
     placeholder: String,
     field: Binding<String?>,
+    width: ControlWidth = .xl,
     warning: String? = nil,
     help: String? = nil
   ) -> some View {
@@ -198,7 +216,7 @@ struct SettingsView: View {
         )
       )
       .zoomField()
-      .frame(width: 240 * uiScale, alignment: .trailing)
+      .controlWidth(width, scale: uiScale)
     }
   }
 
@@ -231,12 +249,7 @@ struct SettingsView: View {
           .allowsHitTesting(false)
       }
     }
-    .overlay(
-      RoundedRectangle(cornerRadius: 6)
-        .stroke(
-          focused?.wrappedValue == true ? Color.accentColor : Color.primary.opacity(0.06),
-          lineWidth: focused?.wrappedValue == true ? 2 : 0.5)
-    )
+    .modifier(EditorChrome(isFocused: focused?.wrappedValue == true))
   }
 
   private func applyComputeMode(_ mode: String) {
@@ -364,7 +377,7 @@ struct SettingsView: View {
               )
             )
             .zoomField()
-            .frame(width: 200 * uiScale, alignment: .trailing)
+            .controlWidth(.xl, scale: uiScale)
             Button {
               chooseLoopAdapter()
             } label: {
@@ -427,175 +440,109 @@ struct SettingsView: View {
       --local-dir "$HOME/Library/Application Support/SplashControl/loop-adapters/qwen4-t3"
     """
 
-  // MARK: - Sub-Tab 1: Hardware Presets
+  // MARK: - Sub-Tab 1: Memory & Concurrency
 
-  private var presetsCard: some View {
-    card("Hardware presets") {
-      VStack(alignment: .leading, spacing: 10) {
-        HStack(spacing: 10) {
-          ForEach(presets) { preset in
-            let isActive = preset.matches(config.config)
-            Button {
-              withAnimation(.easeInOut(duration: 0.15)) {
-                preset.apply(to: &config.config)
-              }
-            } label: {
-              VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                  Image(systemName: preset.icon)
-                    .font(f(size: 13, weight: .medium))
-                    .foregroundStyle(isActive ? Color.accentColor : .secondary)
-                  Text(preset.title)
-                    .font(f(.subheadline, .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                  Spacer(minLength: 4)
-                  if isActive {
-                    HStack(spacing: 3) {
-                      Image(systemName: "checkmark")
-                        .font(f(size: 8, weight: .bold))
-                      Text("ACTIVE")
-                        .font(f(size: 9, weight: .bold))
-                    }
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.accentColor.opacity(0.12), in: Capsule())
-                  } else {
-                    Text(preset.tagline)
-                      .font(f(size: 9, weight: .medium))
-                      .foregroundStyle(.tertiary)
-                      .lineLimit(1)
-                  }
-                }
-                Text(preset.specSummary)
-                  .font(f(size: 11, weight: .medium, design: .monospaced))
-                  .foregroundStyle(isActive ? .primary : .secondary)
-                  .lineLimit(1)
-              }
-              .padding(.horizontal, 12)
-              .padding(.vertical, 9)
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .background(
-                isActive
-                  ? Color.accentColor.opacity(0.08)
-                  : Color.primary.opacity(0.03),
-                in: RoundedRectangle(cornerRadius: 8)
-              )
-              .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                  .stroke(
-                    isActive ? Color.accentColor : Color.primary.opacity(0.07),
-                    lineWidth: isActive ? 1.5 : 0.5
-                  )
-              )
-            }
-            .buttonStyle(.plain)
-            .help(preset.detail)
-          }
+  /// The sizing rows that live inside the budget card, above its verdict. Each
+  /// control carries the hub's own verdict line, from the same numbers as the bar.
+  private func contextRow(_ s: HubSummary) -> some View {
+    let ctxVerdict = SettingsValidator.context(config.config.maxContext)
+    let ctxWarning = ctxVerdict?.ok == false ? ctxVerdict?.text : nil
+    let ctxSubtitle =
+      ctxWarning == nil
+      ? (ctxVerdict?.text ?? "Maximum token limit per request · Auto = engine decides")
+      : ""
+    return formRow(
+      "Context Window", ctxSubtitle, warning: ctxWarning,
+      help:
+        "The enforced context window. Keep it equal to what your client caps at, or a request is rejected before it reaches the engine. Auto lets the engine decide; 256K is the model's native window, and the rows above it (512K, 1M) stretch it with YaRN, which changes output at every length. Those rows are offered only on hosts with 64 GiB or more of unified memory."
+    ) {
+      VStack(alignment: .trailing, spacing: 3) {
+        SelectField(
+          selection: Binding(
+            get: { config.config.maxContext ?? "" },
+            set: { config.config.maxContext = $0.isEmpty ? nil : $0 }
+          ),
+          options: [("Auto", "")] + contextWindowRows.map { row in (row, row) }
+        )
+        if let (line, color) = contextVerdict(s) {
+          Text(line)
+            .font(f(size: 10.5))
+            .foregroundStyle(color)
+            .lineLimit(1)
         }
-
-        Text(presetsFootnote)
-          .font(f(.caption))
-          .foregroundStyle(.tertiary)
-          .lineLimit(1)
-          .help(
-            "Presets write the config immediately. The server reads its flags only at launch, so a running server keeps the old values until Restart Server (⌘R)."
-          )
       }
     }
   }
 
-  private var presets: [HardwarePreset] {
-    HardwarePreset.choices(physicalGiB: physicalGiB)
+  /// Nil when the KV page size is unknown (before the first model load).
+  private func contextVerdict(_ s: HubSummary) -> (String, Color)? {
+    switch s.verdict {
+    case .spills(let gig):
+      return ("may spill \(HubSummary.gib(gig)) GiB with \(s.lanes) full lanes", Color.orange)
+    case .exceedsSSD(let over):
+      return ("\(HubSummary.gib(over)) GiB past the SSD cache", Color.red)
+    case .fitsInRAM:
+      return ("fits in RAM", Color.secondary)
+    case .unknown:
+      return nil
+    }
   }
 
-  private var presetsFootnote: String {
-    "Presets cap engine RAM and leave headroom for other apps · applied after Restart Server (⌘R)."
+  private func lanesRow(_ s: HubSummary) -> some View {
+    // Concurrent Requests (splash 1.7.1+)
+    let kvColor =
+      switch s.verdict {
+      case .spills, .exceedsSSD: Color.orange
+      default: Color.secondary
+      }
+    return formRow(
+      "Concurrent Requests",
+      "Parallel engine lanes (--max-concurrent-requests) · default 4",
+      help:
+        "Maximum requests the engine runs at once (--max-concurrent-requests, 1 to 8). More lanes serve more clients together at slightly higher per-lane state memory. splash 1.7.1+."
+    ) {
+      VStack(alignment: .trailing, spacing: 3) {
+        SelectField(
+          selection: Binding(
+            get: { config.config.maxConcurrentRequests ?? 0 },
+            set: { config.config.maxConcurrentRequests = $0 == 0 ? nil : $0 }
+          ),
+          options: [("Default (4)", 0)]
+            + SplashConfig.maxConcurrentRequestsRange.map { n in
+              let label = "\(n) \(n == 1 ? "lane" : "lanes")"
+              return (label, n)
+            }
+        )
+        if let demand = s.demandGiB {
+          Text("up to \(HubSummary.gib(demand)) GiB if \(s.lanes) × \(s.contextLabel) run at once")
+            .font(f(size: 10.5))
+            .foregroundStyle(kvColor)
+            .lineLimit(1)
+        }
+      }
+    }
   }
-
-  // MARK: - Sub-Tab 1: Memory & Concurrency
 
   private var memoryCard: some View {
-    card("Memory & concurrency") {
+    card("Memory options") {
       VStack(alignment: .leading, spacing: 10) {
-        // Max Memory
-        let memVerdict = SettingsValidator.memory(config.config.maxMemory, physical: physicalGiB)
-        let memWarning = memVerdict?.ok == false ? memVerdict?.text : nil
-        let memSubtitle =
-          memWarning == nil
-          ? (memVerdict?.text ?? "Unified RAM budget · blank = auto (\(defMaxMemory))") : ""
-        optionalTextRow(
-          "Max Memory", memSubtitle, placeholder: "Auto (\(defMaxMemory))",
-          field: $config.config.maxMemory, warning: memWarning,
-          help:
-            "Unified-memory budget for the engine. \(defMaxMemory) is auto on this host; leaving host headroom keeps macOS from paging the model out."
-        )
-
-        // Context Window
-        let ctxVerdict = SettingsValidator.context(config.config.maxContext)
-        let ctxWarning = ctxVerdict?.ok == false ? ctxVerdict?.text : nil
-        let ctxSubtitle =
-          ctxWarning == nil
-          ? (ctxVerdict?.text ?? "Maximum token limit per request · Auto = engine decides")
-          : ""
-        formRow(
-          "Context Window", ctxSubtitle, warning: ctxWarning,
-          help:
-            "The enforced context window. Keep it equal to what your client caps at, or a request is rejected before it reaches the engine. Auto lets the engine decide; 256K is the model's native window, and the rows above it (512K, 1M) stretch it with YaRN, which changes output at every length. Those rows are offered only on hosts with 64 GiB or more of unified memory."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: { config.config.maxContext ?? "" },
-              set: { config.config.maxContext = $0.isEmpty ? nil : $0 }
-            )
-          ) {
-            Text("Auto").tag("")
-            ForEach(contextWindowRows, id: \.self) { row in
-              Text(row == contextRecommendedTier ? "\(row) (Recommended)" : row).tag(row)
-            }
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        // Concurrent Requests (splash 1.7.1+)
-        formRow(
-          "Concurrent Requests",
-          "Parallel engine lanes (--max-concurrent-requests) · default 4",
-          help:
-            "Maximum requests the engine runs at once (--max-concurrent-requests, 1 to 8). More lanes serve more clients together at slightly higher per-lane state memory. splash 1.7.1+."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: { config.config.maxConcurrentRequests ?? 0 },
-              set: { config.config.maxConcurrentRequests = $0 == 0 ? nil : $0 }
-            )
-          ) {
-            Text("Default (4)").tag(0)
-            ForEach(Array(SplashConfig.maxConcurrentRequestsRange), id: \.self) { n in
-              Text("\(n) \(n == 1 ? "lane" : "lanes")").tag(n)
-            }
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
+        stateFormatRow
 
         // Idle Release
         let (idleSub, idleWarn) = idleReleaseSubtitle()
         optionalTextRow(
           "Idle Release", idleSub, placeholder: "10m (Default)",
-          field: $config.config.idleRelease, warning: idleWarn,
+          field: $config.config.idleRelease, width: .s, warning: idleWarn,
           help:
             "How long the engine keeps weights in memory without a request. A longer interval keeps the model ready and the memory figure honest; off keeps weights allocated between requests."
+        )
+
+        toggleRow(
+          "Free Memory Under Pressure",
+          "Releases the weights on critical macOS memory pressure (or a warning lasting 60 s) when no request runs · next request reloads them",
+          isOn: $config.config.autoPurgeOnPressure,
+          help:
+            "Off by default. Uses the same release as the tray's Free Model Memory. Idle Release still frees memory after the idle time."
         )
       }
     }
@@ -612,139 +559,17 @@ struct SettingsView: View {
           help:
             "A quality/parity choice, not a hardware tier. Balanced uses server defaults, so activations and verification stay auto and cached states stay compact. Deterministic sets bf16 activations, verifies all draft rows and keeps exact cached states — reproducible output, but pair it with a fresh cache directory."
         ) {
-          Picker(
-            "",
+          SelectField(
             selection: Binding(
               get: { config.config.computeMode },
               set: { applyComputeMode($0) }
-            )
-          ) {
-            Text("Balanced").tag("balanced")
-            Text("Deterministic").tag("deterministic")
-            Text("Custom").tag("custom")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        // Weights Format (splash 1.7.4+)
-        formRow(
-          "Weights Format",
-          "Original preserves checkpoint precision · Auto quantizes BF16/F16 to Q8_0",
-          help:
-            "How a model's weights load (--weights). original keeps tensors as stored; auto loads BF16 and F16 projections, experts and output head in Q8_0 at roughly half memory. splash 1.7.4+."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: { config.config.weights ?? "original" },
-              set: { config.config.weights = $0 == "original" ? nil : $0 }
-            )
-          ) {
-            Text("Original (Default)").tag("original")
-            Text("Auto (Q8_0 on BF16/F16)").tag("auto")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        // KV Cache Precision. NVFP4 is Qwen4-only and 1.8.0-only: the row is
-        // shown only when both are true, and the value is stored per model.
-        formRow(
-          "KV Cache Precision",
-          "INT8 halves RAM usage · BF16 keeps full precision · NVFP4 is Qwen4-only",
-          help:
-            "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. Stored per model."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: {
-                config.config.kvFormat == "nvfp4"
-                  && !(SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4)
-                  ? "int8" : config.config.kvFormat ?? "int8"
-              },
-              set: { setKVFormat($0 == "int8" ? nil : $0) }
-            )
-          ) {
-            Text("INT8 (Compact, Default)").tag("int8")
-            Text("BF16 (Full Precision)").tag("bf16")
-            if SplashConfig.isQwen4Family(config.config.model), process.supportsNVFP4 {
-              Text("NVFP4 (4-bit, Qwen4)").tag("nvfp4")
-            }
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        // Recurrent State Format (splash 1.3.2+)
-        formRow(
-          "Recurrent State Format",
-          "FP32 default · BF16 halves running-request state RAM",
-          help:
-            "Format for running requests' recurrent state (--state-format). bf16 halves each state's size, doubling how many fit in RAM."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: { config.config.stateFormat ?? "fp32" },
-              set: { config.config.stateFormat = $0 == "fp32" ? nil : $0 }
-            )
-          ) {
-            Text("FP32 (Default)").tag("fp32")
-            Text("BF16 (Half Size)").tag("bf16")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
-        }
-
-        toggleRow(
-          "PLE File Cache",
-          config.config.pleFileCache
-            ? "On · --ple-file-cache on (splash 1.8.0+)"
-            : "Off · streamed PLE rows read uncached",
-          isOn: $config.config.pleFileCache,
-          help:
-            "Reads an MLX checkpoint's streamed PLE scales and biases through the macOS file cache when memory permits, turning a three-read row into one. Outside --max-memory; dropped under pressure. GGUF rows are uncached either way. Requires splash 1.8.0+."
-        )
-
-        // Cached States (splash 1.7.0+)
-        formRow(
-          "Cached States",
-          "INT8 default · Exact preserves full recurrent state on reuse",
-          help:
-            "Storage format for cached recurrent states (--cached-states). int8 keeps compact INT8 codes; exact retains --state-format precision for exact restores. splash 1.7.0+."
-        ) {
-          Picker(
-            "",
-            selection: Binding(
-              get: { config.config.cachedStates ?? "int8" },
-              set: {
-                config.config.cachedStates = $0 == "int8" ? nil : $0
-                syncComputeMode()
-              }
-            )
-          ) {
-            Text("INT8 (Compact, Default)").tag("int8")
-            Text("Exact (Full Precision)").tag("exact")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
+            ),
+            options: [
+              ("Balanced", "balanced"),
+              ("Deterministic", "deterministic"),
+              ("Custom", "custom"),
+            ]
+          )
         }
 
         // Activations (splash 1.6.1+; model-dependent default in 1.7.4+)
@@ -753,25 +578,20 @@ struct SettingsView: View {
           help:
             "Passed as --activations. Server default chooses BF16 for Inkling-2 and auto (INT8 on M5+ where faster) for other models; choose bf16 for parity runs. splash 1.6.1+."
         ) {
-          Picker(
-            "",
+          SelectField(
             selection: Binding(
               get: { config.config.activations ?? "" },
               set: {
                 config.config.activations = $0.isEmpty ? nil : $0
                 syncComputeMode()
               }
-            )
-          ) {
-            Text("Default (Server)").tag("")
-            Text("Auto (Prefer INT8)").tag("auto")
-            Text("bf16 (Parity)").tag("bf16")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
+            ),
+            options: [
+              ("Default (Server)", ""),
+              ("Auto (Prefer INT8)", "auto"),
+              ("bf16 (Parity)", "bf16"),
+            ]
+          )
         }
 
         // Draft Verification
@@ -783,24 +603,19 @@ struct SettingsView: View {
           help:
             "Rows of each draft block the engine decodes verifies (--verify-rows). auto is faster but greedy output then differs run to run; all repeats. splash 1.4.0+; from 1.7.0 it applies to every model, not only ones whose experts stream."
         ) {
-          Picker(
-            "",
+          SelectField(
             selection: Binding(
               get: { config.config.verifyRows ?? "auto" },
               set: {
                 config.config.verifyRows = $0 == "auto" ? nil : $0
                 syncComputeMode()
               }
-            )
-          ) {
-            Text("Auto (Default)").tag("auto")
-            Text("All (Reproducible)").tag("all")
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
+            ),
+            options: [
+              ("Auto (Default)", "auto"),
+              ("All (Reproducible)", "all"),
+            ]
+          )
         }
 
         Divider().opacity(0.4)
@@ -815,44 +630,189 @@ struct SettingsView: View {
     }
   }
 
+  private var weightsFormatRow: some View {
+    // Weights Format (splash 1.7.4+)
+    formRow(
+      "Weights Format",
+      "Original preserves checkpoint precision · Auto quantizes BF16/F16 to Q8_0",
+      help:
+        "How a model's weights load (--weights). original keeps tensors as stored; auto loads BF16 and F16 projections, experts and output head in Q8_0 at roughly half memory. splash 1.7.4+."
+    ) {
+      SelectField(
+        selection: Binding(
+          get: { config.config.weights ?? "original" },
+          set: { config.config.weights = $0 == "original" ? nil : $0 }
+        ),
+        options: [
+          ("Original (Default)", "original"),
+          ("Auto (Q8_0 on BF16/F16)", "auto"),
+        ]
+      )
+    }
+  }
+  private func kvFormatRow(_ s: HubSummary) -> some View {
+    // KV Cache Precision. NVFP4 is Qwen4-only and 1.8.0-only: the row is
+    // shown only when both are true, and the value is stored per model.
+    formRow(
+      "KV Cache Precision",
+      "INT8 halves RAM usage · BF16 keeps full precision · NVFP4 is Qwen4-only",
+      help:
+        "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. Stored per model."
+    ) {
+      VStack(alignment: .trailing, spacing: 3) {
+        SelectField(
+          selection: Binding(
+            get: {
+              config.config.kvFormat == "nvfp4"
+                && !(SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4)
+                ? "int8" : config.config.kvFormat ?? "int8"
+            },
+            set: { setKVFormat($0 == "int8" ? nil : $0) }
+          ),
+          options: [
+            ("INT8 (Compact, Default)", "int8"),
+            ("BF16 (Full Precision)", "bf16"),
+          ]
+            + (SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4
+              ? [("NVFP4 (4-bit, Qwen4)", "nvfp4")] : [])
+        )
+        if let bytes = s.kvBytesPerToken {
+          Text(String(format: "%.1f KB/token", bytes / 1000))
+            .font(f(size: 10.5))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+      }
+    }
+  }
+  private var stateFormatRow: some View {
+    // Recurrent State Format (splash 1.3.2+)
+    formRow(
+      "Recurrent State Format",
+      "FP32 default · BF16 halves running-request state RAM",
+      help:
+        "Format for running requests' recurrent state (--state-format). bf16 halves each state's size, doubling how many fit in RAM."
+    ) {
+      SelectField(
+        selection: Binding(
+          get: { config.config.stateFormat ?? "fp32" },
+          set: { config.config.stateFormat = $0 == "fp32" ? nil : $0 }
+        ),
+        options: [
+          ("FP32 (Default)", "fp32"),
+          ("BF16 (Half Size)", "bf16"),
+        ]
+      )
+    }
+  }
+  private var pleFileCacheRow: some View {
+    toggleRow(
+      "PLE File Cache",
+      config.config.pleFileCache
+        ? "On · --ple-file-cache on (splash 1.8.0+)"
+        : "Off · streamed PLE rows read uncached",
+      isOn: $config.config.pleFileCache,
+      help:
+        "Reads an MLX checkpoint's streamed PLE scales and biases through the macOS file cache when memory permits, turning a three-read row into one. Outside --max-memory; dropped under pressure. GGUF rows are uncached either way. Requires splash 1.8.0+."
+    )
+  }
+  private var cachedStatesRow: some View {
+    // Cached States (splash 1.7.0+)
+    formRow(
+      "Cached States",
+      "INT8 default · Exact preserves full recurrent state on reuse",
+      help:
+        "Storage format for cached recurrent states (--cached-states). int8 keeps compact INT8 codes; exact retains --state-format precision for exact restores. splash 1.7.0+."
+    ) {
+      SelectField(
+        selection: Binding(
+          get: { config.config.cachedStates ?? "int8" },
+          set: {
+            config.config.cachedStates = $0 == "int8" ? nil : $0
+            syncComputeMode()
+          }
+        ),
+        options: [
+          ("INT8 (Compact, Default)", "int8"),
+          ("Exact (Full Precision)", "exact"),
+        ]
+      )
+    }
+  }
+
   // MARK: - Sub-Tab 3: Storage (Streaming Stores + SSD Prefix Cache)
 
   // Streaming stores (splash 1.4.0+). The engine splits one memory budget
   // between weights, context and these caches; a store smaller than what fits
   // is read from the SSD tier instead of failing.
+
   private var streamingCard: some View {
-    card("Streaming stores (MoE / Flash-Next)") {
+    card("Model memory (weights & streaming)") {
+      weightsFormatRow
       storeRow(
-        "Expert RAM", $config.config.expertMemory, placeholder: "16G", allowOff: true,
+        "Expert RAM", $config.config.expertMemory, placeholder: "Auto", allowOff: true,
         live: SettingsValidator.expertAuto(
           config.config.expertMemory, store: stats.latest?.streamedExperts),
         help:
-          "RAM slots for the routed experts of a MoE model (--expert-memory). Auto loads every expert where memory holds them, otherwise what the context leaves; off loads them all. splash 1.4.0+."
+          "RAM slots for the routed experts of a MoE model (--expert-memory). Auto loads every expert where memory holds them, otherwise what the context leaves; off loads them all. splash 1.4.0+ · e.g. 16G."
       )
       storeRow(
-        "PLE RAM", $config.config.pleMemory, placeholder: "2G", allowOff: true,
+        "PLE RAM", $config.config.pleMemory, placeholder: "Auto", allowOff: true,
         help:
-          "RAM row cache of a Qwen3.8-Flash-Next PLE n-gram table (--ple-memory); the rest streams from the SSD. off loads the whole table, tens of GB. splash 1.4.0+."
+          "RAM row cache of a Qwen3.8-Flash-Next PLE n-gram table (--ple-memory); the rest streams from the SSD. off loads the whole table, tens of GB. splash 1.4.0+ · e.g. 2G."
       )
       storeRow(
-        "Sparse KV RAM", $config.config.sparseKvMemory, placeholder: "1200M", allowOff: false,
+        "Sparse KV RAM", $config.config.sparseKvMemory, placeholder: "Auto", allowOff: false,
         help:
-          "RAM cache of the KV blocks a block-sparse model reads back from the SSD tier (--sparse-kv-memory). splash 1.4.0+."
+          "RAM cache of the KV blocks a block-sparse model reads back from the SSD tier (--sparse-kv-memory). splash 1.4.0+ · e.g. 1200M."
       )
+    }
+  }
+
+  /// Mockup § 12: does this SSD cache hold the worst-case KV spill? Same calculator as the hub.
+  @ViewBuilder private var diskSpillLine: some View {
+    let v = MemoryBudgetBar<EmptyView>.hubVerdict(config: config, stats: stats, process: process)
+    let cache = HubSummary.gib(v.ssdCacheGiB)
+    let at = "\(v.lanes) × \(v.contextLabel)"
+    let (text, color): (String, Color) =
+      switch v.verdict {
+      case .fitsInRAM:
+        ("\(cache) GiB · no KV spill at \(at), the cache only keeps prefixes", .secondary)
+      case .spills(let gib):
+        (
+          "\(cache) GiB · holds the \(HubSummary.gib(gib)) GiB spill at \(at)"
+            + (v.ssdCacheGiB >= 2 * gib ? " with room to spare" : ""), .secondary
+        )
+      case .exceedsSSD(let over):
+        (
+          "\(cache) GiB · too small: the spill at \(at) overflows it by \(HubSummary.gib(over)) GiB",
+          .red
+        )
+      case .unknown: ("", .secondary)
+      }
+    if v.verdict != .unknown {
+      HStack(spacing: 4) {
+        Text(text).foregroundStyle(color).lineLimit(1)
+        Text("·").foregroundStyle(.secondary)
+        Button("Memory →") { subTab = .memory }.buttonStyle(.link)
+      }
+      .font(f(size: 12))
     }
   }
 
   private var ssdCacheCard: some View {
     card("SSD prefix cache") {
       VStack(alignment: .leading, spacing: 10) {
-        let diskVerdict = SettingsValidator.diskTier(config.config.maxCacheDisk)
+        let diskVerdict = SettingsValidator.diskTier(
+          config.config.maxCacheDisk,
+          autoGiB: MemoryBudgetBar<EmptyView>.autoSSDCacheGiB(cacheDir: config.config.cacheDir))
         let diskWarning = diskVerdict?.ok == false ? diskVerdict?.text : nil
         let diskSubtitle =
           diskWarning == nil
           ? (diskVerdict?.text ?? "SSD quota for cached KV pages and states · Auto = up to 32 GiB")
           : ""
         let currentDiskVal = config.config.maxCacheDisk ?? "auto"
-        let standardTiers = ["auto", "0", "5G", "10G", "16G", "32G"]
+        let standardTiers = ["auto", "0", "5G", "10G", "16G", "32G", "48G", "64G"]
         let isCustomTier = !standardTiers.contains(currentDiskVal)
         formRow(
           "Disk Cache Tier", diskSubtitle, warning: diskWarning,
@@ -860,8 +820,7 @@ struct SettingsView: View {
             "SSD quota for cached KV pages and states (--max-cache-disk). Auto follows volume free space up to 32G, 0 disables. Temporary unless Persist Cache is on."
         ) {
           HStack(spacing: 6) {
-            Picker(
-              "",
+            SelectField(
               selection: Binding(
                 get: {
                   if isCustomTier { return "custom" }
@@ -878,23 +837,18 @@ struct SettingsView: View {
                     config.config.maxCacheDisk = val
                   }
                 }
-              )
-            ) {
-              Text("Auto (Up to 32 GiB, Default)").tag("auto")
-              Text("Off (Disabled)").tag("0")
-              Text("5 GiB").tag("5G")
-              Text("10 GiB").tag("10G")
-              Text("16 GiB").tag("16G")
-              Text("32 GiB").tag("32G")
-              if isCustomTier {
-                Text("Custom (\(currentDiskVal))").tag("custom")
-              }
-            }
-            .pickerStyle(.menu)
-            .controlSize(uiScale.zoomedControlSize(base: .regular))
-            .font(f(size: 13))
-            .labelsHidden()
-            .frame(width: 190 * uiScale, alignment: .trailing)
+              ),
+              options: [
+                ("Auto (Default)", "auto"),
+                ("Off (Disabled)", "0"),
+                ("5 GiB", "5G"),
+                ("10 GiB", "10G"),
+                ("16 GiB", "16G"),
+                ("32 GiB", "32G"),
+                ("48 GiB", "48G"),
+                ("64 GiB", "64G"),
+              ] + (isCustomTier ? [("Custom (\(currentDiskVal))", "custom")] : [])
+            )
 
             if isCustomTier {
               TextField(
@@ -908,10 +862,11 @@ struct SettingsView: View {
                 )
               )
               .zoomField()
-              .frame(width: 70 * uiScale, alignment: .trailing)
+              .controlWidth(.s, scale: uiScale)
             }
           }
         }
+        diskSpillLine
 
         let diskTierEnabled = SettingsValidator.diskTierEnabled(config.config.maxCacheDisk)
         toggleRow(
@@ -950,11 +905,13 @@ struct SettingsView: View {
               )
             )
             .zoomField()
-            .frame(width: 220 * uiScale, alignment: .trailing)
+            .controlWidth(.xl, scale: uiScale)
             Button("Choose…") { chooseCacheDir() }
               .controlSize(uiScale.zoomedControlSize(base: .small))
           }
         }
+        cachedStatesRow
+        pleFileCacheRow
       }
     }
   }
@@ -986,7 +943,7 @@ struct SettingsView: View {
         )
       )
       .zoomField()
-      .frame(width: 240 * uiScale, alignment: .trailing)
+      .controlWidth(.s, scale: uiScale)
     }
   }
 
@@ -1074,7 +1031,7 @@ struct SettingsView: View {
         ) {
           TextField("8000", value: $config.config.port, format: .number.grouping(.never))
             .zoomField()
-            .frame(width: 240 * uiScale, alignment: .trailing)
+            .controlWidth(.s, scale: uiScale)
         }
 
         optionalTextRow(
@@ -1136,7 +1093,7 @@ struct SettingsView: View {
     ) {
       TextField("mlx-community/Qwen3.8-27B-4bit", text: $modelIdDraft)
         .zoomField()
-        .frame(width: 360 * uiScale, alignment: .trailing)
+        .controlWidth(.xl, scale: uiScale)
         .focused($modelIdFocused)
         .onSubmit(commitModelId)
         .onChange(of: modelIdFocused) { _, focused in
@@ -1171,23 +1128,16 @@ struct SettingsView: View {
           help:
             "Passed as --default-reasoning-effort. Shapes the prompt via the chat template; a model whose template ignores it is unaffected. Upstream's off alias is accepted and stored as none, which older binaries also accept."
         ) {
-          Picker(
-            "",
+          SelectField(
             selection: Binding(
               get: { config.config.reasoningEffort ?? "" },
               set: { config.config.reasoningEffort = $0.isEmpty ? nil : $0 }
-            )
-          ) {
-            Text("Model Template").tag("")
-            ForEach(SplashConfig.reasoningEffortValues, id: \.self) { v in
-              Text(v == "none" ? "Off (None)" : v.capitalized).tag(v)
-            }
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .frame(width: 190 * uiScale, alignment: .trailing)
+            ),
+            options: [("Model Template", "")]
+              + SplashConfig.reasoningEffortValues.map { v in
+                (v == "none" ? "Off (None)" : v.capitalized, v)
+              }
+          )
         }
 
         toggleRow(
@@ -1383,13 +1333,6 @@ struct SettingsView: View {
 
   // MARK: - Sizing & Helpers
 
-  private var physicalGiB: Double? {
-    let host = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
-    if host > 0 { return host }
-    return stats.latest?.memoryPlan?.device?.physicalMemoryBytes
-      .map { Double($0) / 1_073_741_824 }
-  }
-
   /// Picker rows for the context window: the choices the host can afford plus
   /// whatever is configured, so a non-standard value stays selectable (the
   /// `""` Auto row is always present, so the selection is always in range).
@@ -1398,15 +1341,6 @@ struct SettingsView: View {
     let configured = config.config.maxContext ?? ""
     if !rows.contains(configured) { rows.append(configured) }
     return rows
-  }
-
-  /// The recommended preset's tier, so its row carries the badge.
-  private var contextRecommendedTier: String {
-    HardwarePreset.recommended(physicalGiB: HostMemory.physicalGiB).maxContext
-  }
-
-  private var activePresetName: String {
-    presets.first { $0.matches(config.config) }?.title ?? "Custom"
   }
 }
 
@@ -1425,11 +1359,38 @@ private struct OptionalHelp: ViewModifier {
   }
 }
 
+// MARK: - Literal editor chrome
+
+/// Ring for the literal text editors: accent while the editor owns focus, half
+/// accent on hover, hairline at rest. A `ViewModifier` because the hover state
+/// is per box, and `literalEditorBox` is a func on the shared Settings view.
+private struct EditorChrome: ViewModifier {
+  let isFocused: Bool
+  @State private var hovered = false
+
+  func body(content: Content) -> some View {
+    content
+      .overlay(
+        RoundedRectangle(cornerRadius: 6)
+          .stroke(color, lineWidth: isFocused ? 2 : (hovered ? 1 : 0.5))
+      )
+      .onHover { hovered = $0 }
+      .animation(.easeOut(duration: 0.12), value: hovered)
+  }
+
+  private var color: Color {
+    if isFocused { return .accentColor }
+    if hovered { return .accentColor.opacity(0.5) }
+    return Color.primary.opacity(0.06)
+  }
+}
+
 // MARK: - Hardware Presets
 
-/// One-click server sizing. The three numbers move together because that is how
-/// they interact — a bigger cache is only affordable if the engine budget leaves
-/// host headroom — so a preset is a coherent choice rather than three fields.
+/// The host-derived default sizing. The three numbers move together because that
+/// is how they interact — a bigger cache is only affordable if the engine budget
+/// leaves host headroom — so the default is a coherent set rather than three
+/// independent fields.
 ///
 /// **The recommended preset is derived from this Mac's memory, not from a table
 /// of machine names.** A fixed "64 GB Mac" button is a claim about hardware the
@@ -1444,118 +1405,41 @@ private struct OptionalHelp: ViewModifier {
 /// least 36 GB, 48 GB recommended, and a live server's own auto budget on a
 /// 64 GiB host is `memory_plan.device.recommended_max_working_set_bytes`
 /// = 51.85 GiB, which is where the 52G below comes from.
-struct HardwarePreset: Identifiable {
-  let id: String
-  let title: String
-  let tagline: String
-  let icon: String
-  let specSummary: String
-  let detail: String
+struct HardwarePreset {
   let maxMemory: String
   let maxContext: String
   let maxCacheDisk: String?
 
-  /// The middle tier, and the host-derived default. Sizing for a host with
+  /// The host-derived default. Sizing for a host with
   /// `gib` GiB of unified memory; `nil` takes the smallest documented tier
   /// rather than guessing a large one.
   static func recommended(physicalGiB gib: Double?) -> HardwarePreset {
-    let (memory, context, disk): (String, String, String?)
+    let (memory, context): (String, String)
     let host = gib ?? 24
     switch host {
     case ..<32:
       memory = "\(Int(host - 8))G"
       context = "64K"
-      disk = "10G"
     case ..<48:
       memory = "24G"
       context = "64K"
-      disk = "5G"
     case ..<60:
       memory = "36G"
       context = "128K"
-      disk = "10G"
     case ..<80:
       memory = "52G"
       context = "128K"
-      disk = "10G"
     default:
       memory = "80G"
       context = "128K"
-      disk = "16G"
     }
-    return preset(
-      id: "balanced", title: "Balanced", icon: "checkmark.seal", memory: memory,
-      context: context, disk: disk, gib: gib,
-      note: "Leaves \(headroom(memory, gib: gib)) GiB for macOS and other apps.")
+    // Disk stays Auto: the server sizes it from free space (≤ 32G); a fixed tier only shrank it.
+    return HardwarePreset(maxMemory: memory, maxContext: context, maxCacheDisk: nil)
   }
 
-  /// Gives more of the Mac to splash: 4 GiB above Balanced, a 256K window and
-  /// a larger SSD tier. Headroom stays visible in the card and its tooltip.
-  static func performance(physicalGiB gib: Double?) -> HardwarePreset {
-    let base = recommended(physicalGiB: gib)
-    return preset(
-      id: "performance", title: "Performance", icon: "bolt.fill",
-      memory: shifted(base.maxMemory, by: 4), context: "256K", disk: "16G", gib: gib,
-      note:
-        "Largest window and SSD tier; \(headroom(shifted(base.maxMemory, by: 4), gib: gib)) GiB left for other apps."
-    )
-  }
-
-  /// Keeps more RAM for other apps: 8 GiB below Balanced, a 64K window and
-  /// the standard SSD tier. Floored at 12G so a small host still fits a model.
-  static func conservative(physicalGiB gib: Double?) -> HardwarePreset {
-    let base = recommended(physicalGiB: gib)
-    let memory = shifted(base.maxMemory, by: -8)
-    return preset(
-      id: "conservative", title: "Conservative", icon: "leaf.fill",
-      memory: memory, context: "64K", disk: "10G", gib: gib,
-      note: "Smallest engine budget; \(headroom(memory, gib: gib)) GiB stays with other apps.")
-  }
-
-  private static func shifted(_ memory: String, by delta: Int) -> String {
-    let cap = Int(memory.dropLast()) ?? 12
-    return "\(max(12, cap + delta))G"
-  }
-
-  private static func headroom(_ memory: String, gib: Double?) -> Int {
-    let cap = Double(memory.dropLast()) ?? 0
-    return Int(max(0, (gib ?? 24) - cap))
-  }
-
-  private static func preset(
-    id: String, title: String, icon: String, memory: String, context: String,
-    disk: String?, gib: Double?, note: String
-  ) -> HardwarePreset {
-    let ram = String(format: "%.0f GiB", gib ?? 24)
-    return HardwarePreset(
-      id: id,
-      title: title,
-      tagline: "\(headroom(memory, gib: gib)) GiB headroom",
-      icon: icon,
-      specSummary: "\(memory) RAM · \(context) ctx · \(disk.map { "\($0) disk" } ?? "tier off")",
-      detail: "--max-memory \(memory) --max-context \(context)"
-        + (disk.map { " --max-cache-disk \($0)" } ?? ", disk tier off")
-        + ". Sized from \(ram) of unified memory. \(note) "
-        + "The engine cap is not a reservation: a request in service still takes "
-        + "what it needs within --max-memory.",
-      maxMemory: memory, maxContext: context, maxCacheDisk: disk)
-  }
-
-  /// The three headroom tiers a click can apply.
-  static func choices(physicalGiB gib: Double?) -> [HardwarePreset] {
-    [performance(physicalGiB: gib), recommended(physicalGiB: gib), conservative(physicalGiB: gib)]
-  }
-
-  func apply(to config: inout SplashConfig) {
-    set(on: &config)
-    SplashLog.shared.log(
-      "settings_preset_applied preset=\(id) memory=\(maxMemory) context=\(maxContext) disk=\(maxCacheDisk ?? "off")"
-    )
-  }
-
-  /// The write itself, without the log. `check_core.sh` asserts through this:
-  /// `SplashLog.shared` is process-global, so calling `apply` from the check
-  /// suite would rotate a running install's real logs.
+  /// The write. `check_core.sh` asserts through this: `SplashLog.shared` is
+  /// process-global, so a check suite that logged would rotate a running
+  /// install's real logs.
   func set(on config: inout SplashConfig) {
     config.maxMemory = maxMemory
     config.maxContext = maxContext
@@ -1768,12 +1652,14 @@ enum SettingsValidator {
       text: "Auto holds \(percent)% of experts\(arena) — set a smaller size or raise Max Memory")
   }
 
-  static func diskTier(_ value: String?) -> Verdict? {
-    guard let value, !value.isEmpty, value != "0", value.lowercased() != "off" else {
+  static func diskTier(_ value: String?, autoGiB: Double? = nil) -> Verdict? {
+    let value = value ?? "auto"  // nil is what the picker shows as Auto
+    guard !value.isEmpty, value != "0", value.lowercased() != "off" else {
       return Verdict(ok: true, text: "Disabled — cached KV pages stay in memory")
     }
     if value.lowercased() == "auto" {
-      return Verdict(ok: true, text: "Auto follows volume free space up to 32 GiB")
+      let now = autoGiB.map { "≈ \(Int($0.rounded())) GiB now · " } ?? ""
+      return Verdict(ok: true, text: "Auto \(now)a quarter of free space, up to 32 GiB")
     }
     guard let verdict = memory(value, physical: nil) else { return nil }
     return Verdict(
@@ -1787,7 +1673,9 @@ enum SettingsValidator {
   /// non-zero tier: with none, the setting is inert, so its control is
   /// disabled rather than quietly accepting a value that does nothing.
   static func diskTierEnabled(_ value: String?) -> Bool {
-    guard let value, !value.isEmpty, value != "0", value.lowercased() != "off" else { return false }
+    // nil is what the picker shows as Auto: splash's default tier, which is on.
+    guard let value else { return true }
+    guard !value.isEmpty, value != "0", value.lowercased() != "off" else { return false }
     if value.lowercased() == "auto" { return true }
     return memory(value, physical: nil)?.ok ?? false
   }
@@ -1811,5 +1699,37 @@ enum SettingsValidator {
           : "Port \(value) is in use by another process")
     }
     return Verdict(ok: true, text: "Port is available")
+  }
+}
+
+// MARK: - Screenshot hook
+
+/// Card frames the app reports about itself, for `CARD=` cropping in
+/// Scripts/screenshot.sh (DESIGN.md § 4 forbids probing layout through AX).
+/// Frames are in window coordinates — the title bar offset is already in y —
+/// and the file is written only while `card_frames_debug` is set.
+enum CardFrames {
+  private static var frames: [String: CGRect] = [:]
+
+  /// "Memory & concurrency" → "memory-concurrency".
+  static func slug(_ title: String) -> String {
+    var slug =
+      title.lowercased()
+      .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+    if slug.hasSuffix("-") { slug.removeLast() }
+    return slug
+  }
+
+  static func record(_ slug: String, _ rect: CGRect) {
+    frames[slug] = rect
+    guard UserDefaults.standard.bool(forKey: "card_frames_debug") else { return }
+    var json: [String: [Double]] = [:]
+    for (key, r) in frames {
+      json[key] = [Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)]
+    }
+    json["_scale"] = [Double(NSScreen.main?.backingScaleFactor ?? 2)]
+    if let data = try? JSONSerialization.data(withJSONObject: json) {
+      try? data.write(to: URL(fileURLWithPath: "/tmp/splash-card-frames.json"))
+    }
   }
 }

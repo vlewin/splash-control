@@ -42,6 +42,8 @@ final class TrayController: NSObject, NSMenuDelegate {
     menu.delegate = self
 
     buildMenu(requestQuit: requestQuit)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(restartAction), name: .restartServerRequest, object: nil)
 
     config.$config
       .receive(on: RunLoop.main)

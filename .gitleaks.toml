@@ -22,6 +22,7 @@ tags = ["pii", "path"]
 [[rules.allowlists]]
 commits = [
   "fe09197142c3b538fd2ea97aea242cfac7355953",
+  "355e8af84794652d817513718314776356ca0732",  # placeholder /Users/x in ProcArgsTests
 ]
 regexes = [
   '''/(?:Users|home)/(?:alice|bob|user|username|runner|example)$''',

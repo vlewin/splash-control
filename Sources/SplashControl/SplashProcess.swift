@@ -54,13 +54,60 @@ final class SplashProcess: ObservableObject {
   @Published private(set) var console: [String] = []
 
   /// The command line of an **adopted** (externally launched) server, from
-  /// `ps -o args=`. Recorded on adoption because the tray cannot restart that
+  /// `sysctl KERN_PROCARGS2` (exact argv; `ps` only as fallback). Recorded on adoption because the tray cannot restart that
   /// process safely without knowing how it was started — and because
   /// "what is actually running" is otherwise invisible: the tray only ever sees
   /// its own config, which may name a different model entirely.
   @Published private(set) var adoptedArgs: [String]?
   /// The `--model` value parsed out of `adoptedArgs`, when there is one.
   var adoptedModel: String? { Self.parseModel(adoptedArgs) }
+  /// The argv of a server **we** launched. `nil` until `start()` runs.
+  @Published private(set) var launchedArgs: [String]?
+
+  /// Floor flags: they change what the server must keep resident. Budget,
+  /// context, lanes and disk cache are calculator inputs and are not compared.
+  nonisolated static let memoryFlagNames: Set<String> = [
+    "--model", "--expert-memory", "--ple-memory", "--sparse-kv-memory",
+    "--kv-format", "--state-format", "--weights", "--language-only",
+    "--loop-adapter",
+  ]
+
+  /// Memory-relevant flags as name → value, from any command line: our own
+  /// `serve …` argv or an adopted `python3 -m server.server …` argv. Handles
+  /// `--flag value`, `--flag=value` and bare boolean flags; non-flag position
+  /// arguments and unrelated flags are ignored. Later duplicates win.
+  nonisolated static func memoryFlags(_ args: [String]) -> [String: String] {
+    var flags: [String: String] = [:]
+    var i = 0
+    while i < args.count {
+      let arg = args[i]
+      guard arg.hasPrefix("--") else {
+        i += 1
+        continue
+      }
+      if let eq = arg.firstIndex(of: "=") {
+        flags[String(arg.prefix(upTo: eq))] = String(arg.suffix(from: arg.index(after: eq)))
+        i += 1
+        continue
+      }
+      if i + 1 < args.count, !args[i + 1].hasPrefix("--") {
+        flags[arg] = args[i + 1]
+        i += 2
+      } else {
+        flags[arg] = ""
+        i += 1
+      }
+    }
+    return flags.filter { memoryFlagNames.contains($0.key) }
+  }
+
+  /// Does the process actually running use the same memory flags as the saved
+  /// config? `nil` when neither the launched nor the adopted command line is
+  /// known (nothing has started yet).
+  var runningMatchesSaved: Bool? {
+    guard let running = launchedArgs ?? adoptedArgs else { return nil }
+    return Self.memoryFlags(running) == Self.memoryFlags(launchArgs)
+  }
 
   /// Pure so the parse is assertable: `--model X` may appear as two argv
   /// entries or as `--model=X`, and a model id may contain dashes, so the
@@ -75,16 +122,51 @@ final class SplashProcess: ObservableObject {
   }
 
   /// Records what an adopted server is actually running. Once per adoption —
-  /// `ps` is a subprocess spawn, and reconciliation asks this every poll.
+  /// argv comes from sysctl, `ps` is only the fallback when that fails.
   private func recordAdoption(pids: [pid_t]) {
     guard adoptedArgs == nil else { return }
     guard let pid = pids.first else { return }
-    let args = Self.runTool("/bin/ps", ["-p", String(pid), "-o", "args="])?
+    let args =
+      Self.processArgs(pid: pid)
+      ?? Self.runTool("/bin/ps", ["-p", String(pid), "-o", "args="])?
       .split(separator: " ").map(String.init)
     adoptedArgs = args
+    let shown = args?.map { $0.contains(" ") ? "\"\($0)\"" : $0 }.joined(separator: " ")
     SplashLog.shared.log(
-      "adopted_external pid=\(pid) args=\(args?.joined(separator: " ") ?? "unknown")"
+      "adopted_external pid=\(pid) args=\(shown ?? "unknown")"
         + " model=\(adoptedModel ?? "unknown")")
+  }
+
+  /// Exact argv of `pid` via sysctl KERN_PROCARGS2 (no shell splitting).
+  nonisolated static func processArgs(pid: pid_t) -> [String]? {
+    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+    var size = 0
+    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+    var buf = [UInt8](repeating: 0, count: size)
+    guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return nil }
+    return parseProcArgs(Array(buf.prefix(size)))
+  }
+
+  /// Layout: Int32 argc, exec path, NUL padding, then argc NUL-terminated
+  /// args.
+  nonisolated static func parseProcArgs(_ buf: [UInt8]) -> [String]? {
+    guard buf.count >= 4 else { return nil }
+    let argc = Int32(
+      UInt32(buf[0]) | UInt32(buf[1]) << 8 | UInt32(buf[2]) << 16 | UInt32(buf[3]) << 24)
+    guard argc > 0 else { return nil }
+    var i = 4
+    while i < buf.count, buf[i] != 0 { i += 1 }  // exec path
+    guard i < buf.count else { return nil }
+    while i < buf.count, buf[i] == 0 { i += 1 }  // padding
+    var args: [String] = []
+    while args.count < Int(argc) {
+      var j = i
+      while j < buf.count, buf[j] != 0 { j += 1 }
+      guard j < buf.count else { return nil }  // truncated
+      args.append(String(decoding: buf[i..<j], as: UTF8.self))
+      i = j + 1
+    }
+    return args
   }
 
   /// Resolved splash binary version ("1.2.0" from `splash --version`).
@@ -737,6 +819,7 @@ final class SplashProcess: ObservableObject {
       // Anything recorded about a previous adoption is stale now: this
       // process is ours, and its command line is `launchCommandPreview`.
       adoptedArgs = nil
+      launchedArgs = args
       SplashLog.shared.log(
         "startup_start model=\(config.model) binary=\(binary) port=\(config.port) PATH=\(pathDirs.count) dirs"
       )

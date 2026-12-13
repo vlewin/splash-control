@@ -132,8 +132,8 @@ lint_check "context rows keep the base 32/64/128K set" \
     "grep -q '\"32K\", \"64K\", \"128K\"' Sources/SplashControl/Config.swift"
 lint_check "256K row is gated on 64 GiB of unified memory" \
     "grep -q 'physicalGiB >= 64' Sources/SplashControl/Config.swift"
-lint_check "context row in Settings is a Picker, not a free-text field" \
-    "grep -A 14 '\"Context Window\"' Sources/SplashControl/SettingsView.swift | grep -q 'Picker('"
+lint_check "context row in Settings is a select (SelectField), not a free-text field" \
+    "grep -A 14 '\"Context Window\"' Sources/SplashControl/SettingsView.swift | grep -q 'SelectField('"
 
 # 11. No SwiftUI segmented Picker. Each evaluation leaks an
 #     ObservationRegistrar (macOS 26); inline in a per-poll body that pinned
@@ -1096,9 +1096,10 @@ check("languageOnly survives a save/load round-trip",
     check("gated: blank idleRelease is dropped",
           SplashProcess.buildLaunchArgs({ var z = gated; z.idleRelease = ""; return z }(),
                                         supports: all).contains("--idle-release"), false)
-    check("gated: default config passes neither",
+    check("gated: default config releases after 15m, no persistent cache",
           SplashProcess.buildLaunchArgs(SplashConfig(), supports: all)
-              .filter { $0 == "--persistent-cache" || $0 == "--idle-release" }, [])
+              .filter { $0 == "--persistent-cache" || $0 == "--idle-release" || $0 == "15m" },
+          ["--idle-release", "15m"])
 
     // `--disable-ane` is splash 1.3.0+: same crash-loop guard, boolean shape.
     let ane: Set<String> = ["--disable-ane"]
@@ -1404,7 +1405,7 @@ check("languageOnly survives a save/load round-trip",
     check("config: idleRelease round-trips", persisted.idleRelease, "2h")
     let legacy = try! JSONDecoder().decode(SplashConfig.self, from: Data(#"{"model":"a/b"}"#.utf8))
     check("config: a pre-1.2.0 file defaults both new keys",
-          [legacy.persistentCache, legacy.idleRelease == nil], [false, true])
+          [legacy.persistentCache, legacy.idleRelease == "15m"], [false, true])
 }
 // MARK: - ModelCatalog
 // The list used to be a hardcoded constant of two IDs, so installing a third
@@ -2354,7 +2355,7 @@ do {
 
     check("24 GB host sizes for 24 GB", rec(24).maxMemory, "16G")
     check("24 GB host gets a 64K window", rec(24).maxContext, "64K")
-    check("24 GB host gets an SSD tier", rec(24).maxCacheDisk ?? nil, "10G")
+    checkNil("24 GB host keeps the Auto SSD tier", rec(24).maxCacheDisk)
     check("32 GB host sizes for 32/36 GB", rec(32).maxMemory, "24G")
     check("36 GB host lands in the same tier", rec(36).maxMemory, rec(32).maxMemory)
     check("48 GB host matches the README's floor+", rec(48).maxMemory, "36G")
@@ -2363,10 +2364,9 @@ do {
     // (recommended_max_working_set_bytes = 51.85 GiB), not a round number.
     check("64 GB host matches the server's auto budget", rec(64).maxMemory, "52G")
     check("64 GB host gets a 128K window", rec(64).maxContext, "128K")
-    check("64 GB host gets a 10G tier", rec(64).maxCacheDisk ?? nil, "10G")
     check("96 GB host takes the top tier", rec(96).maxMemory, "80G")
     check("128 GB host does too", rec(128).maxMemory, rec(96).maxMemory)
-    check("128 GB host gets the larger tier", rec(128).maxCacheDisk ?? nil, "16G")
+    checkNil("128 GB host keeps the Auto SSD tier", rec(128).maxCacheDisk)
     // Unknown host must not guess upward — offering a budget that does not fit
     // is the failure this whole redesign exists to prevent.
     check("an unknown host takes the small end", rec(nil).maxMemory, "16G")
@@ -2386,34 +2386,27 @@ do {
     rec(64).set(on: &c)
     check("preset sets memory", c.maxMemory, "52G")
     check("preset sets context", c.maxContext, "128K")
-    check("preset sets a disk tier", c.maxCacheDisk, "10G")
+    checkNil("preset keeps the Auto disk tier", c.maxCacheDisk)
     check("preset matches itself", rec(64).matches(c), true)
-    check("preset does not match the conservative one",
-          HardwarePreset.conservative(physicalGiB: 64).matches(c), false)
+    check("a preset from another tier does not match", rec(128).matches(c), false)
     check("applying on another host does not still match", rec(24).matches(c), false)
 
-    let perf = HardwarePreset.performance(physicalGiB: 64)
-    perf.set(on: &c)
-    check("performance raises the cap", c.maxMemory, "56G")
-    check("performance widens the window", c.maxContext, "256K")
-    check("performance grows the tier", c.maxCacheDisk, "16G")
-    check("performance matches itself", perf.matches(c), true)
-    check("performance names its headroom", perf.tagline.contains("8 GiB"), true)
+    // The tier ladder: the small end and the top end differ on all three numbers,
+    // so a preset written from one host never reads as another host's.
+    var top = SplashConfig()
+    rec(128).set(on: &top)
+    check("the top tier raises the cap", top.maxMemory, "80G")
+    check("the top tier sets a 128K window", top.maxContext, "128K")
+    checkNil("the top tier keeps the Auto disk tier", top.maxCacheDisk)
+    check("the top tier matches itself", rec(128).matches(top), true)
 
-    let cons = HardwarePreset.conservative(physicalGiB: 64)
-    cons.set(on: &c)
-    check("conservative lowers the cap", c.maxMemory, "44G")
-    check("conservative narrows the window", c.maxContext, "64K")
-    check("conservative keeps the tier", c.maxCacheDisk, "10G")
-    check("conservative matches itself", cons.matches(c), true)
-    check("conservative names its headroom", cons.tagline.contains("20 GiB"), true)
-    check("conservative floors small hosts at 12G",
-          HardwarePreset.conservative(physicalGiB: 24).maxMemory, "12G")
-
-    // Only the three headroom tiers are offered as choices.
-    check("choices are the three headroom tiers",
-          HardwarePreset.choices(physicalGiB: 64).map(\.id),
-          ["performance", "balanced", "conservative"])
+    var small = SplashConfig()
+    rec(16).set(on: &small)
+    check("the small tier lowers the cap", small.maxMemory, "8G")
+    check("the small tier narrows the window", small.maxContext, "64K")
+    checkNil("the small tier keeps the Auto disk tier", small.maxCacheDisk)
+    check("the small tier matches itself", rec(16).matches(small), true)
+    check("a small-host preset does not match a 64 GB config", rec(16).matches(c), false)
 }
 
 // MARK: - Log filter chips (1.3)
@@ -2524,11 +2517,21 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/Config.swift \
   Sources/SplashControl/ScaledFonts.swift \
   Sources/SplashControl/ModelCatalog.swift \
+  Sources/SplashControl/ModelPreset.swift \
+  Sources/SplashControl/ModelPresetsCard.swift \
+  Sources/SplashControl/MemoryBudget.swift \
+  Sources/SplashControl/MeasuredBudgets.swift \
+  Sources/SplashControl/MemoryBudgetBar.swift \
+  Sources/SplashControl/HatchPattern.swift \
+  Sources/SplashControl/AutoPurge.swift \
   Sources/SplashControl/ModelStats.swift \
   Sources/SplashControl/LogsView.swift \
   Sources/SplashControl/LogTextView.swift \
   Sources/SplashControl/ContentHeight.swift \
   Sources/SplashControl/ZoomControls.swift \
+  Sources/SplashControl/ControlWidth.swift \
+  Sources/SplashControl/SelectField.swift \
+  Sources/SplashControl/SnapView.swift \
   Sources/SplashControl/FixedSegmented.swift \
   Sources/SplashControl/LiteralTextEditor.swift \
   Sources/SplashControl/SettingsView.swift \

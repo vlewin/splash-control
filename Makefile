@@ -1,4 +1,4 @@
-.PHONY: help build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui
+.PHONY: help build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view
 
 help: ## show targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -68,4 +68,7 @@ reload-ui:
 
 VIEW ?= live
 screenshot: ## capture tab (VIEW=settings, default: live)
-	./Scripts/screenshot.sh /tmp/shot-$(VIEW).png $(VIEW) "$(SUB)"
+	./Scripts/screenshot.sh /tmp/shot-$(VIEW).png $(VIEW) "$(SUB)" "$(CARD)"
+
+snap-view: ## offscreen render of one view case (SNAP=select-widths)
+	./dist/Splash.app/Contents/MacOS/SplashControl --snap $(SNAP) --out /tmp/snap-$(SNAP).png $(if $(DARK),--dark,)

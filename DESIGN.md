@@ -261,6 +261,93 @@ cache reset):
    draws an empty grey box. Use a `Menu` of buttons, or an explicit sentinel
    tag.
 
+### 2.12 Preset cards
+One layout for every preset card (Hardware, Model). Rows, in order, each always
+rendered and each `.lineLimit(1)`:
+
+1. **Title row**: icon · title · right slot (`ACTIVE` capsule, else the
+   tagline or the `est.`/`measured` tag).
+2. **Spec row**: monospaced, secondary ink; the flags or values the preset
+   writes.
+3. **Gain row**: `+ …` in success colour.
+4. **Cost row**: `− …` in warning colour.
+5. **Fit row**: secondary ink when the preset fits; warning or danger only when
+   it does not. No green checkmark.
+
+An unavailable preset keeps every row: 50% opacity, `—` in empty rows, the
+reason in the fit row and its tooltip. Cards in one group have equal width;
+height is equal because the rows are equal, never because of a fixed frame.
+Positive before negative, always.
+
+### 2.13 Memory budget bar
+One horizontal bar is both the readout and the control for `--max-memory`.
+
+- **Scale**: this Mac's physical RAM, 0 at the left. Never a fixed GiB range.
+- **Segments**, in order, labelled inside, never above or below: model floor
+  (secondary ink) · KV (accent) · free (tile) · GPU cap (hatched, unusable).
+  A label that does not fit is dropped, never truncated.
+- **One handle**, between KV and free. The model segment and the GPU cap are
+  hard stops; the handle never enters them.
+- **Snap points** generated from RAM (4–7 steps, start at the GPU cap, stop at
+  half of RAM); a snap that cuts into a hard stop is dimmed. Arrow keys move
+  1 GiB; `accessibilityAdjustableAction` does the same for VoiceOver.
+- **Result line** under the bar: `Max Memory NNG · keep free NN GiB`. A typed
+  value wins and is marked `Custom`; Reset returns to the nearest snap.
+- **Colour**: neutral by default. Warning only when the model's preset no
+  longer fits; a model that cannot fit at all fills the bar in danger tint
+  with no handle.
+- **Source**: measured `memory_plan` values once the model has loaded, tagged
+  `est.` before.
+
+### 2.14 Visual tokens for bars and verdicts
+Mockup CSS classes map one to one to this SwiftUI. Agents copy the SwiftUI
+column; they never re-derive a look from prose.
+
+| Mockup class | Meaning | SwiftUI |
+|---|---|---|
+| `.rb` | bar track | `RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06))`, height 34, segments in an `HStack(spacing: 0)` clipped to it |
+| `.m` | model floor | `Color.primary.opacity(0.18)`, label `.primary` |
+| `.k` (room) | KV room | `Color.accentColor.opacity(0.25)` |
+| `.k` fill | KV demand inside room | overlay `Color.accentColor.opacity(0.6)`, width = demand / room, leading |
+| `.f` | free for macOS | `Color.green.opacity(0.35)`, label `.primary` |
+| `.c` | GPU limit (free, not GPU-usable) | green 0.35 fill + `HatchPattern(color: .primary.opacity(0.18))`, label `.secondary` |
+| `.legend` | colour key under the snap row | `HStack(spacing: 14)`; 8×8 radius-2 swatch per segment (same fills; swatches use the segment fills; GPU limit hatched) + `f(size: 10.5)` `.secondary` "name value"; values come from the same parts() as the bar |
+| spill strip | KV past the budget | 10 pt bar under the track starting at the handle, `HatchPattern(color: .orange.opacity(0.5))`, caption `↳ N GiB spills to SSD` in `.orange` |
+| `.handle` | budget handle | `RoundedRectangle(cornerRadius: 3)` 6×42, `.white` fill, `.stroke(Color.accentColor, lineWidth: 2)`, shadow radius 2 |
+| `.card-h .family` | header trailing slot | same `HStack` as the uppercase title, `Spacer()`, then `.caption` text: bold name + secondary detail |
+| verdict box | one-line outcome | `RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.03))`, padding 8/10, `Verdict:` secondary + outcome bold in success / warning / danger |
+| `.sval` | value chip | monospaced 12, `Color.primary.opacity(0.08)` capsule-rect radius 6 |
+
+`HatchPattern` is one shared `Shape`/`Canvas` drawing 45° stripes, 4 pt on /
+4 pt off; never a flat fill standing in for a hatch. Labels sit inside their
+segment (§ 2.13); a segment under 60 pt drops its label.
+
+### 2.15 Control widths
+Settings controls never take an ad-hoc pixel width. `ControlWidth` (Sources/SplashControl/ControlWidth.swift) pins them to a token, trailing-aligned so right edges form one column.
+
+| Token | pt | Use |
+|---|---|---|
+| `.s` | 80 | short values ≤ ~6 chars: 48G, 30m, port, counts |
+| `.m` | 140 | selects whose options are all short |
+| `.l` | 220 | selects with long options (INT8 (Compact, Default)) |
+| `.xl` | 320 | paths, model ids, hosts, env values |
+
+Rules: all selects in one card share one token (widest option decides); text
+fields are sized by content; every control is trailing-aligned so right edges
+form one column; never write a raw `.frame(width: N * uiScale)` on a Settings
+control — use `.controlWidth`.
+
+Input states — every text input, select and text area shows the same ring:
+
+| State | Ring |
+|---|---|
+| idle | `.separator` hairline |
+| hover | accent 50 %, 1 pt |
+| focused | accent, 2 pt inset (`strokeBorder`, no layout shift) |
+
+Applies to `.zoomField()` (text fields and `SelectField`) and to the literal
+text areas (`EditorChrome`). Animated `easeOut` 0.12 s; no border at rest.
+
 ## 3. Do / Don't
 
 **Do** — separate disparate workflows with nested tabs; use uppercase bold
@@ -269,7 +356,7 @@ hierarchy levels visually distinct; mid-align paired icons; use grouped bars for
 discontinuous throughput; auto-fit window to measured content height.
 
 **Don't** — stack unrelated full-page forms into one scroll view; stretch a
-segmented picker across the window; use bare numbers; add coloured borders or
+segmented picker across the window; use bare numbers; add coloured borders at rest (hover/focus rings per §2.15 are the exception) or
 heavy shadows; show loud green checkmarks for normal inputs; hardcode arbitrary
 window heights when content can be measured; let a view grow past ~600 lines of
 new UI (split it).
@@ -280,10 +367,10 @@ Capture with `./Scripts/screenshot.sh <png> <tab>` and look at the image.
 
 The script is window-targeted (`screencapture -l <windowid>`), so it frames the
 window only and survives the window moving, a second display, and non-native
-scaling. Passing a tab switches tabs semantically (by targeting the toolbar
-radio buttons) and settles the resize animation before capturing; omitting the
-tab captures the current window as-is and fails if the dashboard was never
-opened.
+scaling. Passing a tab writes the `dashboard_tab` default, reloads the UI so
+the window opens on that tab, and settles the resize animation before
+capturing; omitting the tab captures the current window as-is and fails if the
+dashboard was never opened.
 
 When the screen has an approved mockup (`docs/mockups/`), compare the capture
 side by side with the same mockup state and list every visible difference
@@ -320,3 +407,17 @@ look broken:
   Address them by index (`radio button 5`), not by name.
 - Collapsed disclosures hide their children from the tree. Expand first, or the
   control does not exist yet.
+
+### Agent tooling
+
+- `make snap-view SNAP=<case> [DARK=1]` renders one view case offscreen and
+  exits (`/tmp/snap-<case>.png`) — for component spikes only; never write a
+  standalone test app for it.
+- Snapshot tests run inside `make test` (`Tests/Snapshots/`, 0.5 % tolerance,
+  skipped on CI/OS mismatch, `SNAPSHOT_RECORD=1` re-records). Offscreen
+  snapshot diffs are allowed; pixel-measuring live screenshots still is not.
+- `make screenshot VIEW=settings SUB=<tab> CARD=<slug>` crops the capture to
+  one `card()`-based Settings card: the app reports its own card frames while
+  the `card_frames_debug` default is true, and the script crops with `sips`,
+  so compare one card to one mockup fragment. The Memory budget bar
+  (MemoryBudgetBar.swift) is not a `card()` — `CARD=` does not cover it.

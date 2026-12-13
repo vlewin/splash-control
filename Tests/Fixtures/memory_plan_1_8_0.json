@@ -1,0 +1,1 @@
+{"schema_version":8,"ready":true,"memory_plan":{"valid":true,"model":{"maximum_context_tokens":262144,"kv_page_tokens":32,"kv_page_bytes":423936},"budget":{"hard_budget_bytes":51539607552,"recommended_working_set_bytes":55662788608,"minimum_required_bytes":42315114496,"kv_capacity_tokens":696320,"concurrent_requests":4}}}

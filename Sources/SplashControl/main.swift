@@ -1,5 +1,9 @@
 import AppKit
 
+if CommandLine.arguments.contains("--snap") {
+  // Offscreen one-case render (issue #90): exits before the tray exists.
+  MainActor.assumeIsolated { SnapView.run(CommandLine.arguments) }
+}
 let app = NSApplication.shared
 let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate

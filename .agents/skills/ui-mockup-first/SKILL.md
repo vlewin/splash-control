@@ -88,3 +88,13 @@ SwiftUI files it touches and the gate that verifies it (`make verify`,
 screenshot comparison against the mockup). The screenshot after rebuild
 should look like the approved mockup; divergence is a bug or a new
 discussion, never a silent drift.
+
+Prose briefs flatten mockups (hatching became a flat grey, overlays
+vanished). Therefore:
+- Mockups use only classes listed in DESIGN.md § 2.14; a new visual needs a
+  new row there (CSS + SwiftUI) before it is used.
+- A UI brief pastes the mockup's HTML fragment for its screen verbatim and
+  the matching § 2.14 rows; it never describes the look in its own words.
+- Acceptance is a side-by-side: `make screenshot` of the built view next to
+  a crop of the mockup screen; every visible difference is fixed or
+  explicitly accepted by the user.
