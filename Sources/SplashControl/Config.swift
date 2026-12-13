@@ -257,6 +257,17 @@ struct SplashConfig: Codable, Equatable {
     return reasoningEffortValues.contains(raw) ? raw : nil
   }
 
+  /// Whether `--persistent-cache` has a tier to write to. Splash's default
+  /// `--max-cache-disk` is `auto` (nil here, up to 32G), so Auto is a live tier
+  /// and only an explicit `0` turns it off — the same rule the server applies.
+  /// A blank value is a half-typed custom size, not a tier.
+  nonisolated static func diskTierIsOn(_ value: String?) -> Bool {
+    guard let value else { return true }
+    let raw = value.trimmingCharacters(in: .whitespaces).lowercased()
+    guard !raw.isEmpty else { return false }
+    return raw != "0" && raw != "off"
+  }
+
   /// Closed value set for `--verify-rows`, from `serve --help`.
   static let verifyRowsValues = ["auto", "all"]
 

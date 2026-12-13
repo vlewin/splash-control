@@ -520,7 +520,6 @@ extension BenchSection {
       .buttonStyle(.borderedProminent)
       .tint(.red)
       .controlSize(.regular)
-      .disabled(bench.isExternal)
     }
   }
 

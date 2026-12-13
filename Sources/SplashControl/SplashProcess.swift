@@ -1,19 +1,18 @@
 import Combine
 import Foundation
 
-/// Owns (or observes) the splash server process.
+/// Owns the splash server process.
 ///
-/// Two modes:
-/// - launched: we spawned `splash serve` and can stop / hard-restart it
-/// - external: the user runs splash themselves; we poll /health and can
-///   stop the listener on the port (lsof) as a courtesy
+/// One mode: whatever is listening on `config.port` is the managed server,
+/// whether `start()` spawned it or adopted a run that was already up. Both are
+/// stopped, restarted and read the same way.
 @MainActor
 final class SplashProcess: ObservableObject {
   enum State: Equatable {
     case stopped
     case starting
     case restarting
-    case running(external: Bool)
+    case running
     case failed(String)
 
     var logName: String {
@@ -21,7 +20,7 @@ final class SplashProcess: ObservableObject {
       case .stopped: return "stopped"
       case .starting: return "starting"
       case .restarting: return "restarting"
-      case .running(let external): return external ? "running(external)" : "running"
+      case .running: return "running"
       case .failed(let msg): return "failed(\(msg.prefix(60)))"
       }
     }
@@ -53,11 +52,11 @@ final class SplashProcess: ObservableObject {
   /// Tailing console lines ("Loading · …", "Ready · …", "Error · …").
   @Published private(set) var console: [String] = []
 
-  /// The command line of an **adopted** (externally launched) server, from
-  /// `sysctl KERN_PROCARGS2` (exact argv; `ps` only as fallback). Recorded on adoption because the tray cannot restart that
-  /// process safely without knowing how it was started — and because
-  /// "what is actually running" is otherwise invisible: the tray only ever sees
-  /// its own config, which may name a different model entirely.
+  /// The command line of the adopted server, from
+  /// `sysctl KERN_PROCARGS2` (exact argv; `ps` only as fallback). Recorded on
+  /// adoption because "what is actually running" is otherwise invisible: the
+  /// tray only ever sees its own config, which may name a different model
+  /// entirely — and because that argv is what the config is synced from.
   @Published private(set) var adoptedArgs: [String]?
   /// The `--model` value parsed out of `adoptedArgs`, when there is one.
   var adoptedModel: String? { Self.parseModel(adoptedArgs) }
@@ -73,11 +72,21 @@ final class SplashProcess: ObservableObject {
   ]
 
   /// Memory-relevant flags as name → value, from any command line: our own
-  /// `serve …` argv or an adopted `python3 -m server.server …` argv. Handles
-  /// `--flag value`, `--flag=value` and bare boolean flags; non-flag position
-  /// arguments and unrelated flags are ignored. Later duplicates win.
+  /// `serve …` argv or an adopted `python3 -m server.server …` argv. Unrelated
+  /// flags are ignored. Later duplicates win.
   nonisolated static func memoryFlags(_ args: [String]) -> [String: String] {
     var flags: [String: String] = [:]
+    for pair in flagPairs(args) where memoryFlagNames.contains(pair.name) {
+      flags[pair.name] = pair.value ?? ""
+    }
+    return flags
+  }
+
+  /// Every `--flag value`, `--flag=value` and bare `--flag` in a command line,
+  /// in argv order. Non-flag position arguments are skipped. Later duplicates
+  /// are kept in order; callers decide which one wins.
+  nonisolated static func flagPairs(_ args: [String]) -> [(name: String, value: String?)] {
+    var pairs: [(name: String, value: String?)] = []
     var i = 0
     while i < args.count {
       let arg = args[i]
@@ -86,19 +95,171 @@ final class SplashProcess: ObservableObject {
         continue
       }
       if let eq = arg.firstIndex(of: "=") {
-        flags[String(arg.prefix(upTo: eq))] = String(arg.suffix(from: arg.index(after: eq)))
+        pairs.append((String(arg[..<eq]), String(arg[arg.index(after: eq)...])))
         i += 1
         continue
       }
       if i + 1 < args.count, !args[i + 1].hasPrefix("--") {
-        flags[arg] = args[i + 1]
+        pairs.append((arg, args[i + 1]))
         i += 2
       } else {
-        flags[arg] = ""
+        pairs.append((arg, nil))
         i += 1
       }
     }
-    return flags.filter { memoryFlagNames.contains($0.key) }
+    return pairs
+  }
+
+  /// Flags that belong to a config field, plus the runtime ones that must not be
+  /// replayed from `extraArgs`: the port and host are the app's, `--binary` and
+  /// `--serve-record` are the launcher's. Everything else the server received is
+  /// kept, so a restart reproduces the same server.
+  nonisolated static let serverConfigFlagNames: Set<String> = [
+    "--model", "--model-dir", "--max-memory", "--max-context", "--kv-format",
+    "--state-format", "--cached-states", "--weights", "--loop-adapter",
+    "--max-concurrent-requests", "--max-cache-disk", "--allowed-host",
+    "--max-request-size", "--max-image-pixels", "--no-webui", "--language-only",
+    "--persistent-cache", "--cache-dir", "--idle-release", "--disable-ane",
+    "--allow-idle-sleep", "--served-model-name", "--announce-served-name",
+    "--default-reasoning-effort", "--strict-thinking", "--expert-memory",
+    "--ple-memory", "--sparse-kv-memory", "--verify-rows", "--activations",
+    "--ple-file-cache", "--port", "--host", "--binary", "--serve-record",
+  ]
+
+  /// "1800.0" is how the server echoes an integer; the config should keep "1800".
+  /// The server counts seconds; the config's vocabulary is `90s`, `30m`, `2h`
+  /// (the Settings field's own examples), and a bare number is the trap the
+  /// field warns about. Exact unit multiples are spelled in their unit;
+  /// anything else passes through, `off` included.
+  nonisolated static func normalizedIdleRelease(_ raw: String) -> String {
+    let value = raw.trimmingCharacters(in: .whitespaces)
+    guard let seconds = idleReleaseSeconds(value), seconds >= 1,
+      seconds.rounded() == seconds
+    else { return raw }
+    if seconds >= 3600, seconds.truncatingRemainder(dividingBy: 3600) == 0 {
+      return "\(Int(seconds / 3600))h"
+    }
+    if seconds >= 60, seconds.truncatingRemainder(dividingBy: 60) == 0 {
+      return "\(Int(seconds / 60))m"
+    }
+    return "\(Int(seconds))s"
+  }
+
+  /// The server counts tokens; the config's vocabulary is `32K`…`1M`, and the
+  /// tray's Context menu renders whatever the config holds. A plain token
+  /// count becomes its K form when 1024 divides it and the result stays
+  /// inside that vocabulary (`1M` is 1,000,000 tokens, not 1024K), so a raw
+  /// count never becomes a stray menu row.
+  nonisolated static func normalizedMaxContext(_ raw: String) -> String {
+    let value = raw.trimmingCharacters(in: .whitespaces)
+    guard let tokens = Int(value), tokens > 0, tokens % 1024 == 0, tokens < 1_048_576 else {
+      return raw
+    }
+    return "\(tokens / 1024)K"
+  }
+
+  /// The config that describes the server this command line runs. Every field
+  /// the app can emit is taken from the flag; a flag the server never received
+  /// resets that field (the server is the truth, not the old config), and every
+  /// other flag is preserved in `extraArgs`. App preferences (port, autoStart,
+  /// stopOnQuit, dashboard, tray, bench) are copied from `base` untouched.
+  nonisolated static func configDescribingServer(
+    _ args: [String], base: SplashConfig
+  ) -> SplashConfig {
+    let pairs = flagPairs(args)
+    var values: [String: String] = [:]
+    for pair in pairs { if let v = pair.value, !v.isEmpty { values[pair.name] = v } }
+    var flags: Set<String> = []
+    for pair in pairs { flags.insert(pair.name) }
+    func value(_ name: String) -> String? { values[name] }
+    func on(_ name: String) -> Bool { flags.contains(name) }
+
+    var cfg = base
+    if let m = value("--model") { cfg.model = m }
+    cfg.modelDir = value("--model-dir")
+    cfg.maxMemory = value("--max-memory")
+    cfg.maxContext = value("--max-context").map(normalizedMaxContext)
+    cfg.kvFormat = value("--kv-format")
+    cfg.stateFormat = value("--state-format")
+    cfg.cachedStates = value("--cached-states")
+    cfg.weights = value("--weights")
+    cfg.loopAdapter = value("--loop-adapter")
+    cfg.loopAdapterEnabled = cfg.loopAdapter != nil
+    cfg.maxConcurrentRequests = value("--max-concurrent-requests").flatMap(Int.init)
+    cfg.maxCacheDisk = value("--max-cache-disk")
+    cfg.maxRequestSize = value("--max-request-size")
+    cfg.maxImagePixels = value("--max-image-pixels")
+    cfg.noWebUI = on("--no-webui")
+    cfg.languageOnly = on("--language-only")
+    cfg.persistentCache = on("--persistent-cache")
+    cfg.cacheDir = value("--cache-dir")
+    cfg.idleRelease = value("--idle-release").map(normalizedIdleRelease)
+    cfg.disableAne = on("--disable-ane")
+    cfg.allowIdleSleep = on("--allow-idle-sleep")
+    cfg.servedModelName = value("--served-model-name")
+    cfg.announceServedName = on("--announce-served-name")
+    cfg.reasoningEffort = value("--default-reasoning-effort")
+    cfg.strictThinking = on("--strict-thinking")
+    cfg.expertMemory = value("--expert-memory")
+    cfg.pleMemory = value("--ple-memory")
+    cfg.sparseKvMemory = value("--sparse-kv-memory")
+    cfg.verifyRows = value("--verify-rows")
+    cfg.activations = value("--activations")
+    cfg.pleFileCache = on("--ple-file-cache")
+    let hosts = pairs.filter { $0.name == "--allowed-host" }.compactMap(\.value)
+    cfg.allowedHost = hosts.isEmpty ? nil : hosts.joined(separator: " ")
+    let extra =
+      pairs
+      .filter { !serverConfigFlagNames.contains($0.name) }
+      .map { pair in pair.value.map { "\(pair.name) \($0)" } ?? pair.name }
+    cfg.extraArgs = extra.isEmpty ? nil : extra.joined(separator: " ")
+    return cfg
+  }
+
+  /// Flags on the listener's command line that map to no config field: they end
+  /// up in `extraArgs`, so they are worth naming in the log — a splash upgrade
+  /// can rename or drop one.
+  nonisolated static func unmappedFlagNames(_ args: [String]) -> [String] {
+    flagPairs(args).map(\.name).filter { !serverConfigFlagNames.contains($0) }
+  }
+
+  /// `extraArgs` is the escape hatch and bypasses the capability gate, so a flag
+  /// the binary no longer advertises would crash-loop under strict `parse_args`
+  /// after an upgrade. When the probe succeeded, drop such a flag and its value;
+  /// keep positionals, and keep everything when the probe failed.
+  nonisolated static func verifiedExtraArgs(
+    _ tokens: [String], supports: Set<String>
+  ) -> [String] {
+    guard !supports.isEmpty else { return tokens }
+    var kept: [String] = []
+    var dropped: [String] = []
+    var i = 0
+    while i < tokens.count {
+      let token = tokens[i]
+      guard token.hasPrefix("--") else {
+        kept.append(token)
+        i += 1
+        continue
+      }
+      let name = token.firstIndex(of: "=").map { String(token[..<$0]) } ?? token
+      guard supports.contains(name) else {
+        dropped.append(name)
+        // `--flag value`: the value is the next token and goes with it.
+        if !token.contains("="), i + 1 < tokens.count, !tokens[i + 1].hasPrefix("--") {
+          i += 2
+        } else {
+          i += 1
+        }
+        continue
+      }
+      kept.append(token)
+      i += 1
+    }
+    if !dropped.isEmpty {
+      SplashLog.shared.log(
+        "extra_args_dropped unverified=\(dropped.joined(separator: ",")) reason=not in --help")
+    }
+    return kept
   }
 
   /// Does the process actually running use the same memory flags as the saved
@@ -133,7 +294,7 @@ final class SplashProcess: ObservableObject {
     adoptedArgs = args
     let shown = args?.map { $0.contains(" ") ? "\"\($0)\"" : $0 }.joined(separator: " ")
     SplashLog.shared.log(
-      "adopted_external pid=\(pid) args=\(shown ?? "unknown")"
+      "adopt_listener_args pid=\(pid) args=\(shown ?? "unknown")"
         + " model=\(adoptedModel ?? "unknown")")
   }
 
@@ -521,11 +682,12 @@ final class SplashProcess: ObservableObject {
     // strict `parse_args` turns that into a crash-loop, not a warning. So a
     // flag the binary's own --help did not advertise is never passed.
     //
-    // `--persistent-cache` additionally *requires* a tier: the server exits 2
-    // with "--persistent-cache needs --max-cache-disk". A toggle left on
-    // after the tier is set back to 0 would kill the spawn, so the pairing is
-    // enforced here rather than only by disabling the control in Settings.
-    let tierOn = (cfg.maxCacheDisk?.isEmpty == false) && cfg.maxCacheDisk != "0"
+    // `--persistent-cache` only reaches the server when a tier is on. The
+    // server defaults `--max-cache-disk` to auto (nil, up to 32G) and only
+    // refuses an explicit `0`, so the toggle is withheld when the tier is off
+    // rather than killing the spawn — the pairing is enforced here rather
+    // than only by disabling the control in Settings.
+    let tierOn = SplashConfig.diskTierIsOn(cfg.maxCacheDisk)
     if cfg.persistentCache, tierOn, supports.contains("--persistent-cache") {
       args += ["--persistent-cache"]
       // `--cache-dir` needs `--persistent-cache` (the server exits 2 without
@@ -607,7 +769,8 @@ final class SplashProcess: ObservableObject {
       args += ["--ple-file-cache", "on"]
     }
     if let extra = cfg.extraArgs, !extra.isEmpty {
-      args += extra.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+      let tokens = extra.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+      args += Self.verifiedExtraArgs(tokens, supports: supports)
     }
     return args
   }
@@ -735,9 +898,9 @@ final class SplashProcess: ObservableObject {
 
   @discardableResult
   func start() -> String? {
-    // Only stop a process we already own; when stopped, adopt any live
-    // listener below instead of killing a kept-running or external server.
-    if process != nil || isExternal {
+    // Only stop a process we already own; when stopped, adopt a live listener
+    // below instead of killing a server that is already running.
+    if process != nil {
       stop()
     }
     console = []
@@ -750,17 +913,9 @@ final class SplashProcess: ObservableObject {
     SplashLog.shared.log(
       "serve_flags_probe n=\(serveFlags.count) gated=\(gatedFlags(binary).joined(separator: ","))")
     if let listeners = Self.listenerPids(port: config.port), !listeners.isEmpty {
-      SplashLog.shared.log(
-        "start_aborted port=\(config.port) already listening -> external pids=\(listeners)")
-      if let detail = portOccupantDetail(port: config.port) {
-        SplashLog.shared.log("start_aborted port=\(config.port) check: \(detail)")
-      }
-      if let owned = handedOverPid, listeners.contains(owned) {
-        state = .running(external: false)
-        return "splash already running (handed over, pid \(owned))"
-      }
+      SplashLog.shared.log("adopt_listener port=\(config.port) pids=\(listeners)")
       recordAdoption(pids: listeners)
-      state = .running(external: true)
+      state = .running
       return "splash already listening on port \(config.port)"
     }
     // Port free (or lsof unavailable) -> fall through to launch.
@@ -825,7 +980,6 @@ final class SplashProcess: ObservableObject {
       )
       self.state = .starting
       appendConsole(["$ \(binary) \(args.joined(separator: " "))"])
-      Self.recordLaunched(pid: proc.processIdentifier, port: config.port)
     } catch {
       self.state = .failed("Could not launch splash: \(error.localizedDescription)")
       // Full deduped PATH on failure — this is where PATH matters.
@@ -848,16 +1002,9 @@ final class SplashProcess: ObservableObject {
       process = nil
       state = .stopped
       appendConsole(["(stopped)"])
-      Self.clearLaunchedRecord()
-    } else if let owned = handedOverPid {
-      handedOverPid = nil
-      state = .stopped
+    } else if isPortListening(port: config.port) {
+      stopListener()
       appendConsole(["(stopped)"])
-      Self.clearLaunchedRecord()
-      Task { await Self.terminate(pid: owned) }
-    } else if isExternal || isPortListening(port: config.port) {
-      stopExternal()
-      appendConsole(["(stopped external)"])
     }
   }
 
@@ -892,24 +1039,24 @@ final class SplashProcess: ObservableObject {
     for pid in pids { await terminate(pid: pid) }
   }
 
-  /// Kill whatever is listening on the configured port (covers external starts).
+  /// Kill whatever is listening on the configured port (`start()` always
+  /// adopts instead).
   ///
   /// Fire-and-forget on purpose: its callers (the tray stop, the quit flow)
   /// never spawn afterwards, so nothing can race the shutdown it starts.
   /// Restarts use `terminateAndWait(pids:)` before spawning.
-  func stopExternal() {
+  func stopListener() {
     if let pids = Self.listenerPids(port: config.port), !pids.isEmpty {
-      SplashLog.shared.log("stop_external pids=\(pids) port=\(config.port)")
+      SplashLog.shared.log("stop_listener pids=\(pids) port=\(config.port)")
       for pid in pids { kill(pid, SIGTERM) }
     } else {
-      SplashLog.shared.log("stop_external pids=none port=\(config.port) (no listener found)")
+      SplashLog.shared.log("stop_listener pids=none port=\(config.port) (no listener found)")
     }
     state = .stopped
-    Self.clearLaunchedRecord()
   }
 
   /// Quit path: stop everything and WAIT for exit. SIGTERM, then SIGKILL
-  /// after `terminate`'s grace. Unlike `stop()`/`stopExternal()`, this is
+  /// after `terminate`'s grace. Unlike `stop()`/`stopListener()`, this is
   /// async and returns only once the server is gone.
   func stopForQuit() async {
     if let proc = process, proc.isRunning {
@@ -919,124 +1066,16 @@ final class SplashProcess: ObservableObject {
       await Self.waitForChildExit(pid)  // bounded wait + reap; SIGKILL only past grace
     } else {
       let pids = (Self.listenerPids(port: config.port) ?? []).filter { Self.isSplashProcess($0) }
-      for pid in pids { await Self.terminate(pid: pid) }  // external: SIGTERM + SIGKILL fallback
+      for pid in pids { await Self.terminate(pid: pid) }  // SIGTERM + SIGKILL fallback
     }
     state = .stopped
     appendConsole(["(stopped)"])
-    Self.clearLaunchedRecord()
   }
 
-  // MARK: - Self-healing orphaned app-launched server
-
-  struct LaunchedRecord: Codable, Equatable {
-    var pid: pid_t
-    var appPid: pid_t
-    var port: Int
-    /// Set by Restart Splash Control: the next instance takes this server
-    /// over as its own instead of adopting it as external. Optional so
-    /// records written before the field decode unchanged.
-    var handedOver: Bool? = nil
-  }
-
-  /// What startup does with a launch record (pure, so it is testable).
-  enum RecordDecision: Equatable { case none, takeOver, clear, healOrphan }
-
-  nonisolated static func recordDecision(
-    _ rec: LaunchedRecord?, appAlive: Bool, serverIsSplash: Bool
-  ) -> RecordDecision {
-    guard let rec else { return .none }
-    if rec.handedOver == true { return serverIsSplash ? .takeOver : .clear }
-    return appAlive ? .none : .healOrphan
-  }
-
-  /// A server handed over by Restart Splash Control: owned, though not our
-  /// child `Process`. Stop and hard restart terminate it by pid.
-  private(set) var handedOverPid: pid_t?
-
-  /// Test seam: override the record location so a test can use a temp file.
-  static var launchedRecordOverrideURL: URL?
-
-  static var launchedRecordURL: URL {
-    launchedRecordOverrideURL ?? ConfigStore.configDir().appendingPathComponent("launched.json")
-  }
-
-  static func recordLaunched(pid: pid_t, port: Int) {
-    let rec = LaunchedRecord(
-      pid: pid, appPid: ProcessInfo.processInfo.processIdentifier, port: port)
-    try? JSONEncoder().encode(rec).write(to: launchedRecordURL, options: .atomic)
-  }
-
-  static func clearLaunchedRecord() { try? FileManager.default.removeItem(at: launchedRecordURL) }
-
-  static func readLaunchedRecord() -> LaunchedRecord? {
-    guard let data = try? Data(contentsOf: launchedRecordURL) else { return nil }
-    return try? JSONDecoder().decode(LaunchedRecord.self, from: data)
-  }
-
-  /// Graceful quit while leaving the server running (`stopOnQuit == false`
-  /// or user chose Keep Running): clear the launch record so the next app
-  /// launch does not mistake the preserved server for a crash orphan.
-  func prepareQuitKeepingServer() {
-    Self.clearLaunchedRecord()
-  }
-
-  /// Restart Splash Control: keep the record and mark it handed over, so the
-  /// next instance owns the server instead of adopting it as external.
-  func prepareQuitHandingOver() {
-    let pid = process.map { $0.processIdentifier } ?? handedOverPid
-    guard let pid, kill(pid, 0) == 0 else { return Self.clearLaunchedRecord() }
-    let rec = LaunchedRecord(
-      pid: pid, appPid: ProcessInfo.processInfo.processIdentifier, port: config.port,
-      handedOver: true)
-    try? JSONEncoder().encode(rec).write(to: Self.launchedRecordURL, options: .atomic)
-    SplashLog.shared.log("handover_prepared pid=\(pid)")
-  }
-
-  /// Startup reconciliation: heal any crash-orphaned server first, then
-  /// adopt an existing listener or spawn when `autoStart` is enabled.
+  /// Startup reconciliation: adopt an existing listener or spawn when
+  /// `autoStart` is enabled.
   func runStartupSequence(autoStart: Bool) async {
-    await healOrphanedLaunchedServer()
-    if autoStart {
-      _ = start()
-    }
-  }
-
-  /// On launch, kill an app-launched splash we orphaned if SplashControl
-  /// died abruptly (SIGKILL/crash/power loss) — not user-run external splash.
-  /// Only pids WE recorded, verified alive + splash + dead appPid, are killed.
-  func healOrphanedLaunchedServer() async {
-    let rec = Self.readLaunchedRecord()
-    let serverIsSplash = rec.map { kill($0.pid, 0) == 0 && Self.isSplashProcess($0.pid) } ?? false
-    switch Self.recordDecision(
-      rec, appAlive: rec.map { Self.isAppInstanceAlive($0.appPid) } ?? false,
-      serverIsSplash: serverIsSplash)
-    {
-    case .none: return
-    case .clear:
-      Self.clearLaunchedRecord()
-      return
-    case .takeOver:
-      guard let rec else { return }
-      handedOverPid = rec.pid
-      Self.recordLaunched(pid: rec.pid, port: rec.port)
-      SplashLog.shared.log("handover_taken pid=\(rec.pid) port=\(rec.port)")
-      return
-    case .healOrphan: break
-    }
-    guard let rec else { return }
-    defer { Self.clearLaunchedRecord() }
-    // Port change after the crash must not leave our orphan on the old port.
-    guard kill(rec.pid, 0) == 0, Self.isSplashProcess(rec.pid) else { return }
-    SplashLog.shared.log(
-      "heal_orphaned_launched pid=\(rec.pid) port=\(rec.port) (prior app died)")
-    await Self.terminate(pid: rec.pid)
-  }
-
-  private nonisolated static func isAppInstanceAlive(_ pid: pid_t) -> Bool {
-    guard pid > 0, kill(pid, 0) == 0 else { return false }
-    if pid == ProcessInfo.processInfo.processIdentifier { return true }
-    guard let cmd = runTool("/bin/ps", ["-p", String(pid), "-o", "args="]) else { return false }
-    return cmd.contains("SplashControl")
+    if autoStart { _ = start() }
   }
 
   /// Wait for an app-launched child to exit and reap it. `kill(pid,0)` on a
@@ -1091,23 +1130,22 @@ final class SplashProcess: ObservableObject {
   /// Restarts the server, launching `config.model`.
   ///
   /// `serving` is the model `/status` reports, when known. A restart always
-  /// launches the **configured** model, so restarting an adopted server that
-  /// is serving something else would substitute a different model without
-  /// being asked — the swap that destroyed a Bonsai session on this machine.
+  /// launches the **configured** model, so restarting a server that is
+  /// serving something else would substitute a different model without being
+  /// asked — the swap that destroyed a Bonsai session on this machine.
   /// Unless `force` (the user confirmed it), that is refused and logged.
   func hardRestart(serving: String? = nil, force: Bool = false) async {
     let configured = config.model
     if let serving, !configured.isEmpty, serving != configured {
-      if isExternal && !force {
+      if !force {
         SplashLog.shared.log(
-          "hard_restart_refused external_model_mismatch serving=\(serving) configured=\(configured) — refusing to substitute"
+          "hard_restart_refused model_mismatch serving=\(serving) configured=\(configured) — refusing to substitute"
         )
         return
       }
       SplashLog.shared.log("hard_restart_model_change serving=\(serving) configured=\(configured)")
     }
     state = .restarting
-    handedOverPid = nil  // the listener kill below ends it; start() spawns our own child
     startTimestamp = Date()
     readyTimestamp = nil
     SplashLog.shared.log("hard_restart_begin")
@@ -1117,11 +1155,11 @@ final class SplashProcess: ObservableObject {
       process = nil
       await Self.terminate(pid: pid)
     } else if let pids = Self.listenerPids(port: config.port), !pids.isEmpty {
-      SplashLog.shared.log("hard_reset mode=external pids=\(pids) port=\(config.port)")
+      SplashLog.shared.log("hard_reset mode=listener pids=\(pids) port=\(config.port)")
       await Self.terminateAndWait(pids: pids)
     } else {
       SplashLog.shared.log(
-        "hard_reset mode=external pids=none port=\(config.port) (no listener; plain restart)")
+        "hard_reset mode=listener pids=none port=\(config.port) (no listener; plain restart)")
     }
     // kill(2) is async: give the kernel a moment to release the LISTEN
     // socket so the immediate start() port check doesn't re-trip.
@@ -1148,14 +1186,20 @@ final class SplashProcess: ObservableObject {
   /// Wipe the SSD tier's on-disk tree. `nonisolated` on purpose: unlinking a
   /// 16 GiB tree takes seconds and must not run on the main actor. The
   /// weights and models caches are sibling trees and are never touched.
-  /// `ponytail`: the default root only — a `--cache-dir` in extraArgs would
-  /// not be honoured; parse it when someone actually sets one.
-  nonisolated static func wipeDiskCache() {
-    let dir = FileManager.default
-      .urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("Splash/prefix-cache")
+  /// `cacheDir` is the configured `--cache-dir`; when it is unset the server's
+  /// own default is used, so the reset never wipes a tree the server is not
+  /// writing.
+  nonisolated static func wipeDiskCache(cacheDir: String? = nil) {
+    let fm = FileManager.default
+    let dir: URL
+    if let raw = cacheDir?.trimmingCharacters(in: .whitespaces), !raw.isEmpty {
+      dir = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
+    } else {
+      dir = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Splash/prefix-cache")
+    }
     do {
-      try FileManager.default.removeItem(at: dir)
+      try fm.removeItem(at: dir)
       SplashLog.shared.log("disk_cache_reset removed dir=\(dir.path)")
     } catch {
       SplashLog.shared.log("disk_cache_reset dir=\(dir.path) error=\(error.localizedDescription)")
@@ -1166,35 +1210,34 @@ final class SplashProcess: ObservableObject {
   ///
   /// The restart is load-bearing, not ceremony: macOS keeps unlinked files
   /// alive until the process that held them exits, so deleting alone would
-  /// free nothing, and the fresh start opens an empty tier. The external
+  /// free nothing, and the fresh start opens an empty tier. The
   /// model-mismatch guard from `hardRestart` is mirrored up front because
   /// the wipe is one-way: a refusal *after* deleting would leave a running
   /// server whose tier files have vanished.
   func resetDiskCache(serving: String?) async {
     let configured = config.model
-    if isExternal, let serving, !configured.isEmpty, serving != configured {
+    if let serving, !configured.isEmpty, serving != configured {
       SplashLog.shared.log(
-        "disk_cache_reset_refused external_model_mismatch serving=\(serving) configured=\(configured)"
+        "disk_cache_reset_refused model_mismatch serving=\(serving) configured=\(configured)"
       )
       return
     }
-    await Task.detached { Self.wipeDiskCache() }.value
+    let cacheDir = config.cacheDir
+    await Task.detached { Self.wipeDiskCache(cacheDir: cacheDir) }.value
     await hardRestart(serving: serving)
   }
 
   /// Reconcile against a fresh /health result.
   func reconcile(healthy: Bool) {
     if let proc = process, proc.isRunning {
-      if healthy && state != .running(external: false) {
-        state = .running(external: false)
-      } else if !healthy && state == .running(external: false) {
+      if healthy && state != .running {
+        state = .running
+      } else if !healthy && state == .running {
         state = .starting
       }
     } else {
-      if healthy, let owned = handedOverPid, kill(owned, 0) == 0 {
-        if state != .running(external: false) { state = .running(external: false) }
-      } else if healthy {
-        if state != .running(external: true) { state = .running(external: true) }
+      if healthy {
+        if state != .running { state = .running }
         // Adoption can be detected by reconciliation rather than by a
         // failed `start()`, so record the command line here too.
         recordAdoption(pids: Self.listenerPids(port: config.port) ?? [])
@@ -1228,16 +1271,11 @@ final class SplashProcess: ObservableObject {
         } else {
           SplashLog.shared.log("startup_ready model=\(config.model)")
         }
-        if !isExternal { state = .running(external: false) }
+        state = .running
       } else if line.hasPrefix("Error ·") {
         state = .failed(line)
       }
     }
-  }
-
-  var isExternal: Bool {
-    if case .running(true) = state { return true }
-    return false
   }
 
   /// Whether this splash instance (managed or adopted) is actively running on `port`.
@@ -1281,21 +1319,6 @@ final class SplashProcess: ObservableObject {
     return output.split(separator: "\n").compactMap {
       pid_t($0.trimmingCharacters(in: .whitespaces))
     }
-  }
-
-  /// No-sudo, best-effort dump of who is actually occupying `port`: named
-  /// lsof listing plus matching netstat lines, for the start_aborted log.
-  private func portOccupantDetail(port: Int) -> String? {
-    var parts: [String] = []
-    if let lsof = Self.runTool("/usr/sbin/lsof", ["-nP", "-i", ":\(port)", "-sTCP:LISTEN"]) {
-      parts.append("lsof[" + lsof.replacingOccurrences(of: "\n", with: " ") + "]")
-    }
-    if let netstat = Self.runTool("/usr/sbin/netstat", ["-an", "-p", "tcp"]) {
-      let lines = netstat.split(separator: "\n").filter { $0.contains(":\(port)") }
-      if !lines.isEmpty { parts.append("netstat[" + lines.joined(separator: " ") + "]") }
-    }
-    guard !parts.isEmpty else { return nil }
-    return parts.joined(separator: " ").prefix(2000).description
   }
 
   /// Run a /usr tool, capture trimmed stdout (stderr discarded). Nil on failure.

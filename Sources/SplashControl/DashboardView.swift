@@ -1216,12 +1216,12 @@ struct DashboardView: View {
   private func selectModel(_ id: String) {
     if id == config.config.model { return }
     let serving = stats.latest?.instance?.model
-    if process.isExternal {
+    if StatsModel.modelMismatch(configured: id, serving: serving) != nil {
       let alert = NSAlert()
       alert.alertStyle = .warning
       alert.messageText = "Switch to \(ModelCatalog.displayName(for: id))?"
       alert.informativeText = """
-        An external splash server is currently serving:
+        A different model is serving on port \(config.config.port):
           \(serving ?? "unknown")
 
         Switching models will stop the running server and launch \(ModelCatalog.displayName(for: id)) on port \(config.config.port).
@@ -1329,8 +1329,8 @@ struct DashboardView: View {
             timedOut > 0 ? .orange : Color.secondary)
         }
         Spacer()
-        if case .running(let external) = process.state {
-          Text(external ? "Running (external)" : "Running")
+        if case .running = process.state {
+          Text("Running")
             .font(f(.caption))
             .foregroundStyle(.secondary)
         }

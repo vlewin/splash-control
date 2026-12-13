@@ -69,7 +69,7 @@ struct BenchSection: View {
         // is what keeps the page from going blank below.
         emptyState
       }
-      if case .failed(let m) = bench.phase {
+      if let m = bench.mismatchBanner {
         note(m, .red)
       }
     }
@@ -234,7 +234,7 @@ struct BenchSection: View {
               systemImage: "photo")
           }
           .controlSize(.regular)
-          .disabled(bench.isExternal || (bench.phase != .idle && bench.phase != .done))
+          .disabled(bench.phase != .idle && bench.phase != .done)
           .help(
             "Optional. Adds a 5th vision prompt, applied to every model. Without it that prompt is skipped."
           )
@@ -283,8 +283,8 @@ struct BenchSection: View {
           .tint(bench.phase == .idle || bench.phase == .done ? .blue : .red)
           .controlSize(.regular)
           .disabled(
-            bench.isExternal
-              || ((bench.phase == .idle || bench.phase == .done) && bench.selectedModels.isEmpty)
+            (bench.phase == .idle || bench.phase == .done)
+              && (bench.selectedModels.isEmpty || bench.modelMismatch)
           )
           .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -294,21 +294,6 @@ struct BenchSection: View {
         // flight the collapsed line above replaces everything.
         modelRows
         costLine
-
-        if bench.isExternal {
-          HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-              .foregroundStyle(.orange)
-            Text(
-              "Server not owned by this tray — use Restart Server in the menu bar first to benchmark installed models."
-            )
-            .font(f(.caption))
-            .foregroundStyle(.orange)
-          }
-          .padding(10)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-        }
 
         if bench.phase != .idle && bench.phase != .done {
           HStack(spacing: 10) {

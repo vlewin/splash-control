@@ -88,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     installZoomKeyShortcuts()
 
     lastModel = config.config.model
+    lastRestartedCache = CacheSpawnFlags(config.config)
     config.$config
       .receive(on: RunLoop.main)
       .sink { [weak self] cfg in
@@ -105,13 +106,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The pickers scan the app's own environment, which a GUI launch
         // inherits from launchd — not the `HF_*` lines configured here.
         self.applyHubCacheRoot(cfg)
-        if cfg.model != self.lastModel {
+        let spawnFlags = CacheSpawnFlags(cfg)
+        let spawnFlagsChanged = spawnFlags != self.lastRestartedCache
+        if cfg.model != self.lastModel || spawnFlagsChanged {
+          let modelChanged = cfg.model != self.lastModel
           self.lastModel = cfg.model
-          // A different model needs a fresh engine; restart if live.
+          self.lastRestartedCache = spawnFlags
+          // A different model needs a fresh engine; a spawn-flag change
+          // needs a restart too: `splash serve` reads the cache flags only
+          // at spawn, so without it the next launch adopts the running
+          // server's argv and the setting is gone.
           switch self.process.state {
           case .running, .starting:
+            if !modelChanged {
+              SplashLog.shared.log(
+                "cache_flags_change restart persistent=\(cfg.persistentCache) "
+                  + "disk=\(cfg.maxCacheDisk ?? "auto") dir=\(cfg.cacheDir ?? "default")")
+            }
             // `serving` so an intentional switch is logged as such;
-            // `force: true` because this is the user's explicit model choice.
+            // `force: true` because this is the user's explicit choice.
             // A restart is async now (graceful SIGTERM first), so it
             // cannot run inside this synchronous Combine sink.
             let serving = self.stats.latest?.instance?.model
@@ -147,14 +160,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // background here instead of on the first menu open.
     ModelCatalog.refreshLocal()
 
-    // Self-healing: if SplashControl died abruptly and orphaned an
-    // app-launched splash, kill it. Runs on EVERY launch, not just autoStart.
+    // Adopt a live listener (or spawn when autoStart) before the first poll, so
+    // the config can be synced from that server and no tick sees a stranger.
     let shouldAutoStart = config.config.autoStart
     Task { [weak self] in
       guard let self else { return }
       await self.process.runStartupSequence(autoStart: shouldAutoStart)
-      // Poll only after the heal (and autoStart) finished. Otherwise the
-      // first `reconcile` can adopt the orphan as external before it dies.
+      self.syncConfigFromAdoptedServer()
       self.pollTask = Task { [weak self] in
         while !Task.isCancelled {
           let interval = self.map { max(0.5, $0.config.config.pollIntervalSec) } ?? 2
@@ -220,20 +232,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private var cancellables = Set<AnyCancellable>()
   private var lastModel: String = ""
+  /// Spawn-read cache fields as last seen by the sink. Seeded before the
+  /// sink subscribes and re-seeded by syncConfigFromAdoptedServer before it
+  /// publishes, so launch and adoption never read as a cache change.
+  private var lastRestartedCache = CacheSpawnFlags(SplashConfig())
   /// True only for the instance that passed the single-instance check; gates
   /// every stats.json read and write.
   private var ownsHistory = false
   /// User chose "Keep Running" in the quit confirm; set only per quit.
   private var keepServerOnQuit = false
-  /// Restart Splash Control: hand the server to the next instance as owned.
-  private var handOverOnQuit = false
 
   func applicationWillTerminate(_ notification: Notification) {
     pollTask?.cancel()
     // Server stopping happens earlier, in applicationShouldTerminate; only
-    // primary-instance record cleanup and history flush remain.
+    // the history flush remains.
     if ownsHistory {
-      SplashProcess.clearLaunchedRecord()
       modelStats.flush()
     }
   }
@@ -252,14 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       askStopServerOnQuit()
     }
 
-    guard config.config.stopOnQuit, !keepServerOnQuit else {
-      if handOverOnQuit {
-        process.prepareQuitHandingOver()
-      } else {
-        process.prepareQuitKeepingServer()
-      }
-      return .terminateNow
-    }
+    guard config.config.stopOnQuit, !keepServerOnQuit else { return .terminateNow }
     Task { @MainActor in
       await process.stopForQuit()
       NSApp.reply(toApplicationShouldTerminate: true)
@@ -298,10 +304,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Menu-driven quit; all sources funnel through `applicationShouldTerminate`.
   private func quit() { NSApp.terminate(nil) }
 
+  /// The listener's own command line is the truth for what is running, so a
+  /// restart must reproduce it: a server started before the app (or one kept
+  /// across a UI restart) rewrites the config it was started from.
+  /// `lastModel` and `lastRestartedCache` are set BEFORE publishing, or the
+  /// config sink below sees a model / cache-flag change and hard-restarts the
+  /// server this just adopted.
+  private func syncConfigFromAdoptedServer() {
+    guard let args = process.adoptedArgs, !args.isEmpty else { return }
+    let synced = SplashProcess.configDescribingServer(args, base: config.config)
+    guard synced != config.config else { return }
+    lastModel = synced.model
+    lastRestartedCache = CacheSpawnFlags(synced)
+    config.config = synced
+    let unknown = SplashProcess.unmappedFlagNames(args).joined(separator: ",")
+    SplashLog.shared.log(
+      "config_synced_from_server model=\(synced.model) unknown_flags=\(unknown)")
+  }
+
   /// Restart the tray and dashboard but leave the splash server up: keep it
-  /// through quit (which also clears the launch record, so the new instance
-  /// cannot mistake it for an orphan), then open a fresh copy once this pid
-  /// is gone — the single-instance guard refuses an overlapping new process.
+  /// through quit, then open a fresh copy once this pid is gone — the
+  /// single-instance guard refuses an overlapping new process.
   private func restartUI() {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -319,7 +342,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return  // No tray at all is worse than a tray from before the restart.
     }
     keepServerOnQuit = true
-    handOverOnQuit = true
     SplashLog.shared.log("restart_ui pid=\(task.processIdentifier)")
     NSApp.terminate(nil)
   }
@@ -737,5 +759,28 @@ extension AppDelegate: NSWindowDelegate {
       "fill snap-back \(Int(window.frame.width))x\(Int(window.frame.height)) -> \(Int(visible.width))x\(Int(visible.height))"
     )
     window.setFrame(visible, display: true)
+  }
+}
+
+/// The three config fields `splash serve` reads only at spawn
+/// (`--persistent-cache`, `--cache-dir`, `--max-cache-disk`), snapshotted so
+/// the config sink can tell a change that needs a restart from one the
+/// running server already honours. `nil`, blank and `"auto"` are one unset
+/// disk tier; padding and case never distinguish a value.
+struct CacheSpawnFlags: Equatable {
+  var persistentCache: Bool
+  var cacheDir: String
+  var maxCacheDisk: String
+
+  init(_ cfg: SplashConfig) {
+    persistentCache = cfg.persistentCache
+    cacheDir = Self.trimmedCacheField(cfg.cacheDir)
+    let disk = Self.trimmedCacheField(cfg.maxCacheDisk).lowercased()
+    maxCacheDisk = disk.isEmpty ? "auto" : disk
+  }
+
+  /// nil and a blank string are the same unset value.
+  static func trimmedCacheField(_ value: String?) -> String {
+    (value ?? "").trimmingCharacters(in: .whitespaces)
   }
 }

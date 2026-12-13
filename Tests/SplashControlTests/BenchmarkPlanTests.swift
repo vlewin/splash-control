@@ -219,3 +219,13 @@ func rerunSetupLegacyRun() {
   #expect(setup.models == ["m1", "m2"])
   #expect(setup.presets == [BenchPreset.defaultPreset])
 }
+
+@Test("mismatch banner: names both models, live, with ? for an unreported server model")
+func mismatchBannerText() {
+  #expect(
+    BenchmarkEngine.mismatchText(configured: "org/Model-B-4bit", serving: "org/Model-A-8bit")
+      == "Config says Model B 4bit but the server is running Model A 8bit — use Hard Restart in the menu first.")
+  #expect(
+    BenchmarkEngine.mismatchText(configured: "org/Model-B", serving: nil)
+      == "Config says Model B but the server is running ? — use Hard Restart in the menu first.")
+}
