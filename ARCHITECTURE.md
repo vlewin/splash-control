@@ -9,6 +9,8 @@ Technical architecture, runtime contract, and system integration for Splash Cont
 Splash Control is a macOS menu-bar app (SwiftUI + AppKit) that starts, monitors, and controls a running `splash` LLM server. It resolves the `splash` binary (config override → `/opt/homebrew/bin/splash` → `/usr/local/bin/splash` → `PATH`), spawns `splash serve`, polls `GET /status` on `127.0.0.1:8000`, and renders six tabs:
 **Live, Metrics, Statistics, Logs, Settings, Info** (benchmark UI lives inside Statistics).
 
+A `splash` server already listening on the configured port is adopted as the managed server, and its flags become the app's config (§ 5).
+
 There is **no backend of our own.** The splash server is the system under observation; this app only reads it. The runtime lives in a separate repository (`incoai/splash`).
 
 ---
@@ -127,7 +129,19 @@ Flag rules:
 ### 4.7 Memory, SSD cache & quotas
 - State growth is charged against `memory_governor.charged_bytes`.
 - The SSD quota (`--max-cache-disk`) is a reservation gate: `disk.used_bytes` is the whole use (includes KV). Pinned/adopted content may keep snapshot above 100% until swept.
-- Physical prefix cache lives in `~/Library/Caches/Splash/prefix-cache` (14-day retention).
+- The physical prefix cache lives in `~/Library/Caches/Splash/prefix-cache` by default (14-day retention); `--cache-dir` overrides the folder, and "Reset disk cache" wipes whichever folder is configured.
+- `--persistent-cache` needs a live tier: `--max-cache-disk` defaults to `auto` (nil here, ≤ 32 GiB) and only an explicit `0` turns the tier off. `SplashConfig.diskTierIsOn` is the single rule; the Settings toggle and the spawn path both use it.
 
 ### 4.8 Console lines and request tracing
 `splash serve` prints one human line per request, mirrored in `SplashLog`. Never parse console lines for data `/status` provides. For local request source tracing, `Scripts/splash-trace-inject.sh` temporarily instruments the Homebrew Cellar `server.py` with `SPLASH_DEBUG=1`.
+
+## 5. Listener ownership & config sync
+
+The listener on `config.port` **is** the managed server. There is no "external" state: whoever ran `splash serve`, the tray owns the port and may stop, restart and read it.
+
+- `start()` adopts a live listener instead of killing it (`adopt_listener port=… pids=…`); `reconcile()` adopts one it discovers mid-poll. Both record the argv via `sysctl KERN_PROCARGS2` (`ps` only as a fallback).
+- At launch the app rewrites its config from that argv: model, memory, context, KV format, idle release, adapters, cache flags. Process flags are the authority; a flag the server does not carry resets the field to its default (absent means default), so the config describes what runs rather than what was last intended.
+- Not synced, because they are app preferences rather than server flags: `port`, `autoStart`, `stopOnQuit`, `startOnLogin`, dashboard/tray toggles, benchmark history.
+- The CLI surface moves with splash releases, so two gates exist: a flag the tray cannot map is reported (`config_synced_from_server … unknown_flags=…`), and an `extraArgs` flag missing from `splash serve --help` is dropped at spawn (`extra_args_dropped unverified=… reason=not in --help`). Nothing is dropped when the `--help` probe itself fails.
+- Restart guards are about **model substitution, not ownership**: `hardRestart` and `resetDiskCache` refuse when the live model differs from the configured one unless the caller passes `force`, which only a user-confirmed dialog does.
+- Known trade-off: a config edited while the app was closed is overwritten by the next adoption. The app is the only intended way to manage splash, so its config follows the server.
