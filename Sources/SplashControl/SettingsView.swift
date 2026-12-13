@@ -126,6 +126,11 @@ struct SettingsView: View {
         .foregroundStyle(.secondary)
       content()
     }
+    .onGeometryChange(for: CGRect.self) {
+      $0.frame(in: .global)
+    } action: {
+      CardFrames.record(CardFrames.slug(title), $0)
+    }
   }
 
   // MARK: - Form Row Helpers
@@ -1794,5 +1799,37 @@ enum SettingsValidator {
           : "Port \(value) is in use by another process")
     }
     return Verdict(ok: true, text: "Port is available")
+  }
+}
+
+// MARK: - Screenshot hook
+
+/// Card frames the app reports about itself, for `CARD=` cropping in
+/// Scripts/screenshot.sh (DESIGN.md § 4 forbids probing layout through AX).
+/// Frames are in window coordinates — the title bar offset is already in y —
+/// and the file is written only while `card_frames_debug` is set.
+enum CardFrames {
+  private static var frames: [String: CGRect] = [:]
+
+  /// "Memory & concurrency" → "memory-concurrency".
+  static func slug(_ title: String) -> String {
+    var slug =
+      title.lowercased()
+      .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+    if slug.hasSuffix("-") { slug.removeLast() }
+    return slug
+  }
+
+  static func record(_ slug: String, _ rect: CGRect) {
+    frames[slug] = rect
+    guard UserDefaults.standard.bool(forKey: "card_frames_debug") else { return }
+    var json: [String: [Double]] = [:]
+    for (key, r) in frames {
+      json[key] = [Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)]
+    }
+    json["_scale"] = [Double(NSScreen.main?.backingScaleFactor ?? 2)]
+    if let data = try? JSONSerialization.data(withJSONObject: json) {
+      try? data.write(to: URL(fileURLWithPath: "/tmp/splash-card-frames.json"))
+    }
   }
 }

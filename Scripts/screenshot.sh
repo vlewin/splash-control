@@ -2,8 +2,10 @@
 set -euo pipefail
 
 DEST="${1:-/tmp/splash_dashboard.png}"
-TAB="${2:-}"  # optional: 1/live, 2/metrics, 3/stats, 4/logs, 5/clients, 6/settings, 7/info
-SUB="${3:-}"  # optional sub-tab title, e.g. Benchmark (Statistics) or Memory (Settings) — persisted @AppStorage
+TAB="${2:-}"    # optional: 1/live, 2/metrics, 3/stats, 4/logs, 5/clients, 6/settings, 7/info
+SUB="${3:-}"    # optional sub-tab title, e.g. Benchmark (Statistics) or Memory (Settings) — persisted @AppStorage
+CARD="${4:-}"   # optional: crop to one Settings card() by slug, e.g. memory-concurrency
+FRAMES=/tmp/splash-card-frames.json
 if [ -n "$SUB" ]; then
     # @AppStorage stores the title-case raw values ("Memory", "CLI", "Model History").
     SUB="$(printf '%s' "$SUB" | awk '{
@@ -19,10 +21,17 @@ if [ -n "$SUB" ]; then
     esac
 fi
 
+if [ -n "$CARD" ]; then
+    # The app reports card frames only while this default is true (DESIGN.md § 4).
+    defaults write com.vlewin.splash-control card_frames_debug -bool true
+    rm -f "$FRAMES"
+fi
+
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Normal launches must open on Live: drop the hook key whatever the capture does.
-trap 'defaults delete com.vlewin.splash-control dashboard_tab 2>/dev/null || true' EXIT
+# Normal launches must open on Live: drop the hook keys whatever the capture does.
+trap 'defaults delete com.vlewin.splash-control dashboard_tab 2>/dev/null || true
+defaults delete com.vlewin.splash-control card_frames_debug 2>/dev/null || true' EXIT
 
 # 1. Bring SplashControl to front and ensure Dashboard window is open if requested
 #
@@ -129,3 +138,35 @@ fi
 # 3. Capture cleanly
 screencapture -l "$WID" -o "$DEST"
 echo "Captured Splash window (ID $WID) to $DEST"
+
+# 4. Optional crop to one card, from the frames the app reported itself.
+if [ -n "$CARD" ]; then
+    python3 -I - "$FRAMES" "$CARD" "$DEST" <<'PY'
+import json, struct, subprocess, sys
+
+frames_path, card, dest = sys.argv[1:4]
+try:
+    data = json.load(open(frames_path))
+except (OSError, ValueError):
+    sys.exit(f"screenshot: no card frames reported at {frames_path}")
+if card not in data:
+    valid = ", ".join(sorted(k for k in data if not k.startswith("_")))
+    print(f"screenshot: unknown CARD '{card}'; valid: {valid}", file=sys.stderr)
+    sys.exit(2)
+x, y, w, h = data[card]
+scale = data["_scale"][0]
+with open(dest, "rb") as f:
+    head = f.read(24)
+png_w, png_h = struct.unpack(">II", head[16:24])
+# Frames already carry the title-bar offset (window coordinates), so they map
+# straight to capture pixels.
+cy, cx = max(0, round(y * scale)), max(0, round(x * scale))
+ch = min(max(1, round(h * scale)), png_h - cy)
+cw = min(max(1, round(w * scale)), png_w - cx)
+tmp = dest + ".crop.png"
+subprocess.run(
+    ["sips", "--cropOffset", str(cy), str(cx), "--cropToHeightWidth", str(ch), str(cw),
+     dest, "--out", tmp], check=True, capture_output=True)
+subprocess.run(["mv", tmp, dest], check=True)
+PY
+fi

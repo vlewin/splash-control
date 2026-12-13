@@ -366,10 +366,10 @@ Capture with `./Scripts/screenshot.sh <png> <tab>` and look at the image.
 
 The script is window-targeted (`screencapture -l <windowid>`), so it frames the
 window only and survives the window moving, a second display, and non-native
-scaling. Passing a tab switches tabs semantically (by targeting the toolbar
-radio buttons) and settles the resize animation before capturing; omitting the
-tab captures the current window as-is and fails if the dashboard was never
-opened.
+scaling. Passing a tab writes the `dashboard_tab` default, reloads the UI so
+the window opens on that tab, and settles the resize animation before
+capturing; omitting the tab captures the current window as-is and fails if the
+dashboard was never opened.
 
 When the screen has an approved mockup (`docs/mockups/`), compare the capture
 side by side with the same mockup state and list every visible difference
@@ -406,3 +406,17 @@ look broken:
   Address them by index (`radio button 5`), not by name.
 - Collapsed disclosures hide their children from the tree. Expand first, or the
   control does not exist yet.
+
+### Agent tooling
+
+- `make snap-view SNAP=<case> [DARK=1]` renders one view case offscreen and
+  exits (`/tmp/snap-<case>.png`) — for component spikes only; never write a
+  standalone test app for it.
+- Snapshot tests run inside `make test` (`Tests/Snapshots/`, 0.5 % tolerance,
+  skipped on CI/OS mismatch, `SNAPSHOT_RECORD=1` re-records). Offscreen
+  snapshot diffs are allowed; pixel-measuring live screenshots still is not.
+- `make screenshot VIEW=settings SUB=<tab> CARD=<slug>` crops the capture to
+  one `card()`-based Settings card: the app reports its own card frames while
+  the `card_frames_debug` default is true, and the script crops with `sips`,
+  so compare one card to one mockup fragment. The Memory budget bar
+  (MemoryBudgetBar.swift) is not a `card()` — `CARD=` does not cover it.
