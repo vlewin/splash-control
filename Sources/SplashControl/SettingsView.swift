@@ -546,23 +546,16 @@ struct SettingsView: View {
           help:
             "The enforced context window. Keep it equal to what your client caps at, or a request is rejected before it reaches the engine. Auto lets the engine decide; 256K is the model's native window, and the rows above it (512K, 1M) stretch it with YaRN, which changes output at every length. Those rows are offered only on hosts with 64 GiB or more of unified memory."
         ) {
-          Picker(
-            "",
+          SelectField(
             selection: Binding(
               get: { config.config.maxContext ?? "" },
               set: { config.config.maxContext = $0.isEmpty ? nil : $0 }
-            )
-          ) {
-            Text("Auto").tag("")
-            ForEach(contextWindowRows, id: \.self) { row in
-              Text(row == contextRecommendedTier ? "\(row) (Recommended)" : row).tag(row)
-            }
-          }
-          .pickerStyle(.menu)
-          .controlSize(uiScale.zoomedControlSize(base: .regular))
-          .font(f(size: 13))
-          .labelsHidden()
-          .controlWidth(.l, scale: uiScale)
+            ),
+            options: [("Auto", "")]
+              + contextWindowRows.map { row in
+                (row == contextRecommendedTier ? "\(row) (Recommended)" : row, row)
+              }
+          )
         }
 
         // Concurrent Requests (splash 1.7.1+)

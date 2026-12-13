@@ -132,8 +132,8 @@ lint_check "context rows keep the base 32/64/128K set" \
     "grep -q '\"32K\", \"64K\", \"128K\"' Sources/SplashControl/Config.swift"
 lint_check "256K row is gated on 64 GiB of unified memory" \
     "grep -q 'physicalGiB >= 64' Sources/SplashControl/Config.swift"
-lint_check "context row in Settings is a Picker, not a free-text field" \
-    "grep -A 14 '\"Context Window\"' Sources/SplashControl/SettingsView.swift | grep -q 'Picker('"
+lint_check "context row in Settings is a select (SelectField), not a free-text field" \
+    "grep -A 14 '\"Context Window\"' Sources/SplashControl/SettingsView.swift | grep -q 'SelectField('"
 
 # 11. No SwiftUI segmented Picker. Each evaluation leaks an
 #     ObservationRegistrar (macOS 26); inline in a per-poll body that pinned
@@ -2537,6 +2537,7 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/ContentHeight.swift \
   Sources/SplashControl/ZoomControls.swift \
   Sources/SplashControl/ControlWidth.swift \
+  Sources/SplashControl/SelectField.swift \
   Sources/SplashControl/FixedSegmented.swift \
   Sources/SplashControl/LiteralTextEditor.swift \
   Sources/SplashControl/SettingsView.swift \
