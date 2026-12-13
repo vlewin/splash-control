@@ -45,7 +45,6 @@ struct SettingsView: View {
   @FocusState private var modelIdFocused: Bool
 
   // Effective server defaults, shown in inline placeholders.
-  private let defMaxMemory = "58G"  // auto resolves to 58G on a 64 GiB Mac
   private let defMaxRequestSize = "128M"  // server default
 
   var body: some View {
@@ -61,7 +60,11 @@ struct SettingsView: View {
 
         switch subTab {
         case .memory:
-          MemoryBudgetBar(config: config, stats: stats, process: process)
+          MemoryBudgetBar(config: config, stats: stats, process: process) {
+            contextRow
+            lanesRow
+            kvFormatRow
+          }
           memoryCard
         case .compute:
           computeCard
@@ -83,9 +86,6 @@ struct SettingsView: View {
         }
 
         HStack {
-          Text("Preset: \(activePresetName)")
-            .font(f(.caption2))
-            .foregroundStyle(.tertiary)
           Spacer()
           if let onClose {
             Button("Close") { onClose() }
@@ -529,67 +529,54 @@ struct SettingsView: View {
 
   // MARK: - Sub-Tab 1: Memory & Concurrency
 
+  /// The sizing rows that live inside the budget card, above its verdict.
+  private var contextRow: some View {
+    let ctxVerdict = SettingsValidator.context(config.config.maxContext)
+    let ctxWarning = ctxVerdict?.ok == false ? ctxVerdict?.text : nil
+    let ctxSubtitle =
+      ctxWarning == nil
+      ? (ctxVerdict?.text ?? "Maximum token limit per request · Auto = engine decides")
+      : ""
+    return formRow(
+      "Context Window", ctxSubtitle, warning: ctxWarning,
+      help:
+        "The enforced context window. Keep it equal to what your client caps at, or a request is rejected before it reaches the engine. Auto lets the engine decide; 256K is the model's native window, and the rows above it (512K, 1M) stretch it with YaRN, which changes output at every length. Those rows are offered only on hosts with 64 GiB or more of unified memory."
+    ) {
+      SelectField(
+        selection: Binding(
+          get: { config.config.maxContext ?? "" },
+          set: { config.config.maxContext = $0.isEmpty ? nil : $0 }
+        ),
+        options: [("Auto", "")] + contextWindowRows.map { row in (row, row) }
+      )
+    }
+  }
+
+  private var lanesRow: some View {
+    // Concurrent Requests (splash 1.7.1+)
+    formRow(
+      "Concurrent Requests",
+      "Parallel engine lanes (--max-concurrent-requests) · default 4",
+      help:
+        "Maximum requests the engine runs at once (--max-concurrent-requests, 1 to 8). More lanes serve more clients together at slightly higher per-lane state memory. splash 1.7.1+."
+    ) {
+      SelectField(
+        selection: Binding(
+          get: { config.config.maxConcurrentRequests ?? 0 },
+          set: { config.config.maxConcurrentRequests = $0 == 0 ? nil : $0 }
+        ),
+        options: [("Default (4)", 0)]
+          + SplashConfig.maxConcurrentRequestsRange.map { n in
+            let label = "\(n) \(n == 1 ? "lane" : "lanes")"
+            return (label, n)
+          }
+      )
+    }
+  }
+
   private var memoryCard: some View {
-    card("Memory & concurrency") {
+    card("Memory options") {
       VStack(alignment: .leading, spacing: 10) {
-        // Max Memory
-        let memVerdict = SettingsValidator.memory(config.config.maxMemory, physical: physicalGiB)
-        let memWarning = memVerdict?.ok == false ? memVerdict?.text : nil
-        let memSubtitle =
-          memWarning == nil
-          ? (memVerdict?.text ?? "Unified RAM budget · blank = auto (\(defMaxMemory))") : ""
-        optionalTextRow(
-          "Max Memory", memSubtitle, placeholder: "Auto (\(defMaxMemory))",
-          field: $config.config.maxMemory, width: .s, warning: memWarning,
-          help:
-            "Unified-memory budget for the engine. \(defMaxMemory) is auto on this host; leaving host headroom keeps macOS from paging the model out."
-        )
-
-        // Context Window
-        let ctxVerdict = SettingsValidator.context(config.config.maxContext)
-        let ctxWarning = ctxVerdict?.ok == false ? ctxVerdict?.text : nil
-        let ctxSubtitle =
-          ctxWarning == nil
-          ? (ctxVerdict?.text ?? "Maximum token limit per request · Auto = engine decides")
-          : ""
-        formRow(
-          "Context Window", ctxSubtitle, warning: ctxWarning,
-          help:
-            "The enforced context window. Keep it equal to what your client caps at, or a request is rejected before it reaches the engine. Auto lets the engine decide; 256K is the model's native window, and the rows above it (512K, 1M) stretch it with YaRN, which changes output at every length. Those rows are offered only on hosts with 64 GiB or more of unified memory."
-        ) {
-          SelectField(
-            selection: Binding(
-              get: { config.config.maxContext ?? "" },
-              set: { config.config.maxContext = $0.isEmpty ? nil : $0 }
-            ),
-            options: [("Auto", "")]
-              + contextWindowRows.map { row in
-                (row == contextRecommendedTier ? "\(row) (Recommended)" : row, row)
-              }
-          )
-        }
-
-        // Concurrent Requests (splash 1.7.1+)
-        formRow(
-          "Concurrent Requests",
-          "Parallel engine lanes (--max-concurrent-requests) · default 4",
-          help:
-            "Maximum requests the engine runs at once (--max-concurrent-requests, 1 to 8). More lanes serve more clients together at slightly higher per-lane state memory. splash 1.7.1+."
-        ) {
-          SelectField(
-            selection: Binding(
-              get: { config.config.maxConcurrentRequests ?? 0 },
-              set: { config.config.maxConcurrentRequests = $0 == 0 ? nil : $0 }
-            ),
-            options: [("Default (4)", 0)]
-              + SplashConfig.maxConcurrentRequestsRange.map { n in
-                let label = "\(n) \(n == 1 ? "lane" : "lanes")"
-                return (label, n)
-              }
-          )
-        }
-
-        kvFormatRow
         stateFormatRow
 
         // Idle Release
@@ -1368,15 +1355,6 @@ struct SettingsView: View {
     let configured = config.config.maxContext ?? ""
     if !rows.contains(configured) { rows.append(configured) }
     return rows
-  }
-
-  /// The recommended preset's tier, so its row carries the badge.
-  private var contextRecommendedTier: String {
-    HardwarePreset.recommended(physicalGiB: HostMemory.physicalGiB).maxContext
-  }
-
-  private var activePresetName: String {
-    presets.first { $0.matches(config.config) }?.title ?? "Custom"
   }
 }
 

@@ -6,12 +6,25 @@ import SwiftUI
 /// GPU cap, with one handle that writes the budget back into the config. The KV
 /// segment draws demand inside room, the spill strip shows KV past the budget,
 /// and the verdict box states the outcome.
-struct MemoryBudgetBar: View {
+/// The rows the card carries sit between the KV line and the verdict, so the
+/// budget bar is the hub for everything that sizes the engine's memory.
+struct MemoryBudgetBar<Rows: View>: View {
   @Environment(\.uiScale) private var uiScale
   private var f: ScaledFont { ScaledFont(s: uiScale) }
   @ObservedObject var config: ConfigStore
   @ObservedObject var stats: StatsModel
   @ObservedObject var process: SplashProcess
+  private let rows: Rows
+
+  init(
+    config: ConfigStore, stats: StatsModel, process: SplashProcess,
+    @ViewBuilder rows: () -> Rows
+  ) {
+    self.config = config
+    self.stats = stats
+    self.process = process
+    self.rows = rows()
+  }
 
   private let barHeight: CGFloat = 34
   private let barRadius: CGFloat = 7
@@ -38,6 +51,10 @@ struct MemoryBudgetBar: View {
           .font(f(size: 10))
           .foregroundStyle(.secondary)
           .lineLimit(1)
+        VStack(alignment: .leading, spacing: 10) {
+          rows
+        }
+        .padding(.top, 2)
         verdictBox(verdict, parts(b, gib).keepFree)
       }
     }
