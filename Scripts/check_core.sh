@@ -2528,6 +2528,7 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/ModelPreset.swift \
   Sources/SplashControl/ModelPresetsCard.swift \
   Sources/SplashControl/MemoryBudget.swift \
+  Sources/SplashControl/MeasuredBudgets.swift \
   Sources/SplashControl/MemoryBudgetBar.swift \
   Sources/SplashControl/HatchPattern.swift \
   Sources/SplashControl/AutoPurge.swift \

@@ -45,15 +45,22 @@ struct MemoryBudgetBar: View {
 
   // MARK: - Numbers
 
-  /// Measured plan only while the running server matches the saved config;
-  /// otherwise a host estimate.
+  /// Measured plan while the running server matches the saved config, or the
+  /// last measured plan for this floor-flag combination; otherwise a host estimate.
   private func budget() -> MemoryBudget {
     if process.runningMatchesSaved == true, let plan = stats.latest?.memoryPlan,
       let measured = MemoryBudget.measured(plan)
     {
+      // Recording in the view body is safe: record() is idempotent.
+      MeasuredBudgets.record(measured, flags: SplashProcess.memoryFlags(process.launchArgs))
       return measured
     }
     let physical = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
+    if let saved = MeasuredBudgets.lookup(
+      flags: SplashProcess.memoryFlags(process.launchArgs), physicalGiB: physical)
+    {
+      return saved
+    }
     let presets = ModelPreset.presets(for: config.config)
     let active = presets.values.first { $0.matches(config.config) } ?? presets[.maxSpeed]
     return MemoryBudget(
