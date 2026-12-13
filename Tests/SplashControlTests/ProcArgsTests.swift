@@ -13,11 +13,11 @@ func ProcArgsSyntheticBuffer() throws {
   buf.append(contentsOf: [0, 0, 0]) // NUL pad
   push("python3")
   push("--loop-adapter")
-  push("/Users/x/Library/Application Support/a.bin")
+  push("/Users/example/Library/Application Support/a.bin")
   let args = try #require(SplashProcess.parseProcArgs(buf))
-  #expect(args == ["python3", "--loop-adapter", "/Users/x/Library/Application Support/a.bin"])
+  #expect(args == ["python3", "--loop-adapter", "/Users/example/Library/Application Support/a.bin"])
   #expect(SplashProcess.memoryFlags(args)["--loop-adapter"]
-    == "/Users/x/Library/Application Support/a.bin")
+    == "/Users/example/Library/Application Support/a.bin")
 }
 
 @Test("parseProcArgs: truncated buffer yields nil")
