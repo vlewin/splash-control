@@ -42,6 +42,10 @@ struct SettingsView: View {
   @State private var envFocused = false
   @State private var hostsFocused = false
   @State private var modelIdDraft: String = ""
+  /// True while the Idle Release field is open for a value outside the rows.
+  /// Picking "Custom…" must not write a made-up duration, so the reveal lives
+  /// here rather than in the config.
+  @State private var idleEditingCustom = false
   @FocusState private var modelIdFocused: Bool
 
   // Effective server defaults, shown in inline placeholders.
@@ -530,12 +534,54 @@ struct SettingsView: View {
 
         // Idle Release
         let (idleSub, idleWarn) = idleReleaseSubtitle()
-        optionalTextRow(
-          "Idle Release", idleSub, placeholder: "10m (Default)",
-          field: $config.config.idleRelease, width: .s, warning: idleWarn,
+        // The four intervals worth offering, plus the field: a synced or
+        // hand-set duration (90s, 2h) stays visible and editable instead of
+        // being forced onto one of the rows.
+        let idleChoices = ["", "off", "15m", "30m", "1h"]
+        let currentIdle = (config.config.idleRelease ?? "").trimmingCharacters(in: .whitespaces)
+        let idleIsCustom = !currentIdle.isEmpty && !idleChoices.contains(currentIdle)
+        formRow(
+          "Idle Release", idleSub, warning: idleWarn,
           help:
             "How long the engine keeps weights in memory without a request. A longer interval keeps the model ready and the memory figure honest; off keeps weights allocated between requests."
-        )
+        ) {
+          HStack(spacing: 6) {
+            SelectField(
+              selection: Binding(
+                get: { (idleEditingCustom || idleIsCustom) ? "custom" : currentIdle },
+                set: {
+                  if $0 == "custom" {
+                    idleEditingCustom = true
+                  } else {
+                    idleEditingCustom = false
+                    config.config.idleRelease = $0.isEmpty ? nil : $0
+                  }
+                }
+              ),
+              options: [
+                ("10m (Default)", ""), ("Off", "off"), ("15m", "15m"), ("30m", "30m"),
+                ("1h", "1h"), ("Custom…", "custom"),
+              ],
+              width: .l
+            )
+            // The field is for a duration outside the rows: opened by picking
+            // "Custom…", or already open for a synced value like `15`.
+            if idleEditingCustom || idleIsCustom {
+              TextField(
+                "10m (Default)",
+                text: Binding(
+                  get: { config.config.idleRelease ?? "" },
+                  set: { val in
+                    let trimmed = val.trimmingCharacters(in: .whitespaces)
+                    config.config.idleRelease = trimmed.isEmpty ? nil : trimmed
+                  }
+                )
+              )
+              .zoomField()
+              .controlWidth(.s, scale: uiScale)
+            }
+          }
+        }
 
         toggleRow(
           "Free Memory Under Pressure",
@@ -1018,7 +1064,6 @@ struct SettingsView: View {
         let portVerdict = SettingsValidator.port(
           config.config.port,
           inUse: process.portListening,
-          external: process.isExternal,
           running: process.isActivelyServing(on: config.config.port)
         )
         let portWarning = portVerdict?.ok == false ? portVerdict?.text : nil
@@ -1669,22 +1714,17 @@ enum SettingsValidator {
         : verdict.text + " (disk tier)")
   }
 
-  /// Whether `--persistent-cache` would do anything. The flag needs a
-  /// non-zero tier: with none, the setting is inert, so its control is
-  /// disabled rather than quietly accepting a value that does nothing.
+  /// Whether `--persistent-cache` would do anything. One rule, shared with the
+  /// spawn path: `auto` (nil) is a live tier, only an explicit `0` is off.
   static func diskTierEnabled(_ value: String?) -> Bool {
-    // nil is what the picker shows as Auto: splash's default tier, which is on.
-    guard let value else { return true }
-    guard !value.isEmpty, value != "0", value.lowercased() != "off" else { return false }
-    if value.lowercased() == "auto" { return true }
-    return memory(value, physical: nil)?.ok ?? false
+    SplashConfig.diskTierIsOn(value)
   }
 
   /// Port range, and — the part that actually bites — whether anything is
   /// already listening. A port collision is not a config error the server
   /// reports clearly; it is a tray that appears to start and never becomes
   /// ready.
-  static func port(_ value: Int, inUse: Bool, external: Bool, running: Bool = false) -> Verdict? {
+  static func port(_ value: Int, inUse: Bool, running: Bool = false) -> Verdict? {
     guard (1...65535).contains(value) else {
       return Verdict(ok: false, text: "Port must be 1–65535")
     }
@@ -1693,10 +1733,7 @@ enum SettingsValidator {
     }
     if inUse {
       return Verdict(
-        ok: false,
-        text: external
-          ? "Port \(value) is in use by an adopted splash — that is the server this tray is watching"
-          : "Port \(value) is in use by another process")
+        ok: false, text: "Port \(value) is in use by another process")
     }
     return Verdict(ok: true, text: "Port is available")
   }
