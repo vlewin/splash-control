@@ -285,6 +285,24 @@ func freshMemoryAndDiskFollowPreset() {
   #expect(SplashConfig().maxCacheDisk == rec.maxCacheDisk)
 }
 
+@Test("the recommended preset pins the host-sized tier values")
+func recommendedPresetTierValues() {
+  // The values the defaults read from, recorded before the preset UI was removed.
+  let tiers: [(Double?, String, String, String?)] = [
+    (16, "8G", "64K", "10G"),
+    (32, "24G", "64K", "5G"),
+    (64, "52G", "128K", "10G"),
+    (128, "80G", "128K", "16G"),
+    (nil, "16G", "64K", "10G"),
+  ]
+  for (gib, memory, context, disk) in tiers {
+    let preset = HardwarePreset.recommended(physicalGiB: gib)
+    #expect(preset.maxMemory == memory)
+    #expect(preset.maxContext == context)
+    #expect(preset.maxCacheDisk == disk)
+  }
+}
+
 @Test("a saved auto disk tier (absent key) stays auto on decode")
 func savedAutoDiskTierSurvivesDecode() throws {
   let cfg = try JSONDecoder().decode(SplashConfig.self, from: Data("{}".utf8))

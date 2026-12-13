@@ -2389,32 +2389,25 @@ do {
     check("preset sets context", c.maxContext, "128K")
     check("preset sets a disk tier", c.maxCacheDisk, "10G")
     check("preset matches itself", rec(64).matches(c), true)
-    check("preset does not match the conservative one",
-          HardwarePreset.conservative(physicalGiB: 64).matches(c), false)
+    check("a preset from another tier does not match", rec(128).matches(c), false)
     check("applying on another host does not still match", rec(24).matches(c), false)
 
-    let perf = HardwarePreset.performance(physicalGiB: 64)
-    perf.set(on: &c)
-    check("performance raises the cap", c.maxMemory, "56G")
-    check("performance widens the window", c.maxContext, "256K")
-    check("performance grows the tier", c.maxCacheDisk, "16G")
-    check("performance matches itself", perf.matches(c), true)
-    check("performance names its headroom", perf.tagline.contains("8 GiB"), true)
+    // The tier ladder: the small end and the top end differ on all three numbers,
+    // so a preset written from one host never reads as another host's.
+    var top = SplashConfig()
+    rec(128).set(on: &top)
+    check("the top tier raises the cap", top.maxMemory, "80G")
+    check("the top tier sets a 128K window", top.maxContext, "128K")
+    check("the top tier sets the larger disk tier", top.maxCacheDisk, "16G")
+    check("the top tier matches itself", rec(128).matches(top), true)
 
-    let cons = HardwarePreset.conservative(physicalGiB: 64)
-    cons.set(on: &c)
-    check("conservative lowers the cap", c.maxMemory, "44G")
-    check("conservative narrows the window", c.maxContext, "64K")
-    check("conservative keeps the tier", c.maxCacheDisk, "10G")
-    check("conservative matches itself", cons.matches(c), true)
-    check("conservative names its headroom", cons.tagline.contains("20 GiB"), true)
-    check("conservative floors small hosts at 12G",
-          HardwarePreset.conservative(physicalGiB: 24).maxMemory, "12G")
-
-    // Only the three headroom tiers are offered as choices.
-    check("choices are the three headroom tiers",
-          HardwarePreset.choices(physicalGiB: 64).map(\.id),
-          ["performance", "balanced", "conservative"])
+    var small = SplashConfig()
+    rec(16).set(on: &small)
+    check("the small tier lowers the cap", small.maxMemory, "8G")
+    check("the small tier narrows the window", small.maxContext, "64K")
+    check("the small tier keeps the 10G disk tier", small.maxCacheDisk, "10G")
+    check("the small tier matches itself", rec(16).matches(small), true)
+    check("a small-host preset does not match a 64 GB config", rec(16).matches(c), false)
 }
 
 // MARK: - Log filter chips (1.3)

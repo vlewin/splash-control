@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Settings, organized across seven compact single-purpose sub-tabs so every
 /// tab fits on laptop displays without vertical scrolling:
-/// - Memory: Hardware presets and RAM/concurrency sizing.
+/// - Memory: RAM and concurrency sizing.
 /// - Compute: Precision (NVFP4 on Qwen4), PLE file cache, activations, verification, and Neural Engine split.
 /// - Storage: Streaming RAM caches and persistent SSD prefix tier.
 /// - Network: HTTP endpoint, port, auth, allowed hosts, body limits, WebUI.
@@ -439,93 +439,6 @@ struct SettingsView: View {
       --include "mlx/default_t3/*" \\
       --local-dir "$HOME/Library/Application Support/SplashControl/loop-adapters/qwen4-t3"
     """
-
-  // MARK: - Sub-Tab 1: Hardware Presets
-
-  private var presetsCard: some View {
-    card("Hardware presets") {
-      VStack(alignment: .leading, spacing: 10) {
-        HStack(spacing: 10) {
-          ForEach(presets) { preset in
-            let isActive = preset.matches(config.config)
-            Button {
-              withAnimation(.easeInOut(duration: 0.15)) {
-                preset.apply(to: &config.config)
-              }
-            } label: {
-              VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                  Image(systemName: preset.icon)
-                    .font(f(size: 13, weight: .medium))
-                    .foregroundStyle(isActive ? Color.accentColor : .secondary)
-                  Text(preset.title)
-                    .font(f(.subheadline, .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                  Spacer(minLength: 4)
-                  if isActive {
-                    HStack(spacing: 3) {
-                      Image(systemName: "checkmark")
-                        .font(f(size: 8, weight: .bold))
-                      Text("ACTIVE")
-                        .font(f(size: 9, weight: .bold))
-                    }
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.accentColor.opacity(0.12), in: Capsule())
-                  } else {
-                    Text(preset.tagline)
-                      .font(f(size: 9, weight: .medium))
-                      .foregroundStyle(.tertiary)
-                      .lineLimit(1)
-                  }
-                }
-                Text(preset.specSummary)
-                  .font(f(size: 11, weight: .medium, design: .monospaced))
-                  .foregroundStyle(isActive ? .primary : .secondary)
-                  .lineLimit(1)
-              }
-              .padding(.horizontal, 12)
-              .padding(.vertical, 9)
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .background(
-                isActive
-                  ? Color.accentColor.opacity(0.08)
-                  : Color.primary.opacity(0.03),
-                in: RoundedRectangle(cornerRadius: 8)
-              )
-              .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                  .stroke(
-                    isActive ? Color.accentColor : Color.primary.opacity(0.07),
-                    lineWidth: isActive ? 1.5 : 0.5
-                  )
-              )
-            }
-            .buttonStyle(.plain)
-            .help(preset.detail)
-          }
-        }
-
-        Text(presetsFootnote)
-          .font(f(.caption))
-          .foregroundStyle(.tertiary)
-          .lineLimit(1)
-          .help(
-            "Presets write the config immediately. The server reads its flags only at launch, so a running server keeps the old values until Restart Server (⌘R)."
-          )
-      }
-    }
-  }
-
-  private var presets: [HardwarePreset] {
-    HardwarePreset.choices(physicalGiB: physicalGiB)
-  }
-
-  private var presetsFootnote: String {
-    "Presets cap engine RAM and leave headroom for other apps · applied after Restart Server (⌘R)."
-  }
 
   // MARK: - Sub-Tab 1: Memory & Concurrency
 
@@ -1384,13 +1297,6 @@ struct SettingsView: View {
 
   // MARK: - Sizing & Helpers
 
-  private var physicalGiB: Double? {
-    let host = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
-    if host > 0 { return host }
-    return stats.latest?.memoryPlan?.device?.physicalMemoryBytes
-      .map { Double($0) / 1_073_741_824 }
-  }
-
   /// Picker rows for the context window: the choices the host can afford plus
   /// whatever is configured, so a non-standard value stays selectable (the
   /// `""` Auto row is always present, so the selection is always in range).
@@ -1445,9 +1351,10 @@ private struct EditorChrome: ViewModifier {
 
 // MARK: - Hardware Presets
 
-/// One-click server sizing. The three numbers move together because that is how
-/// they interact — a bigger cache is only affordable if the engine budget leaves
-/// host headroom — so a preset is a coherent choice rather than three fields.
+/// The host-derived default sizing. The three numbers move together because that
+/// is how they interact — a bigger cache is only affordable if the engine budget
+/// leaves host headroom — so the default is a coherent set rather than three
+/// independent fields.
 ///
 /// **The recommended preset is derived from this Mac's memory, not from a table
 /// of machine names.** A fixed "64 GB Mac" button is a claim about hardware the
@@ -1462,18 +1369,12 @@ private struct EditorChrome: ViewModifier {
 /// least 36 GB, 48 GB recommended, and a live server's own auto budget on a
 /// 64 GiB host is `memory_plan.device.recommended_max_working_set_bytes`
 /// = 51.85 GiB, which is where the 52G below comes from.
-struct HardwarePreset: Identifiable {
-  let id: String
-  let title: String
-  let tagline: String
-  let icon: String
-  let specSummary: String
-  let detail: String
+struct HardwarePreset {
   let maxMemory: String
   let maxContext: String
   let maxCacheDisk: String?
 
-  /// The middle tier, and the host-derived default. Sizing for a host with
+  /// The host-derived default. Sizing for a host with
   /// `gib` GiB of unified memory; `nil` takes the smallest documented tier
   /// rather than guessing a large one.
   static func recommended(physicalGiB gib: Double?) -> HardwarePreset {
@@ -1501,79 +1402,12 @@ struct HardwarePreset: Identifiable {
       context = "128K"
       disk = "16G"
     }
-    return preset(
-      id: "balanced", title: "Balanced", icon: "checkmark.seal", memory: memory,
-      context: context, disk: disk, gib: gib,
-      note: "Leaves \(headroom(memory, gib: gib)) GiB for macOS and other apps.")
+    return HardwarePreset(maxMemory: memory, maxContext: context, maxCacheDisk: disk)
   }
 
-  /// Gives more of the Mac to splash: 4 GiB above Balanced, a 256K window and
-  /// a larger SSD tier. Headroom stays visible in the card and its tooltip.
-  static func performance(physicalGiB gib: Double?) -> HardwarePreset {
-    let base = recommended(physicalGiB: gib)
-    return preset(
-      id: "performance", title: "Performance", icon: "bolt.fill",
-      memory: shifted(base.maxMemory, by: 4), context: "256K", disk: "16G", gib: gib,
-      note:
-        "Largest window and SSD tier; \(headroom(shifted(base.maxMemory, by: 4), gib: gib)) GiB left for other apps."
-    )
-  }
-
-  /// Keeps more RAM for other apps: 8 GiB below Balanced, a 64K window and
-  /// the standard SSD tier. Floored at 12G so a small host still fits a model.
-  static func conservative(physicalGiB gib: Double?) -> HardwarePreset {
-    let base = recommended(physicalGiB: gib)
-    let memory = shifted(base.maxMemory, by: -8)
-    return preset(
-      id: "conservative", title: "Conservative", icon: "leaf.fill",
-      memory: memory, context: "64K", disk: "10G", gib: gib,
-      note: "Smallest engine budget; \(headroom(memory, gib: gib)) GiB stays with other apps.")
-  }
-
-  private static func shifted(_ memory: String, by delta: Int) -> String {
-    let cap = Int(memory.dropLast()) ?? 12
-    return "\(max(12, cap + delta))G"
-  }
-
-  private static func headroom(_ memory: String, gib: Double?) -> Int {
-    let cap = Double(memory.dropLast()) ?? 0
-    return Int(max(0, (gib ?? 24) - cap))
-  }
-
-  private static func preset(
-    id: String, title: String, icon: String, memory: String, context: String,
-    disk: String?, gib: Double?, note: String
-  ) -> HardwarePreset {
-    let ram = String(format: "%.0f GiB", gib ?? 24)
-    return HardwarePreset(
-      id: id,
-      title: title,
-      tagline: "\(headroom(memory, gib: gib)) GiB headroom",
-      icon: icon,
-      specSummary: "\(memory) RAM · \(context) ctx · \(disk.map { "\($0) disk" } ?? "tier off")",
-      detail: "--max-memory \(memory) --max-context \(context)"
-        + (disk.map { " --max-cache-disk \($0)" } ?? ", disk tier off")
-        + ". Sized from \(ram) of unified memory. \(note) "
-        + "The engine cap is not a reservation: a request in service still takes "
-        + "what it needs within --max-memory.",
-      maxMemory: memory, maxContext: context, maxCacheDisk: disk)
-  }
-
-  /// The three headroom tiers a click can apply.
-  static func choices(physicalGiB gib: Double?) -> [HardwarePreset] {
-    [performance(physicalGiB: gib), recommended(physicalGiB: gib), conservative(physicalGiB: gib)]
-  }
-
-  func apply(to config: inout SplashConfig) {
-    set(on: &config)
-    SplashLog.shared.log(
-      "settings_preset_applied preset=\(id) memory=\(maxMemory) context=\(maxContext) disk=\(maxCacheDisk ?? "off")"
-    )
-  }
-
-  /// The write itself, without the log. `check_core.sh` asserts through this:
-  /// `SplashLog.shared` is process-global, so calling `apply` from the check
-  /// suite would rotate a running install's real logs.
+  /// The write. `check_core.sh` asserts through this: `SplashLog.shared` is
+  /// process-global, so a check suite that logged would rotate a running
+  /// install's real logs.
   func set(on config: inout SplashConfig) {
     config.maxMemory = maxMemory
     config.maxContext = maxContext
