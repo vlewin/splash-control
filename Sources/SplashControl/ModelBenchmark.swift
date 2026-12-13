@@ -869,26 +869,31 @@ final class BenchmarkEngine: ObservableObject {
   }
 
   var canRun: Bool {
-    (phase == .idle || phase == .done) && !isExternal && !selectedModels.isEmpty
+    (phase == .idle || phase == .done) && !selectedModels.isEmpty
   }
 
-  /// The bench switches models through the tray's own `hardRestart`, which
-  /// deliberately refuses to substitute a model for a server the tray does not
-  /// own (that guard is what stops a silent model swap). An adopted server
-  /// therefore cannot be benchmarked at all: without this the run would appear
-  /// to start and then silently fail on the first model change.
-  var isExternal: Bool {
-    if case .running(let external) = process.state { return external }
-    return false
-  }
-
-  /// A server this app spawned, whose model does not match the config, would
-  /// be re-chosen by the tray's restart guard rather than by the bench.
+  /// The serving model differs from the configured one, so a run would
+  /// measure something other than what the config names.
   var modelMismatch: Bool {
-    guard !isExternal,
-      let serving = stats.latest?.instance?.model
+    guard let serving = stats.latest?.instance?.model
     else { return false }
     return serving != config.config.model
+  }
+
+  /// The pre-run banner's text: the config names one model, the server serves
+  /// another. Read from the live `/status`, never stored in `phase` — a stored
+  /// copy outlived the mismatch it described (issue #92).
+  var mismatchBanner: String? {
+    // Idle or done only: mid-run the bench switches models itself, so the
+    // banner would report a failure while the switch is merely in progress.
+    guard modelMismatch, phase == .idle || phase == .done else { return nil }
+    return Self.mismatchText(
+      configured: config.config.model, serving: stats.latest?.instance?.model)
+  }
+
+  /// Pure form, so the wording is testable without a live server.
+  nonisolated static func mismatchText(configured: String, serving: String?) -> String {
+    "Config says \(ModelCatalog.displayName(for: configured)) but the server is running \(ModelCatalog.displayName(for: serving ?? "?")) — use Hard Restart in the menu first."
   }
 
   /// The picker's path: the `Default` preset — no overrides — so the run
@@ -920,18 +925,7 @@ final class BenchmarkEngine: ObservableObject {
   func run(
     plan modelPlan: [(model: String, variants: [BenchPreset])]
   ) -> [(model: String, preset: BenchPreset)] {
-    guard !isExternal else {
-      phase = .failed(
-        "The server on port \(config.config.port) was not started by this tray, so the tray will not switch its model. Use Hard Restart in the menu to hand it over, then run the benchmark."
-      )
-      return []
-    }
-    guard modelMismatch == false else {
-      phase = .failed(
-        "Config says \(ModelCatalog.displayName(for: config.config.model)) but the server is running \(ModelCatalog.displayName(for: stats.latest?.instance?.model ?? "?")) — use Hard Restart in the menu first."
-      )
-      return []
-    }
+    guard !modelMismatch else { return [] }
     guard canRun else { return [] }
     let resolution = BenchmarkEngine.points(modelPlan: modelPlan)
     guard !resolution.points.isEmpty else { return resolution.rejected }
