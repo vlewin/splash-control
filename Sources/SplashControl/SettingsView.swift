@@ -781,7 +781,7 @@ struct SettingsView: View {
           ? (diskVerdict?.text ?? "SSD quota for cached KV pages and states · Auto = up to 32 GiB")
           : ""
         let currentDiskVal = config.config.maxCacheDisk ?? "auto"
-        let standardTiers = ["auto", "0", "5G", "10G", "16G", "32G"]
+        let standardTiers = ["auto", "0", "5G", "10G", "16G", "32G", "48G", "64G"]
         let isCustomTier = !standardTiers.contains(currentDiskVal)
         formRow(
           "Disk Cache Tier", diskSubtitle, warning: diskWarning,
@@ -814,6 +814,8 @@ struct SettingsView: View {
                 ("10 GiB", "10G"),
                 ("16 GiB", "16G"),
                 ("32 GiB", "32G"),
+                ("48 GiB", "48G"),
+                ("64 GiB", "64G"),
               ] + (isCustomTier ? [("Custom (\(currentDiskVal))", "custom")] : [])
             )
 
