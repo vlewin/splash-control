@@ -101,7 +101,18 @@ struct SettingsView: View {
     .frame(minWidth: 760)
     .scrollIndicators(.automatic)
     .defaultScrollAnchor(.top)
-    .onAppear { PowerMode.invalidate() }
+    .onAppear {
+      PowerMode.invalidate()
+      clearFieldFocus()
+    }
+    .onChange(of: subTab) { _, _ in clearFieldFocus() }
+  }
+
+  /// SwiftUI makes the first text field of a window its first responder, so a
+  /// stray keystroke lands in Model ID or the cache folder. Focus is only wanted
+  /// when the user clicks a field.
+  private func clearFieldFocus() {
+    DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
   }
 
   private func cardChrome<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -795,21 +806,21 @@ struct SettingsView: View {
     card("Model memory (weights & streaming)") {
       weightsFormatRow
       storeRow(
-        "Expert RAM", $config.config.expertMemory, placeholder: "16G", allowOff: true,
+        "Expert RAM", $config.config.expertMemory, placeholder: "Auto", allowOff: true,
         live: SettingsValidator.expertAuto(
           config.config.expertMemory, store: stats.latest?.streamedExperts),
         help:
-          "RAM slots for the routed experts of a MoE model (--expert-memory). Auto loads every expert where memory holds them, otherwise what the context leaves; off loads them all. splash 1.4.0+."
+          "RAM slots for the routed experts of a MoE model (--expert-memory). Auto loads every expert where memory holds them, otherwise what the context leaves; off loads them all. splash 1.4.0+ · e.g. 16G."
       )
       storeRow(
-        "PLE RAM", $config.config.pleMemory, placeholder: "2G", allowOff: true,
+        "PLE RAM", $config.config.pleMemory, placeholder: "Auto", allowOff: true,
         help:
-          "RAM row cache of a Qwen3.8-Flash-Next PLE n-gram table (--ple-memory); the rest streams from the SSD. off loads the whole table, tens of GB. splash 1.4.0+."
+          "RAM row cache of a Qwen3.8-Flash-Next PLE n-gram table (--ple-memory); the rest streams from the SSD. off loads the whole table, tens of GB. splash 1.4.0+ · e.g. 2G."
       )
       storeRow(
-        "Sparse KV RAM", $config.config.sparseKvMemory, placeholder: "1200M", allowOff: false,
+        "Sparse KV RAM", $config.config.sparseKvMemory, placeholder: "Auto", allowOff: false,
         help:
-          "RAM cache of the KV blocks a block-sparse model reads back from the SSD tier (--sparse-kv-memory). splash 1.4.0+."
+          "RAM cache of the KV blocks a block-sparse model reads back from the SSD tier (--sparse-kv-memory). splash 1.4.0+ · e.g. 1200M."
       )
     }
   }
