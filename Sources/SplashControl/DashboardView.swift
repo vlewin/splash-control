@@ -717,7 +717,11 @@ struct DashboardView: View {
   /// sizes the window from it: the window has to be at the right height before
   /// the view's `onAppear` could report anything, and by then the view has
   /// already appeared once (inside `NSWindow(contentViewController:)`).
-  static let initialTab = 0
+  /// Debug/screenshot hook: Scripts/screenshot.sh sets `dashboard_tab` in
+  /// UserDefaults before reloading the UI.
+  static var initialTab: Int {
+    UserDefaults.standard.object(forKey: "dashboard_tab") as? Int ?? 0
+  }
 
   @ObservedObject var stats: StatsModel
   @ObservedObject var process: SplashProcess

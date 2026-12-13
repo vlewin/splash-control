@@ -5,6 +5,14 @@ DEST="${1:-/tmp/splash_dashboard.png}"
 TAB="${2:-}"  # optional: 1/live, 2/metrics, 3/stats, 4/logs, 5/clients, 6/settings, 7/info
 SUB="${3:-}"  # optional sub-tab title, e.g. Benchmark (Statistics) or Memory (Settings) — persisted @AppStorage
 if [ -n "$SUB" ]; then
+    # @AppStorage stores the title-case raw values ("Memory", "CLI", "Model History").
+    SUB="$(printf '%s' "$SUB" | awk '{
+        s = tolower($0); n = split(s, w, " "); out = ""
+        for (i = 1; i <= n; i++)
+            out = out (i > 1 ? " " : "") toupper(substr(w[i], 1, 1)) substr(w[i], 2)
+        if (out == "Cli") out = "CLI"
+        print out
+    }')"
     case "$TAB" in
         6|setting*|Setting*) defaults write com.vlewin.splash-control settings_subtab_v2 -string "$SUB" ;;
         *)                   defaults write com.vlewin.splash-control stats_subtab -string "$SUB" ;;
@@ -12,6 +20,9 @@ if [ -n "$SUB" ]; then
 fi
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Normal launches must open on Live: drop the hook key whatever the capture does.
+trap 'defaults delete com.vlewin.splash-control dashboard_tab 2>/dev/null || true' EXIT
 
 # 1. Bring SplashControl to front and ensure Dashboard window is open if requested
 #
@@ -22,18 +33,42 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # it is selected (`DashboardView` builds only the selected branch), so a freshly
 # switched-to tab is already at the top — the reset could only ever break it.
 if [ -n "$TAB" ]; then
+    # TAB_IDX = toolbar radio position; TAB_VAL = navigation value the switch
+    # in DashboardView reads (segmented `values: [0, 1, 2, 3, 6, 4, 5]`).
     case "$TAB" in
-        1|live|Live)         TAB_IDX=1 ;;
-        2|metric*|Metric*)   TAB_IDX=2 ;;
-        3|stat*|Stat*)       TAB_IDX=3 ;;
-        4|log*|Log*)         TAB_IDX=4 ;;
-        5|client*|Client*)   TAB_IDX=5 ;;
-        6|setting*|Setting*) TAB_IDX=6 ;;
-        7|info|Info)         TAB_IDX=7 ;;
-        *) TAB_IDX=1 ;;
+        1|live|Live)         TAB_IDX=1; TAB_VAL=0 ;;
+        2|metric*|Metric*)   TAB_IDX=2; TAB_VAL=1 ;;
+        3|stat*|Stat*)       TAB_IDX=3; TAB_VAL=2 ;;
+        4|log*|Log*)         TAB_IDX=4; TAB_VAL=3 ;;
+        5|client*|Client*)   TAB_IDX=5; TAB_VAL=6 ;;
+        6|setting*|Setting*) TAB_IDX=6; TAB_VAL=4 ;;
+        7|info|Info)         TAB_IDX=7; TAB_VAL=5 ;;
+        *) TAB_IDX=1; TAB_VAL=0 ;;
     esac
-    # Accessibility may be denied; the capture still works on the current tab.
-    osascript << APPLESCRIPT >/dev/null 2>&1 || true
+    # The relaunched UI reads this at launch (DashboardView.initialTab), so it
+    # opens on the right tab without a toolbar click.
+    defaults write com.vlewin.splash-control dashboard_tab -int "$TAB_VAL"
+    if "$DIR/reload-ui.sh" >/dev/null 2>&1; then
+        # Fresh instance, no window yet: open the dashboard, nothing else.
+        osascript << 'APPLESCRIPT' >/dev/null 2>&1 || true
+tell application "System Events"
+    if exists (process "SplashControl") then
+        tell process "SplashControl"
+            set frontmost to true
+            if not (exists window "Splash") then
+                set mb to menu bar (count of menu bars)
+                click menu item "Open Dashboard" of menu 1 of menu bar item 1 of mb
+            end if
+        end tell
+    end if
+end tell
+APPLESCRIPT
+    else
+        # reload-ui failed (Accessibility?): fall back to the toolbar click.
+        echo "screenshot: reload-ui failed; falling back to toolbar click" >&2
+        defaults delete com.vlewin.splash-control dashboard_tab 2>/dev/null || true
+        # Accessibility may be denied; the capture still works on the current tab.
+        osascript << APPLESCRIPT >/dev/null 2>&1 || true
 tell application "System Events"
     if exists (process "SplashControl") then
         tell process "SplashControl"
@@ -55,6 +90,7 @@ tell application "System Events"
     end if
 end tell
 APPLESCRIPT
+    fi
     # The window now animates its height over 0.22 s on every tab switch, and
     # `screencapture` fires well inside that. Without this settle the capture
     # lands mid-animation and the PNG shows a height no tab is configured for.
