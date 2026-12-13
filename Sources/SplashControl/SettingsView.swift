@@ -769,6 +769,37 @@ struct SettingsView: View {
     }
   }
 
+  /// Mockup § 12: does this SSD cache hold the worst-case KV spill? Same calculator as the hub.
+  @ViewBuilder private var diskSpillLine: some View {
+    let v = MemoryBudgetBar<EmptyView>.hubVerdict(config: config, stats: stats, process: process)
+    let cache = HubSummary.gib(v.ssdCacheGiB)
+    let at = "\(v.lanes) × \(v.contextLabel)"
+    let (text, color): (String, Color) =
+      switch v.verdict {
+      case .fitsInRAM:
+        ("\(cache) GiB · no KV spill at \(at), the cache only keeps prefixes", .secondary)
+      case .spills(let gib):
+        (
+          "\(cache) GiB · holds the \(HubSummary.gib(gib)) GiB spill at \(at)"
+            + (v.ssdCacheGiB >= 2 * gib ? " with room to spare" : ""), .secondary
+        )
+      case .exceedsSSD(let over):
+        (
+          "\(cache) GiB · too small: the spill at \(at) overflows it by \(HubSummary.gib(over)) GiB",
+          .red
+        )
+      case .unknown: ("", .secondary)
+      }
+    if v.verdict != .unknown {
+      HStack(spacing: 4) {
+        Text(text).foregroundStyle(color).lineLimit(1)
+        Text("·").foregroundStyle(.secondary)
+        Button("Memory →") { subTab = .memory }.buttonStyle(.link)
+      }
+      .font(f(size: 12))
+    }
+  }
+
   private var ssdCacheCard: some View {
     card("SSD prefix cache") {
       VStack(alignment: .leading, spacing: 10) {
@@ -835,6 +866,7 @@ struct SettingsView: View {
             }
           }
         }
+        diskSpillLine
 
         let diskTierEnabled = SettingsValidator.diskTierEnabled(config.config.maxCacheDisk)
         toggleRow(
