@@ -143,9 +143,21 @@ struct MemoryBudgetBar<Rows: View>: View {
     return digits
   }
 
-  // shortcut: "48G" / "48"; nil or "auto" is the 48 GiB default.
+  // shortcut: "48G" / "48"; nil or "auto" follows the cache volume like the server.
   func ssdCacheGiB() -> Double {
-    Double(Int(config.config.maxCacheDisk?.filter { $0.isNumber } ?? "") ?? 48)
+    if let n = Int(config.config.maxCacheDisk?.filter { $0.isNumber } ?? "") { return Double(n) }
+    return Self.autoSSDCacheGiB(cacheDir: config.config.cacheDir)
+  }
+
+  /// Auto quota for the volume holding the cache folder (home when unset); 32 if unreadable.
+  static func autoSSDCacheGiB(cacheDir: String?) -> Double {
+    let path = (cacheDir.map { ($0 as NSString).expandingTildeInPath }) ?? NSHomeDirectory()
+    let keys: Set<URLResourceKey> = [.volumeAvailableCapacityKey, .volumeTotalCapacityKey]
+    guard let v = try? URL(fileURLWithPath: path).resourceValues(forKeys: keys),
+      let free = v.volumeAvailableCapacity, let total = v.volumeTotalCapacity
+    else { return 32 }
+    return MemoryBudget.autoSSDCacheGiB(
+      freeGiB: Double(free) / MemoryBudget.gib, volumeGiB: Double(total) / MemoryBudget.gib)
   }
 
   func verdictFor(_ b: MemoryBudget, _ gib: Double) -> Verdict {

@@ -143,3 +143,10 @@ func Verdict() {
   #expect(unknown.demandGiB(lanes: 4, contextTokens: 131_072) == nil)
   #expect(unknown.verdict(budget: 48, lanes: 4, contextTokens: 131_072, ssdCacheGiB: 48) == .unknown)
 }
+
+@Test func autoSSDCacheFollowsFreeSpace() {
+  #expect(MemoryBudget.autoSSDCacheGiB(freeGiB: 131, volumeGiB: 926) == 30.25)
+  #expect(MemoryBudget.autoSSDCacheGiB(freeGiB: 500, volumeGiB: 926) == 32)
+  #expect(MemoryBudget.autoSSDCacheGiB(freeGiB: 8, volumeGiB: 926) == 0)
+  #expect(MemoryBudget.autoSSDCacheGiB(freeGiB: 45, volumeGiB: 100) == 10)
+}

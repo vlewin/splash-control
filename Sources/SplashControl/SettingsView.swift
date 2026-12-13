@@ -772,7 +772,9 @@ struct SettingsView: View {
   private var ssdCacheCard: some View {
     card("SSD prefix cache") {
       VStack(alignment: .leading, spacing: 10) {
-        let diskVerdict = SettingsValidator.diskTier(config.config.maxCacheDisk)
+        let diskVerdict = SettingsValidator.diskTier(
+          config.config.maxCacheDisk,
+          autoGiB: MemoryBudgetBar<EmptyView>.autoSSDCacheGiB(cacheDir: config.config.cacheDir))
         let diskWarning = diskVerdict?.ok == false ? diskVerdict?.text : nil
         let diskSubtitle =
           diskWarning == nil
@@ -806,7 +808,7 @@ struct SettingsView: View {
                 }
               ),
               options: [
-                ("Auto (Up to 32 GiB, Default)", "auto"),
+                ("Auto (Default)", "auto"),
                 ("Off (Disabled)", "0"),
                 ("5 GiB", "5G"),
                 ("10 GiB", "10G"),
@@ -1620,13 +1622,14 @@ enum SettingsValidator {
       text: "Auto holds \(percent)% of experts\(arena) — set a smaller size or raise Max Memory")
   }
 
-  static func diskTier(_ value: String?) -> Verdict? {
+  static func diskTier(_ value: String?, autoGiB: Double? = nil) -> Verdict? {
     let value = value ?? "auto"  // nil is what the picker shows as Auto
     guard !value.isEmpty, value != "0", value.lowercased() != "off" else {
       return Verdict(ok: true, text: "Disabled — cached KV pages stay in memory")
     }
     if value.lowercased() == "auto" {
-      return Verdict(ok: true, text: "Auto follows volume free space up to 32 GiB")
+      let now = autoGiB.map { "≈ \(Int($0.rounded())) GiB now · " } ?? ""
+      return Verdict(ok: true, text: "Auto \(now)a quarter of free space, up to 32 GiB")
     }
     guard let verdict = memory(value, physical: nil) else { return nil }
     return Verdict(

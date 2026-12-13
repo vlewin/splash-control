@@ -12,7 +12,7 @@ enum Verdict: Equatable {
 /// The numbers behind the memory bar: how much the engine can be given once a
 /// margin is kept free, and how much of that is left for the KV cache.
 struct MemoryBudget: Equatable {
-  private static let gib = 1_073_741_824.0
+  static let gib = 1_073_741_824.0
 
   let physicalGiB: Double
   /// macOS recommended working set — the ceiling the plan will actually use.
@@ -66,6 +66,13 @@ struct MemoryBudget: Equatable {
     let spill = demand - room
     if spill <= ssdCacheGiB { return .spills(toSSDGiB: spill) }
     return .exceedsSSD(overGiB: spill - ssdCacheGiB)
+  }
+
+  /// `--max-cache-disk auto`, per `splash serve --help`: a quarter of the free
+  /// space beyond a floor of 10G (5% of a volume under 200G), at most 32G.
+  static func autoSSDCacheGiB(freeGiB: Double, volumeGiB: Double) -> Double {
+    let floor = volumeGiB < 200 ? volumeGiB * 0.05 : 10
+    return min(32, max(0, (freeGiB - floor) / 4))
   }
 
   /// Keep-free values to offer in the picker, ascending.
