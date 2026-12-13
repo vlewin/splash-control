@@ -29,10 +29,10 @@ struct MemoryBudgetBar: View {
       VStack(alignment: .leading, spacing: 8) {
         GeometryReader { geo in bar(b, gib, geo.size.width) }
           .frame(height: handleHeight)
+        spillRow(b, gib, verdict)
         GeometryReader { geo in snaps(b, geo.size.width) }
           .frame(height: 14)
         legend(b, gib)
-        spillRow(b, gib, verdict)
         resultLine(b, gib)
         Text(kvLine(b, gib))
           .font(f(size: 10))
@@ -207,6 +207,7 @@ struct MemoryBudgetBar: View {
           .onChanged { value in set(b, Double(value.location.x) / width * b.physicalGiB) }
       )
       .focusable()
+      .focusEffectDisabled()
       .onKeyPress(.leftArrow) {
         set(b, p.budget - 1)
         return .handled
@@ -281,16 +282,20 @@ struct MemoryBudgetBar: View {
       }
     if spill > 0 {
       GeometryReader { geo in
-        HatchPattern(color: Color.orange.opacity(0.5))
-          .frame(width: max(spill / b.physicalGiB * geo.size.width, 6), height: 10)
-          .clipShape(RoundedRectangle(cornerRadius: 3))
-          .offset(x: min(gib / b.physicalGiB * geo.size.width, geo.size.width - 6))
+        VStack(alignment: .leading, spacing: 2) {
+          HatchPattern(color: Color.orange.opacity(0.5))
+            .frame(width: max(spill / b.physicalGiB * geo.size.width, 6), height: 10)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+          Text("↳ \(gibText(spill)) GiB spills to SSD")
+            .font(f(size: 10))
+            .foregroundStyle(ink)
+            .lineLimit(1)
+            .fixedSize()
+        }
+        .offset(x: min(gib / b.physicalGiB * geo.size.width, geo.size.width - 180))
       }
-      .frame(height: 10)
-      Text("↳ \(gibText(spill)) GiB spills to SSD")
-        .font(f(size: 10))
-        .foregroundStyle(ink)
-        .lineLimit(1)
+      .frame(height: 26)
+      .padding(.top, -4)
     }
   }
 
@@ -432,13 +437,15 @@ struct MemoryBudgetBar: View {
           .lineLimit(1)
         Spacer()
         if !family.isEmpty {
-          Text(family)
-            .font(f(.caption, .bold))
-            .lineLimit(1)
-          Text(detail)
-            .font(f(.caption))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+          HStack(spacing: 0) {
+            Text(family)
+              .font(f(.caption, .bold))
+              .lineLimit(1)
+            Text(detail)
+              .font(f(.caption))
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
+          }
         }
       }
       content()
