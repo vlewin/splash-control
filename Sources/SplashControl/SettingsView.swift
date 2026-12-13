@@ -587,7 +587,7 @@ struct SettingsView: View {
 
         toggleRow(
           "Free Memory Under Pressure",
-          "Releases the weights when macOS reports memory pressure and no request runs · next request reloads them",
+          "Releases the weights on critical macOS memory pressure (or a warning lasting 60 s) when no request runs · next request reloads them",
           isOn: $config.config.autoPurgeOnPressure,
           help:
             "Off by default. Uses the same release as the tray's Free Model Memory. Idle Release still frees memory after the idle time."
