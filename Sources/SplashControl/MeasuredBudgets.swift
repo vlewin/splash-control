@@ -48,4 +48,22 @@ struct MeasuredBudgets {
       kvBytesPerToken: entry.kvBytesPerToken
     )
   }
+
+  /// For a combination never run: the GPU ceiling is the host's (any entry), and
+  /// KV bytes per token follow the model and KV format, not the floor flags.
+  static func borrowed(
+    flags: [String: String], _ d: UserDefaults = .standard
+  ) -> (gpuCeilingGiB: Double, kvBytesPerToken: Double?)? {
+    let all = load(d)
+    guard let any = all.values.first else { return nil }
+    let same = all.first { k, _ in
+      let f = Dictionary(
+        uniqueKeysWithValues: k.split(separator: "\n").map { line -> (String, String) in
+          let kv = line.split(separator: "=", maxSplits: 1)
+          return (String(kv[0]), kv.count > 1 ? String(kv[1]) : "")
+        })
+      return f["--model"] == flags["--model"] && f["--kv-format"] == flags["--kv-format"]
+    }?.value
+    return (any.gpuCeilingGiB, same?.kvBytesPerToken)
+  }
 }

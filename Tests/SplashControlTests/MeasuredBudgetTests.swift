@@ -63,3 +63,18 @@ extension MemoryBudget {
       kvBytesPerToken: kvBytesPerToken)
   }
 }
+
+@Test func borrowedKeepsHostCeilingAndModelKV() {
+  let d = UserDefaults(suiteName: "borrowed-\(UUID())")!
+  let b = MemoryBudget(
+    physicalGiB: 64, gpuCeilingGiB: 51.84, modelFloorGiB: 26.4, floorMeasured: true,
+    kvBytesPerToken: 11040)
+  MeasuredBudgets.record(b, flags: ["--model": "q4", "--kv-format": "int8"], d)
+  let low = MeasuredBudgets.borrowed(
+    flags: ["--model": "q4", "--kv-format": "int8", "--expert-memory": "16G"], d)
+  #expect(low?.gpuCeilingGiB == 51.84)
+  #expect(low?.kvBytesPerToken == 11040)
+  let other = MeasuredBudgets.borrowed(flags: ["--model": "other"], d)
+  #expect(other?.gpuCeilingGiB == 51.84)
+  #expect(other?.kvBytesPerToken == nil)
+}

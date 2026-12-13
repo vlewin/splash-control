@@ -117,12 +117,13 @@ struct MemoryBudgetBar<Rows: View>: View {
     }
     let presets = ModelPreset.presets(for: config.config)
     let active = presets.values.first { $0.matches(config.config) } ?? presets[.maxSpeed]
+    let borrowed = MeasuredBudgets.borrowed(flags: SplashProcess.memoryFlags(process.launchArgs))
     return MemoryBudget(
       physicalGiB: physical,
-      gpuCeilingGiB: physical * 0.75,
+      gpuCeilingGiB: borrowed?.gpuCeilingGiB ?? physical * 0.75,
       modelFloorGiB: Double(active?.minMaxMemoryGiB ?? 0),
       floorMeasured: false,
-      kvBytesPerToken: nil
+      kvBytesPerToken: borrowed?.kvBytesPerToken
     )
   }
 
@@ -136,6 +137,7 @@ struct MemoryBudgetBar<Rows: View>: View {
       Button("Restart Server") {
         NotificationCenter.default.post(name: .restartServerRequest, object: nil)
       }
+      .controlSize(.small)
     }
     .font(f(size: 11))
   }
