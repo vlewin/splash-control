@@ -183,10 +183,14 @@ struct MemoryBudgetBar: View {
           segment(
             p.floor * scale, "model \(gibText(p.floor))", Color.primary.opacity(0.18), .primary)
           kvSegment(p.room * scale, p.room, p.demand)
-          segment(free * scale, "free \(gibText(free))", Color.primary.opacity(0.06), .secondary)
+          segment(free * scale, "free \(gibText(free))", Color.green.opacity(0.35), .primary)
           segment(
-            p.gpuLimit * scale, "GPU cap",
-            HatchPattern(color: Color.primary.opacity(0.12)), .tertiary
+            p.gpuLimit * scale, "GPU limit",
+            ZStack {
+              Color.green.opacity(0.35)
+              HatchPattern(color: Color.primary.opacity(0.18))
+            },
+            .secondary
           )
         }
         .clipShape(RoundedRectangle(cornerRadius: barRadius))
@@ -351,14 +355,15 @@ struct MemoryBudgetBar: View {
         RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.25))
       }
       legendItem("free for macOS \(gibText(p.keepFree))") {
-        RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.06))
+        RoundedRectangle(cornerRadius: 2).fill(Color.green.opacity(0.35))
       }
-      .overlay(RoundedRectangle(cornerRadius: 2).stroke(.separator, lineWidth: 0.5))
       if p.gpuLimit > 0 {
         legendItem("GPU limit \(gibText(p.gpuLimit))") {
-          HatchPattern(color: Color.primary.opacity(0.12))
+          ZStack {
+            Color.green.opacity(0.35)
+            HatchPattern(color: Color.primary.opacity(0.18))
+          }
         }
-        .foregroundStyle(.tertiary)
       }
     }
     .font(f(size: 10.5))
