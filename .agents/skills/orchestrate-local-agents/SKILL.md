@@ -59,3 +59,4 @@ long threads, and repeat expensive checks. Design every task for that.
   must compare against it; summarizing it from memory built the wrong axis.
 - Accepting a design-system deviation from an agent without the user
   silently degraded the UI; such choices go to the user.
+- UI spikes use `make snap-view SNAP=<case>` (offscreen, exits); never a standalone app — one hung the shell. Crop with `make screenshot … CARD=<slug>`.
