@@ -311,6 +311,7 @@ column; they never re-derive a look from prose.
 | `.k` fill | KV demand inside room | overlay `Color.accentColor.opacity(0.6)`, width = demand / room, leading |
 | `.f` | free | track colour, label `.secondary` |
 | `.c` | GPU cap / unusable | `HatchPattern(color: .primary.opacity(0.12))`, label `.tertiary` |
+| `.legend` | colour key under the snap row | `HStack(spacing: 14)`; 8×8 radius-2 swatch per segment (same fills; free gets a 0.5 pt `.separator` stroke; GPU limit hatched) + `f(size: 10.5)` `.secondary` "name value"; values come from the same parts() as the bar |
 | spill strip | KV past the budget | 10 pt bar under the track starting at the handle, `HatchPattern(color: .orange.opacity(0.5))`, caption `↳ N GiB spills to SSD` in `.orange` |
 | `.handle` | budget handle | `RoundedRectangle(cornerRadius: 3)` 6×42, `.white` fill, `.stroke(Color.accentColor, lineWidth: 2)`, shadow radius 2 |
 | `.card-h .family` | header trailing slot | same `HStack` as the uppercase title, `Spacer()`, then `.caption` text: bold name + secondary detail |

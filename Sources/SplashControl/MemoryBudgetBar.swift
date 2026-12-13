@@ -31,13 +31,14 @@ struct MemoryBudgetBar: View {
           .frame(height: handleHeight)
         GeometryReader { geo in snaps(b, geo.size.width) }
           .frame(height: 14)
+        legend(b, gib)
         spillRow(b, gib, verdict)
         resultLine(b, gib)
         Text(kvLine(b, gib))
           .font(f(size: 10))
           .foregroundStyle(.secondary)
           .lineLimit(1)
-        verdictBox(verdict)
+        verdictBox(verdict, parts(b, gib).keepFree)
       }
     }
   }
@@ -127,6 +128,33 @@ struct MemoryBudgetBar: View {
     value.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(value))" : String(format: "%.1f", value)
   }
 
+  /// One source of the bar's numbers, so the legend can't drift from the bar.
+  private struct Parts {
+    let floor: Double
+    let budget: Double
+    let room: Double
+    let demand: Double?
+    let keepFree: Double
+    let gpuLimit: Double
+    var used: Double { min(demand ?? 0, room) }
+    var roomLeft: Double { room - used }
+  }
+
+  private func parts(_ b: MemoryBudget, _ gib: Double) -> Parts {
+    let floor = min(b.modelFloorGiB, b.physicalGiB)
+    let budget = min(gib, b.physicalGiB)
+    let ceiling = min(b.gpuCeilingGiB, b.physicalGiB)
+    return Parts(
+      floor: floor,
+      budget: budget,
+      room: max(budget - floor, 0),
+      demand: b.demandGiB(
+        lanes: config.config.maxConcurrentRequests ?? 1, contextTokens: contextTokens()),
+      keepFree: b.physicalGiB - budget,
+      gpuLimit: b.physicalGiB - ceiling
+    )
+  }
+
   // MARK: - Bar
 
   @ViewBuilder
@@ -144,25 +172,20 @@ struct MemoryBudgetBar: View {
           .lineLimit(1)
         )
     } else {
-      let floor = min(b.modelFloorGiB, b.physicalGiB)
-      let budget = min(gib, b.physicalGiB)
-      let ceiling = min(b.gpuCeilingGiB, b.physicalGiB)
-      let room = max(budget - floor, 0)
-      let free = max(ceiling - budget, 0)
-      let demand = b.demandGiB(
-        lanes: config.config.maxConcurrentRequests ?? 1, contextTokens: contextTokens()
-      )
+      let p = parts(b, gib)
+      let free = max(p.keepFree - p.gpuLimit, 0)
       let scale = width / b.physicalGiB
       ZStack(alignment: .topLeading) {
         RoundedRectangle(cornerRadius: barRadius)
           .fill(Color.primary.opacity(0.06))
           .frame(width: width, height: barHeight)
         HStack(spacing: 0) {
-          segment(floor * scale, "model \(gibText(floor))", Color.primary.opacity(0.18), .primary)
-          kvSegment(room * scale, room, demand)
+          segment(
+            p.floor * scale, "model \(gibText(p.floor))", Color.primary.opacity(0.18), .primary)
+          kvSegment(p.room * scale, p.room, p.demand)
           segment(free * scale, "free \(gibText(free))", Color.primary.opacity(0.06), .secondary)
           segment(
-            (b.physicalGiB - ceiling) * scale, "GPU cap",
+            p.gpuLimit * scale, "GPU cap",
             HatchPattern(color: Color.primary.opacity(0.12)), .tertiary
           )
         }
@@ -173,7 +196,7 @@ struct MemoryBudgetBar: View {
           .frame(width: 6, height: handleHeight)
           .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.accentColor, lineWidth: 2))
           .shadow(radius: 2)
-          .offset(x: budget * scale - 3)
+          .offset(x: p.budget * scale - 3)
       }
       .gesture(
         DragGesture(minimumDistance: 0)
@@ -181,18 +204,18 @@ struct MemoryBudgetBar: View {
       )
       .focusable()
       .onKeyPress(.leftArrow) {
-        set(b, budget - 1)
+        set(b, p.budget - 1)
         return .handled
       }
       .onKeyPress(.rightArrow) {
-        set(b, budget + 1)
+        set(b, p.budget + 1)
         return .handled
       }
       .accessibilityElement()
       .accessibilityLabel("Memory budget")
-      .accessibilityValue("\(Int(budget)) gigabytes")
+      .accessibilityValue("\(Int(p.budget)) gigabytes")
       .accessibilityAdjustableAction { direction in
-        set(b, budget + (direction == .increment ? 1 : -1))
+        set(b, p.budget + (direction == .increment ? 1 : -1))
       }
     }
   }
@@ -267,11 +290,14 @@ struct MemoryBudgetBar: View {
     }
   }
 
-  private func verdictBox(_ verdict: Verdict) -> some View {
+  private func verdictBox(_ verdict: Verdict, _ keepFree: Double) -> some View {
     let (outcome, color) =
       switch verdict {
       case .fitsInRAM(let spare):
-        ("fits in RAM · \(gibText(spare)) GiB KV to spare", Color.green)
+        (
+          "fits in RAM · \(gibText(spare)) GiB KV to spare · \(Int(keepFree)) GiB free for macOS",
+          Color.green
+        )
       case .spills(let gig):
         ("\(gibText(gig)) GiB spills to SSD · slower on long requests, not an error", Color.orange)
       case .exceedsSSD(let over):
@@ -304,6 +330,48 @@ struct MemoryBudgetBar: View {
           .frame(width: 36, alignment: .center)
           .offset(x: b.budgetGiB(keepFree: keepFree) / b.physicalGiB * width - 18)
       }
+    }
+  }
+
+  /// Colour key under the snap row; carries the numbers the bar drops on
+  /// segments under 60 pt (DESIGN.md § 2.13). Values come from the same
+  /// parts() as the bar, so they cannot drift.
+  private func legend(_ b: MemoryBudget, _ gib: Double) -> some View {
+    let p = parts(b, gib)
+    return HStack(spacing: 14) {
+      legendItem("model \(gibText(p.floor))") {
+        RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.18))
+      }
+      if p.demand != nil {
+        legendItem("KV in use \(gibText(p.used))") {
+          RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.6))
+        }
+      }
+      legendItem("KV room \(gibText(p.roomLeft))") {
+        RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.25))
+      }
+      legendItem("free for macOS \(gibText(p.keepFree))") {
+        RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.06))
+      }
+      .overlay(RoundedRectangle(cornerRadius: 2).stroke(.separator, lineWidth: 0.5))
+      if p.gpuLimit > 0 {
+        legendItem("GPU limit \(gibText(p.gpuLimit))") {
+          HatchPattern(color: Color.primary.opacity(0.12))
+        }
+        .foregroundStyle(.tertiary)
+      }
+    }
+    .font(f(size: 10.5))
+    .foregroundStyle(.secondary)
+    .lineLimit(1)
+  }
+
+  private func legendItem(_ label: String, @ViewBuilder _ swatch: () -> some View) -> some View {
+    HStack(spacing: 4) {
+      swatch()
+        .frame(width: 8, height: 8)
+        .clipShape(RoundedRectangle(cornerRadius: 2))
+      Text(label)
     }
   }
 
