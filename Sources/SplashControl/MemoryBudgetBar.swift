@@ -78,7 +78,7 @@ struct MemoryBudgetBar<Rows: View>: View {
           rows(summary)
         }
         .padding(.top, 2)
-        verdictBox(verdict, parts(b, gib).keepFree)
+        verdictBox(verdict, parts(b, gib), summary)
       }
     }
   }
@@ -181,12 +181,12 @@ struct MemoryBudgetBar<Rows: View>: View {
     gibText(value) != "0" && gibText(value) != "0.0"
   }
 
-  /// Bar label for the KV segment: demand over the room is shown as demand of
-  /// room, so the bar never claims the room is all used up.
+  /// Bar label for the KV segment: the room is a ceiling, and demand is the
+  /// worst case (every lane at full context at once), never what is loaded now.
   private func kvLabel(_ room: Double, _ demand: Double?) -> String {
     guard let demand else { return "KV \(gibText(room))" }
     return demand > room
-      ? "KV \(gibText(demand)) of \(gibText(room))"
+      ? "KV \(gibText(room)) · worst \(gibText(demand))"
       : "KV \(gibText(room)) · \(gibText(demand)) used"
   }
 
@@ -345,7 +345,7 @@ struct MemoryBudgetBar<Rows: View>: View {
           HatchPattern(color: Color.orange.opacity(0.5))
             .frame(width: max(spill / b.physicalGiB * geo.size.width, 6), height: 10)
             .clipShape(RoundedRectangle(cornerRadius: 3))
-          Text("↳ \(gibText(spill)) GiB spills to SSD")
+          Text("↳ up to \(gibText(spill)) GiB may spill to SSD")
             .font(f(size: 10))
             .foregroundStyle(ink)
             .lineLimit(1)
@@ -358,18 +358,26 @@ struct MemoryBudgetBar<Rows: View>: View {
     }
   }
 
-  private func verdictBox(_ verdict: Verdict, _ keepFree: Double) -> some View {
+  private func verdictBox(_ verdict: Verdict, _ parts: Parts, _ summary: HubSummary) -> some View {
+    let lanes = max(summary.lanes, 1)
+    // Lanes that fit at the configured context: the room divided by one lane's
+    // worst-case KV, which is the total demand divided by the lane count.
+    let fitting =
+      summary.demandGiB.map { max(0, Int(parts.room * Double(lanes) / $0)) } ?? 0
     let (outcome, color) =
       switch verdict {
       case .fitsInRAM(let spare):
         (
-          "fits in RAM · \(gibText(spare)) GiB KV to spare · \(Int(keepFree)) GiB free for macOS",
+          "fits in RAM · \(gibText(spare)) GiB KV to spare · \(Int(parts.keepFree)) GiB free for macOS",
           Color.green
         )
       case .spills(let gig):
-        ("\(gibText(gig)) GiB spills to SSD · slower on long requests, not an error", Color.orange)
+        (
+          "fits \(fitting) \(fitting == 1 ? "lane" : "lanes") at \(summary.contextLabel) · \(lanes) full lanes spill \(gibText(gig)) GiB to SSD — slower, not an error",
+          Color.orange
+        )
       case .exceedsSSD(let over):
-        ("\(gibText(over)) GiB past the SSD cache", Color.red)
+        ("\(lanes) full lanes overflow the SSD cache by \(gibText(over)) GiB", Color.red)
       case .unknown:
         ("unknown until first start", Color.secondary)
       }
@@ -412,10 +420,19 @@ struct MemoryBudgetBar<Rows: View>: View {
           RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.18))
         }
       }
+      if process.runningMatchesSaved == true, let allocated = stats.latest?.kv?.allocatedBytes {
+        let used = Double(allocated) / 1_073_741_824
+        if printable(used) {
+          legendItem("KV in use now \(gibText(used))") {
+            RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.6))
+          }
+        }
+      }
       if let demand = p.demand {
         if demand > p.room {
-          legendItem("KV demand \(gibText(demand))") {
-            RoundedRectangle(cornerRadius: 2).fill(Color.accentColor.opacity(0.6))
+          // Outline, not fill: a ceiling, not memory in use.
+          legendItem("KV worst case \(gibText(demand))") {
+            RoundedRectangle(cornerRadius: 2).strokeBorder(Color.accentColor, lineWidth: 1.5)
           }
         } else if printable(demand) {
           legendItem("KV in use \(gibText(demand))") {

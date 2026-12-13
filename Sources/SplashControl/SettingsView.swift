@@ -565,7 +565,7 @@ struct SettingsView: View {
   private func contextVerdict(_ s: HubSummary) -> (String, Color)? {
     switch s.verdict {
     case .spills(let gig):
-      return ("spills \(HubSummary.gib(gig)) GiB with \(s.lanes) lanes", Color.orange)
+      return ("may spill \(HubSummary.gib(gig)) GiB with \(s.lanes) full lanes", Color.orange)
     case .exceedsSSD(let over):
       return ("\(HubSummary.gib(over)) GiB past the SSD cache", Color.red)
     case .fitsInRAM:
@@ -601,7 +601,7 @@ struct SettingsView: View {
             }
         )
         if let demand = s.demandGiB {
-          Text("\(s.lanes) × \(s.contextLabel) = \(HubSummary.gib(demand)) GiB of KV")
+          Text("up to \(HubSummary.gib(demand)) GiB if \(s.lanes) × \(s.contextLabel) run at once")
             .font(f(size: 10.5))
             .foregroundStyle(kvColor)
             .lineLimit(1)
