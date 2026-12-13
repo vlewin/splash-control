@@ -617,9 +617,7 @@ final class TrayController: NSObject, NSMenuDelegate {
     // actually serving — a model started by hand — that is a swap, so ask
     // before destroying it rather than doing it silently.
     let serving = stats.latest?.instance?.model
-    if process.isExternal,
-      let other = StatsModel.modelMismatch(configured: config.config.model, serving: serving)
-    {
+    if let other = StatsModel.modelMismatch(configured: config.config.model, serving: serving) {
       NSApp.activate(ignoringOtherApps: true)
       let alert = NSAlert()
       alert.alertStyle = .warning
@@ -661,13 +659,13 @@ final class TrayController: NSObject, NSMenuDelegate {
     if id == config.config.model { return }
 
     let serving = stats.latest?.instance?.model
-    if process.isExternal {
+    if StatsModel.modelMismatch(configured: id, serving: serving) != nil {
       NSApp.activate(ignoringOtherApps: true)
       let alert = NSAlert()
       alert.alertStyle = .warning
       alert.messageText = "Switch to \(ModelCatalog.displayName(for: id))?"
       alert.informativeText = """
-        An external splash server is currently serving:
+        A different model is serving on port \(config.config.port):
           \(serving ?? "unknown")
 
         Switching models will stop the running server and launch \(ModelCatalog.displayName(for: id)) on port \(config.config.port).
@@ -729,7 +727,7 @@ final class TrayController: NSObject, NSMenuDelegate {
   /// Deliberately does not restart the server when it finds a new model. A
   /// restart discards cached prefixes (cold prefill on the next request),
   /// swapping the model is not ours to decide, and the server is often one
-  /// we merely adopted (`running(external:)`) so we cannot restart it at all.
+  /// we merely adopted, so restarting it unasked is not ours to do.
   /// `Hard Restart` is right there when the user wants one.
   private func rebuildModelMenu() {
     var ids = ModelCatalog.selectable()
@@ -812,14 +810,8 @@ final class TrayController: NSObject, NSMenuDelegate {
       return "loading"
     case .restarting:
       return "restarting"
-    case .running(let external):
-      if external {
-        return "running"
-      } else if dto?.ready == true {
-        return "running"
-      } else {
-        return "warming"
-      }
+    case .running:
+      return dto?.ready == true ? "running" : "warming"
     case .failed:
       return "error"
     }
@@ -933,9 +925,6 @@ final class TrayController: NSObject, NSMenuDelegate {
         duration >= 60
         ? String(format: " · Uptime %.0fm", duration / 60)
         : String(format: " · Uptime %.0fs", duration)
-    }
-    if process.isExternal {
-      detail += " · adopted"
     }
 
     let statusText: String

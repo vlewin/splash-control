@@ -590,7 +590,7 @@ final class StatsModel: ObservableObject {
     // Per-model history is fed here rather than from a second poller, so
     // the long-term aggregates and the live window can never disagree.
     // Keyed on the **live** model from /status, not on config, so an
-    // adopted external server is recorded under what it actually serves.
+    // adopted server is recorded under what it actually serves.
     if let store = history, let model = status.instance?.model ?? fallbackModel, !model.isEmpty {
       store.record(sample, key: conditions.withModel(model))
     }

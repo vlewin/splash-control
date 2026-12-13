@@ -201,7 +201,7 @@ Settings changes run `make app`; only UI-visible changes need relaunch+inspect
    click if Accessibility is denied). Never quit the tray: it stops the server.
 3. `ps -Ao pid,command`: path must be `dist/Splash.app/Contents/MacOS/SplashControl`,
    app pid changed, splash pid unchanged; log shows `restart_ui` → `app_launch` /
-   `adopted_external`, never `stop_external`.
+   `adopt_listener`, never `stop_listener`.
 4. Report done with the bundle path.
 
 ### Screenshots

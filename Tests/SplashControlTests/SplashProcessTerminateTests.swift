@@ -175,116 +175,22 @@ func waitForChildExitEscalates() async throws {
 }
 
 @Suite(.serialized)
-struct LaunchedRecordAndStartupTests {
+struct StartupAdoptionTests {
   @MainActor
-  @Test("healOrphanedLaunchedServer kills only a recorded splash orphan")
-  func healOrphanedLaunchedServerKillsRecordedSplash() async throws {
-    let dir = FileManager.default.temporaryDirectory
-      .appendingPathComponent(UUID().uuidString, isDirectory: true)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    defer {
-      try? FileManager.default.removeItem(at: dir)
-      SplashProcess.launchedRecordOverrideURL = nil
-    }
-
-    // A symlink named `splash` to /bin/sleep: `isSplashProcess` sees basename
-    // `splash`, but nothing sleeps as long as 30 s if the heal misses it.
-    let pid = try spawnNamedOrphanSleep(dir: dir, name: "splash")
-    defer { kill(pid, SIGKILL) }  // cleanup only if the test failed early
-    #expect(kill(pid, 0) == 0)
-
-    let url = dir.appendingPathComponent("launched.json")
-    let rec = SplashProcess.LaunchedRecord(pid: pid, appPid: 999_999, port: 8000)
-    try JSONEncoder().encode(rec).write(to: url)
-    SplashProcess.launchedRecordOverrideURL = url
-
-    let process = SplashProcess(config: SplashConfig())
-    await process.healOrphanedLaunchedServer()
-
-    #expect(kill(pid, 0) == -1 && errno == ESRCH, "orphan \(pid) survived the heal")
-    #expect(!FileManager.default.fileExists(atPath: url.path), "launch record was not cleared")
-  }
-
-  @MainActor
-  @Test("healOrphanedLaunchedServer spares server when prior appPid is still running")
-  func healOrphanedLaunchedServerSparesLiveApp() async throws {
-    let dir = FileManager.default.temporaryDirectory
-      .appendingPathComponent(UUID().uuidString, isDirectory: true)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    defer {
-      try? FileManager.default.removeItem(at: dir)
-      SplashProcess.launchedRecordOverrideURL = nil
-    }
-
-    let splashPid = try spawnNamedOrphanSleep(dir: dir, name: "splash")
-    defer { kill(splashPid, SIGKILL) }
-    let appPid = try spawnNamedOrphanSleep(dir: dir, name: "SplashControl")
-    defer { kill(appPid, SIGKILL) }
-
-    let url = dir.appendingPathComponent("launched.json")
-    let rec = SplashProcess.LaunchedRecord(pid: splashPid, appPid: appPid, port: 8000)
-    try JSONEncoder().encode(rec).write(to: url)
-    SplashProcess.launchedRecordOverrideURL = url
-
-    let process = SplashProcess(config: SplashConfig())
-    await process.healOrphanedLaunchedServer()
-
-    #expect(kill(splashPid, 0) == 0, "server \(splashPid) was killed while appPid \(appPid) is live")
-    #expect(FileManager.default.fileExists(atPath: url.path), "launch record was cleared prematurely")
-  }
-
-  @MainActor
-  @Test("graceful quit keeping server clears launch record so relaunch with autoStart adopts listener")
-  func gracefulQuitAndAutoStartPreservesServer() async throws {
-    let dir = FileManager.default.temporaryDirectory
-      .appendingPathComponent(UUID().uuidString, isDirectory: true)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    defer {
-      try? FileManager.default.removeItem(at: dir)
-      SplashProcess.launchedRecordOverrideURL = nil
-    }
-
+  @Test("relaunch adopts a live listener on the configured port without killing it")
+  func relaunchAdoptsLiveListener() async throws {
     let listener = try spawnOrphanTCPListener()
     defer { kill(listener.pid, SIGKILL) }
-    #expect(kill(listener.pid, 0) == 0)
-
-    let url = dir.appendingPathComponent("launched.json")
-    SplashProcess.launchedRecordOverrideURL = url
-    SplashProcess.recordLaunched(pid: listener.pid, port: listener.port)
-    #expect(FileManager.default.fileExists(atPath: url.path))
 
     var cfg = SplashConfig()
     cfg.port = listener.port
-    let priorApp = SplashProcess(config: cfg)
-    priorApp.prepareQuitKeepingServer()
-    #expect(!FileManager.default.fileExists(atPath: url.path), "launch record was not cleared on quit")
-
-    let nextApp = SplashProcess(config: cfg)
-    await nextApp.runStartupSequence(autoStart: true)
+    let app = SplashProcess(config: cfg)
+    await app.runStartupSequence(autoStart: true)
     try? await Task.sleep(for: .milliseconds(150))
 
     #expect(kill(listener.pid, 0) == 0, "relaunch killed live listener \(listener.pid)")
-    #expect(nextApp.state == .running(external: true))
+    #expect(app.state == .running)
   }
-}
-
-private func spawnNamedOrphanSleep(dir: URL, name: String) throws -> pid_t {
-  let link = dir.appendingPathComponent(name)
-  try FileManager.default.createSymbolicLink(
-    at: link, withDestinationURL: URL(fileURLWithPath: "/bin/sleep"))
-  let pipe = Pipe()
-  let sh = Process()
-  sh.executableURL = URL(fileURLWithPath: "/bin/sh")
-  sh.arguments = ["-c", "\(link.path) 30 >/dev/null 2>&1 & echo $!"]
-  sh.standardOutput = pipe
-  sh.standardError = FileHandle.nullDevice
-  try sh.run()
-  let data = pipe.fileHandleForReading.readDataToEndOfFile()
-  sh.waitUntilExit()
-  let text = String(data: data, encoding: .utf8)?
-    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-  guard let pid = pid_t(text), pid > 0 else { throw OrphanSpawnFailed() }
-  return pid
 }
 
 private func spawnOrphanTCPListener() throws -> (pid: pid_t, port: Int) {
@@ -327,5 +233,5 @@ func startAdoptsLiveListenerWithoutStopping() async throws {
   try? await Task.sleep(for: .milliseconds(150))
 
   #expect(kill(listener.pid, 0) == 0, "start() killed live listener \(listener.pid)")
-  #expect(process.state == .running(external: true))
+  #expect(process.state == .running)
 }
