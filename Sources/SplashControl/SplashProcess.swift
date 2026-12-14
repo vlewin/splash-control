@@ -1,4 +1,5 @@
 import Combine
+import Darwin
 import Foundation
 
 /// Owns the splash server process.
@@ -116,14 +117,14 @@ final class SplashProcess: ObservableObject {
   /// kept, so a restart reproduces the same server.
   nonisolated static let serverConfigFlagNames: Set<String> = [
     "--model", "--model-dir", "--max-memory", "--max-context", "--kv-format",
-    "--state-format", "--cached-states", "--weights", "--loop-adapter",
+    "--state-format", "--cached-states", "--weights", "--loop-adapter", "--lora",
     "--max-concurrent-requests", "--max-cache-disk", "--allowed-host",
     "--max-request-size", "--max-image-pixels", "--no-webui", "--language-only",
     "--persistent-cache", "--cache-dir", "--idle-release", "--disable-ane",
     "--allow-idle-sleep", "--served-model-name", "--announce-served-name",
     "--default-reasoning-effort", "--strict-thinking", "--expert-memory",
     "--ple-memory", "--sparse-kv-memory", "--verify-rows", "--activations",
-    "--ple-file-cache", "--port", "--host", "--binary", "--serve-record",
+    "--ple-file-cache", "--gpu-share", "--port", "--host", "--binary", "--serve-record",
   ]
 
   /// "1800.0" is how the server echoes an integer; the config should keep "1800".
@@ -184,6 +185,7 @@ final class SplashProcess: ObservableObject {
     cfg.cachedStates = value("--cached-states")
     cfg.weights = value("--weights")
     cfg.loopAdapter = value("--loop-adapter")
+    cfg.loraAdapter = value("--lora")
     cfg.loopAdapterEnabled = cfg.loopAdapter != nil
     cfg.maxConcurrentRequests = value("--max-concurrent-requests").flatMap(Int.init)
     cfg.maxCacheDisk = value("--max-cache-disk")
@@ -199,15 +201,39 @@ final class SplashProcess: ObservableObject {
     cfg.servedModelName = value("--served-model-name")
     cfg.announceServedName = on("--announce-served-name")
     cfg.reasoningEffort = value("--default-reasoning-effort")
-    cfg.strictThinking = on("--strict-thinking")
+    if let mode = value("--strict-thinking"), SplashConfig.strictThinkingValues.contains(mode) {
+      cfg.strictThinking = mode
+    } else {
+      cfg.strictThinking = on("--strict-thinking") ? "on" : "off"
+    }
     cfg.expertMemory = value("--expert-memory")
     cfg.pleMemory = value("--ple-memory")
     cfg.sparseKvMemory = value("--sparse-kv-memory")
     cfg.verifyRows = value("--verify-rows")
     cfg.activations = value("--activations")
     cfg.pleFileCache = on("--ple-file-cache")
+    cfg.gpuShare =
+      value("--gpu-share").flatMap(Int.init).map(SplashConfig.clampedGpuShare) ?? 100
     let hosts = pairs.filter { $0.name == "--allowed-host" }.compactMap(\.value)
     cfg.allowedHost = hosts.isEmpty ? nil : hosts.joined(separator: " ")
+    // --host is app-owned, so it never lands in extraArgs; read the bind back or
+    // a restart would silently move an exposed server onto loopback.
+    let lan = Self.lanIPv4Address()
+    if let host = value("--host") {
+      if host == "0.0.0.0" {
+        cfg.bindScope = "all"
+        cfg.bindHost = nil
+      } else if host == lan {
+        cfg.bindScope = "lan"
+        cfg.bindHost = nil
+      } else {
+        cfg.bindScope = "custom"
+        cfg.bindHost = host
+      }
+    } else {
+      cfg.bindScope = "loopback"
+      cfg.bindHost = nil
+    }
     let extra =
       pairs
       .filter { !serverConfigFlagNames.contains($0.name) }
@@ -350,6 +376,9 @@ final class SplashProcess: ObservableObject {
   /// `--kv-format` exists in older releases too, so the flag name alone cannot
   /// prove NVFP4 support. The value appears only in 1.8.0's `serve --help`.
   private var serveSupportsNVFP4 = false
+  /// 1.8.1 widened `--strict-thinking` to `[auto|on|off]`; the help synopsis
+  /// spells that form, so its presence is the capability probe.
+  private var serveSupportsStrictThinkingModes = false
 
   private var process: Process?
   private var config: SplashConfig
@@ -431,7 +460,7 @@ final class SplashProcess: ObservableObject {
     "--default-reasoning-effort", "--disable-ane", "--state-format", "--cached-states", "--weights",
     "--max-concurrent-requests", "--allow-idle-sleep", "--expert-memory", "--ple-memory",
     "--sparse-kv-memory", "--verify-rows", "--activations", "--model-dir", "--loop-adapter",
-    "--strict-thinking", "--ple-file-cache",
+    "--strict-thinking", "--ple-file-cache", "--gpu-share", "--lora",
   ]
 
   /// Fills `serveFlags` from the binary about to be exec'd. Runs once per spawn
@@ -443,6 +472,7 @@ final class SplashProcess: ObservableObject {
     let help = Self.capture(binary: binary, args: args)
     serveFlags = help.map(Self.longFlags) ?? []
     serveSupportsNVFP4 = help?.contains("nvfp4") ?? false
+    serveSupportsStrictThinkingModes = help?.contains("auto|on|off") ?? false
   }
 
   /// Which gated flags this config wants *and* the binary advertises. Logged so
@@ -501,7 +531,9 @@ final class SplashProcess: ObservableObject {
   /// Mirrors `splash serve --help`; nil/empty config values are omitted
   /// so the server's own defaults (SPLASH_PORT, SPLASH_API_KEY, …) apply.
   var launchArgs: [String] {
-    Self.buildLaunchArgs(config, supports: serveFlags, supportsNVFP4: serveSupportsNVFP4)
+    Self.buildLaunchArgs(
+      config, supports: serveFlags, supportsNVFP4: serveSupportsNVFP4,
+      supportsStrictThinkingModes: serveSupportsStrictThinkingModes)
   }
 
   /// The environment the child gets: PATH widened for a GUI launch (launchd
@@ -590,10 +622,20 @@ final class SplashProcess: ObservableObject {
       .joined(separator: " ")
   }
 
+  /// The address a client on another device must use: `lan` and `all` both mean
+  /// this Mac's own LAN address, and with none of those loopback is the only
+  /// honest answer. Display-only — the app's own client always uses 127.0.0.1.
+  var endpointHost: String {
+    guard config.bindScope != "loopback" else { return "127.0.0.1" }
+    let lan = Self.lanIPv4Address()
+    if config.bindScope == "all" { return lan ?? "127.0.0.1" }
+    return Self.bindHost(config.bindScope, custom: config.bindHost, lan: lan) ?? "127.0.0.1"
+  }
+
   /// The OpenAI-compatible base URL clients are pointed at. The thing a user
   /// configures Cline / OpenCode / Aider with, and the reason the menu has a
   /// "copy endpoint" action at all.
-  var endpointURL: String { "http://127.0.0.1:\(config.port)/v1" }
+  var endpointURL: String { "http://\(endpointHost):\(config.port)/v1" }
 
   /// A runnable request against the *serving* model, falling back to the
   /// configured one when `/status` has not answered yet. Uses the configured
@@ -620,9 +662,17 @@ final class SplashProcess: ObservableObject {
   /// wrong flag here is invisible until the server refuses to start.
   /// The API key is deliberately absent: it travels in the environment.
   nonisolated static func buildLaunchArgs(
-    _ cfg: SplashConfig, supports: Set<String> = [], supportsNVFP4: Bool = false
+    _ cfg: SplashConfig, supports: Set<String> = [], supportsNVFP4: Bool = false,
+    supportsStrictThinkingModes: Bool = false
   ) -> [String] {
     var args = ["serve", "--model", cfg.model, "--port", String(cfg.port)]
+    // --host is the app's flag, not a pass-through: an older binary that does
+    // not advertise it stays on loopback rather than exiting 2 at startup.
+    if let host = Self.bindHost(cfg.bindScope, custom: cfg.bindHost, lan: Self.lanIPv4Address()),
+      supports.contains("--host")
+    {
+      args += ["--host", host]
+    }
     // A model in the Hugging Face cache that was never installed is served
     // from the files on disk; without this the same id re-downloads it.
     if let dir = cfg.modelDir, !dir.isEmpty, supports.contains("--model-dir") {
@@ -659,6 +709,18 @@ final class SplashProcess: ObservableObject {
       supports.contains("--loop-adapter")
     {
       args += ["--loop-adapter", adapter]
+    }
+    // A LoRA adapter is applied at runtime, so a missing folder is the only
+    // thing worth guarding: upstream refuses it at startup under strict
+    // parse_args, which is a crash-loop rather than a warning.
+    if let dir = Self.sanitizedLoRA(cfg.loraAdapter), supports.contains("--lora") {
+      args += ["--lora", dir]
+    }
+    // A LoRA adapter is applied at runtime, so a missing folder is the only
+    // thing worth guarding: upstream refuses it at startup under strict
+    // parse_args, which is a crash-loop rather than a warning.
+    if let dir = Self.sanitizedLoRA(cfg.loraAdapter), supports.contains("--lora") {
+      args += ["--lora", dir]
     }
     if let mcr = cfg.maxConcurrentRequests,
       SplashConfig.maxConcurrentRequestsRange.contains(mcr),
@@ -732,8 +794,19 @@ final class SplashProcess: ObservableObject {
     {
       args += ["--default-reasoning-effort", e]
     }
-    if cfg.strictThinking, supports.contains("--strict-thinking") {
+    // Bare flag == on and works on 1.8.0 and 1.8.1; the value form is 1.8.1+.
+    if cfg.strictThinking == "on", supports.contains("--strict-thinking") {
       args += ["--strict-thinking"]
+    } else if cfg.strictThinking == "auto", supports.contains("--strict-thinking"),
+      supportsStrictThinkingModes
+    {
+      args += ["--strict-thinking", "auto"]
+    }
+    // 100 is the server default and emits nothing: pacing only exists when it
+    // is below 100. Gated like every other 1.8.1 flag; clamped so a hand-edited
+    // config cannot reach strict parse_args out of range.
+    if cfg.gpuShare < 100, supports.contains("--gpu-share") {
+      args += ["--gpu-share", String(SplashConfig.clampedGpuShare(cfg.gpuShare))]
     }
     // Streaming stores and draft verification (splash 1.4.0+). Same gate as
     // the flags above: an older binary rejects them outright under strict
@@ -843,6 +916,70 @@ final class SplashProcess: ObservableObject {
         atPath: (expanded as NSString).appendingPathComponent("loop_adapter_mlx.json"))
     else { return nil }
     return expanded
+  }
+
+  /// `--lora` takes an existing adapter directory. Returns the expanded path
+  /// to pass, or nil when the folder is gone — the flag is then omitted rather
+  /// than reaching the server, where it would be an exit-2 startup failure.
+  nonisolated static func sanitizedLoRA(_ value: String?) -> String? {
+    guard let value else { return nil }
+    let raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !raw.isEmpty else { return nil }
+    let expanded = (raw as NSString).expandingTildeInPath
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: expanded, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    else { return nil }
+    return expanded
+  }
+
+  /// The `--host` value a scope resolves to at launch, or nil for loopback.
+  /// `lan` with no address must fall back to loopback: binding an address this
+  /// Mac no longer has is an exit-2 startup failure the tray would restart into
+  /// forever. Pure in its arguments so the fallback is testable.
+  nonisolated static func bindHost(_ scope: String, custom: String?, lan: String?) -> String? {
+    switch scope {
+    case "all":
+      return "0.0.0.0"
+    case "lan":
+      return lan
+    case "custom":
+      guard let value = custom?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !value.isEmpty
+      else { return nil }
+      return value
+    default:
+      return nil
+    }
+  }
+
+  /// This Mac's first non-loopback IPv4 address, preferring a routable one over
+  /// a self-assigned 169.254 lease. nil when the Mac has no LAN IPv4 address at
+  /// all; IPv6 is not offered because `--host` cannot bind it.
+  nonisolated static func lanIPv4Address() -> String? {
+    var head: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&head) == 0, let first = head else { return nil }
+    defer { freeifaddrs(head) }
+    var linkLocal: String?
+    for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
+      let flags = Int32(entry.pointee.ifa_flags)
+      guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0,
+        let address = entry.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET)
+      else { continue }
+      var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+      guard
+        getnameinfo(
+          address, socklen_t(address.pointee.sa_len), &buffer, socklen_t(buffer.count), nil, 0,
+          NI_NUMERICHOST) == 0
+      else { continue }
+      let text = String(cString: buffer)
+      if text.hasPrefix("169.254.") {
+        linkLocal = linkLocal ?? text
+      } else {
+        return text
+      }
+    }
+    return linkLocal
   }
 
   /// The grammar `--expert-memory`, `--ple-memory` and `--sparse-kv-memory`

@@ -303,6 +303,11 @@ struct SettingsView: View {
     config.config.profilesByModel[config.config.model]?.loopAdapterEnabled = enabled
   }
 
+  private func setLoRAAdapter(_ path: String?) {
+    config.config.loraAdapter = path
+    config.config.profilesByModel[config.config.model]?.loraAdapter = path
+  }
+
   private func chooseLoopAdapter() {
     let panel = NSOpenPanel()
     panel.canChooseFiles = false
@@ -312,6 +317,17 @@ struct SettingsView: View {
     panel.prompt = "Choose"
     guard panel.runModal() == .OK, let url = panel.url else { return }
     setLoopAdapter(url.path)
+  }
+
+  private func chooseLoRAAdapter() {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.allowsMultipleSelection = false
+    panel.message = "Choose a PEFT LoRA adapter folder"
+    panel.prompt = "Choose"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    setLoRAAdapter(url.path)
   }
 
   private func chooseCacheDir() {
@@ -338,6 +354,35 @@ struct SettingsView: View {
       return "Passed only on splash 1.7.7+"
     }
     return nil
+  }
+
+  private var loraAdapterWarning: String? {
+    guard let raw = config.config.loraAdapter, !raw.isEmpty else { return nil }
+    if SplashProcess.sanitizedLoRA(raw) == nil { return "Folder does not exist — not passed" }
+    if !process.launchArgs.contains("--lora") { return "Passed only on splash 1.8.1+" }
+    return nil
+  }
+
+  private var hasAPIKey: Bool {
+    !(config.config.apiKey ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+  }
+
+  private var exposeWarning: String? {
+    guard config.config.bindScope != "loopback" else { return nil }
+    if config.config.bindScope == "lan", SplashProcess.lanIPv4Address() == nil {
+      return "No LAN IPv4 address right now — the server stays on 127.0.0.1"
+    }
+    if config.config.bindScope == "custom",
+      (config.config.bindHost ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+    {
+      return "No custom address set — the server stays on 127.0.0.1"
+    }
+    if process.state == .running, !process.launchArgs.contains("--host") {
+      return "Not passed — the resolved splash does not advertise --host"
+    }
+    // Warning only: exposure is the user's call, but an unprotected server on
+    // the LAN answers every device with no way to tell callers apart.
+    return hasAPIKey ? nil : "No API key — every device on the LAN can call this server"
   }
 
   // The looped variant only exists over a Qwen4-35B-A3B target, so the row
@@ -369,28 +414,18 @@ struct SettingsView: View {
           help:
             "Passed as --loop-adapter (splash 1.7.7+). The folder holds loop_adapter_mlx.json and its .safetensors, as Looped-Qwen4-35B-A3B ships them; upstream runs the loop's middle layers two or three times per token over the Qwen4-35B-A3B target, with the KV and state of each pass. The T=2 bundle (mlx/default_t2) trades a little quality for fewer passes. Stored per model, so switching models never passes a Qwen4-only adapter to another target. Takes effect after Restart Server (⌘R). Remove any --loop-adapter from Extra Serve Args to avoid a second path."
         ) {
-          HStack(spacing: 6) {
-            TextField(
-              "Adapter folder",
-              text: Binding(
-                get: { config.config.loopAdapter ?? "" },
-                set: { value in
-                  let trimmed = value.trimmingCharacters(in: .whitespaces)
-                  setLoopAdapter(trimmed.isEmpty ? nil : trimmed)
-                }
-              )
-            )
-            .zoomField()
-            .controlWidth(.xl, scale: uiScale)
-            Button {
-              chooseLoopAdapter()
-            } label: {
-              Image(systemName: "folder")
-                .foregroundStyle(.secondary)
-                .frame(width: 18 * uiScale, height: 18 * uiScale)
-            }
-            .buttonStyle(.plain)
-            .help("Choose an adapter folder")
+          IconField(
+            placeholder: "Adapter folder",
+            text: Binding(
+              get: { config.config.loopAdapter ?? "" },
+              set: { value in
+                let trimmed = value.trimmingCharacters(in: .whitespaces)
+                setLoopAdapter(trimmed.isEmpty ? nil : trimmed)
+              }
+            ),
+            icon: "folder", iconLabel: "Choose an adapter folder", width: .xl, scale: uiScale
+          ) {
+            chooseLoopAdapter()
           }
         }
 
@@ -666,6 +701,25 @@ struct SettingsView: View {
 
         Divider().opacity(0.4)
 
+        formRow(
+          "GPU Share",
+          "100 % · no pacing — the engine may use the whole GPU",
+          warning: config.config.gpuShare < 100
+            ? "\(config.config.gpuShare) % · answers proportionally slower, fans quieter — --gpu-share \(config.config.gpuShare) (splash 1.8.1+)"
+            : nil,
+          help:
+            "Caps how much of the GPU the engine may hold (--gpu-share, splash 1.8.1+). Lower values cut fan noise and slow generation roughly in proportion. 100 % is the server default and passes no flag. Stored server-wide, applied on the next server start."
+        ) {
+          SelectField(
+            selection: Binding(
+              get: { String(config.config.gpuShare) },
+              set: { config.config.gpuShare = SplashConfig.clampedGpuShare(Int($0) ?? 100) }
+            ),
+            options: [("100 % (No Pacing)", "100")]
+              + stride(from: 50, through: 95, by: 5).reversed().map { ("\($0) %", "\($0)") }
+          )
+        }
+
         toggleRow(
           "Disable Neural Engine", "GPU-only prefill FFN (--disable-ane)",
           warning: config.config.disableAne && !process.launchArgs.contains("--disable-ane")
@@ -939,21 +993,18 @@ struct SettingsView: View {
             "splash serve --cache-dir: where the persistent prefix cache keeps KV pages and states, so a conversation's earlier turns restore instead of re-prefilling after a restart. Blank keeps the server's own default. Needs Persist Cache on, since the server refuses the flag alone; another folder starts cold, because the files already written are not moved. The server creates the folder when it is missing.",
           disabled: !(config.config.persistentCache && diskTierEnabled)
         ) {
-          HStack(spacing: 6) {
-            TextField(
-              "Default",
-              text: Binding(
-                get: { config.config.cacheDir ?? "" },
-                set: { val in
-                  let trimmed = val.trimmingCharacters(in: .whitespaces)
-                  config.config.cacheDir = trimmed.isEmpty ? nil : trimmed
-                }
-              )
-            )
-            .zoomField()
-            .controlWidth(.xl, scale: uiScale)
-            Button("Choose…") { chooseCacheDir() }
-              .controlSize(uiScale.zoomedControlSize(base: .small))
+          IconField(
+            placeholder: "Default",
+            text: Binding(
+              get: { config.config.cacheDir ?? "" },
+              set: { val in
+                let trimmed = val.trimmingCharacters(in: .whitespaces)
+                config.config.cacheDir = trimmed.isEmpty ? nil : trimmed
+              }
+            ),
+            icon: "folder", iconLabel: "Choose a cache folder", width: .xl, scale: uiScale
+          ) {
+            chooseCacheDir()
           }
         }
         cachedStatesRow
@@ -1021,43 +1072,42 @@ struct SettingsView: View {
       VStack(alignment: .leading, spacing: 10) {
         // API Endpoint
         formRow(
-          "API Endpoint", "Base URL for OpenAI and Anthropic client connections",
+          "API Endpoint",
+          config.config.bindScope == "loopback"
+            ? "This Mac only · base URL for OpenAI and Anthropic clients"
+            : "Reachable from your LAN · base URL for clients on other devices",
           help:
             "Base URL for OpenAI- and Anthropic-shaped clients: append /chat/completions, /responses or /messages."
         ) {
           HStack(spacing: 6) {
-            Text("http://127.0.0.1:\(String(config.config.port))/v1")
+            Text(process.endpointURL)
               .font(f(.callout, nil, design: .monospaced))
-              .foregroundStyle(Color.accentColor)
               .lineLimit(1)
+              .minimumScaleFactor(0.7)
               .textSelection(.enabled)
+              // Field chrome on the text only, as IconField does: the copy icon
+              // stays outside the bezel, inside the same width token. Read-only,
+              // so it never takes a ring and renders at the disabled dim.
+              .zoomField(editable: false)
+              .disabled(true)
             Button {
               let pb = NSPasteboard.general
               pb.clearContents()
-              pb.setString("http://127.0.0.1:\(String(config.config.port))/v1", forType: .string)
+              pb.setString(process.endpointURL, forType: .string)
               copiedEndpoint = true
               DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
                 copiedEndpoint = false
               }
             } label: {
-              HStack(spacing: 3) {
-                Image(systemName: copiedEndpoint ? "checkmark" : "doc.on.doc")
-                Text(copiedEndpoint ? "Copied" : "Copy")
-              }
-              .font(f(.caption2, .medium))
-              .foregroundStyle(copiedEndpoint ? Color.green : Color.primary)
-              .padding(.horizontal, 6)
-              .padding(.vertical, 2)
-              .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+              Image(systemName: copiedEndpoint ? "checkmark" : "doc.on.doc")
+                .foregroundStyle(copiedEndpoint ? Color.green : Color.secondary)
+                .frame(width: 18 * uiScale, height: 18 * uiScale)
             }
             .buttonStyle(.plain)
-            .help("Copy http://127.0.0.1:\(String(config.config.port))/v1")
+            .accessibilityLabel("Copy API endpoint")
+            .help("Copy \(process.endpointURL)")
           }
-          .padding(.horizontal, 8)
-          .frame(height: 24 * uiScale)  // pill wraps the mono endpoint text — must grow with it
-          .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
-          .overlay(
-            RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
+          .controlWidth(.xl, scale: uiScale)
         }
 
         // Port
@@ -1079,29 +1129,75 @@ struct SettingsView: View {
             .controlWidth(.s, scale: uiScale)
         }
 
-        optionalTextRow(
+        Divider().opacity(0.4)
+
+        // The access group — who may reach the server, what it answers to, and
+        // under which names. The request limits sit below it, behind a rule.
+        toggleRow(
+          "Expose on Network",
+          config.config.bindScope == "loopback"
+            ? "Loopback only — just this Mac can reach the server"
+            : "Reachable from your LAN at \(process.endpointHost):\(config.config.port)",
+          isOn: Binding(
+            get: { config.config.bindScope != "loopback" },
+            set: { config.config.bindScope = $0 ? "lan" : "loopback" }
+          ),
+          help:
+            "Binds splash serve to a network interface (--host). Off leaves it on 127.0.0.1. An exposed server answers every device on the LAN; an API key is recommended, not required. Takes effect after Restart Server (⌘R)."
+        )
+
+        if config.config.bindScope != "loopback" {
+          // Closed set with an unknown value decoded as loopback, so the
+          // selection can never fall outside these three values.
+          FixedSegmented(
+            width: 400, titles: ["This Mac's LAN IP", "All Interfaces (IPv4)", "Custom…"],
+            values: ["lan", "all", "custom"], selection: $config.config.bindScope
+          )
+          .fixedSize()
+          // The warning belongs to the selection, so it sits under it and above
+          // the key that would clear it.
+          if let exposeWarning {
+            Label(exposeWarning, systemImage: "exclamationmark.triangle.fill")
+              .font(f(.caption))
+              .foregroundStyle(Color.orange)
+              .lineLimit(1)
+          }
+          if config.config.bindScope == "custom" {
+            optionalTextRow(
+              "Custom Address", "Address or name this Mac binds", placeholder: "10.0.0.5",
+              field: $config.config.bindHost,
+              help:
+                "Passed as --host. An address this Mac does not have fails the server's startup, so prefer a scope over a literal."
+            )
+          }
+        }
+
+        formRow(
           "API Key", "Bearer token for client authentication · blank = none",
-          placeholder: "Optional", field: $config.config.apiKey,
           help:
             "Sent through SPLASH_API_KEY. Clients must send the same value; blank allows local loopback without a token."
-        )
-
-        optionalTextRow(
-          "Max Request Size",
-          "Largest accepted HTTP request body · blank = \(defMaxRequestSize)",
-          placeholder: "\(defMaxRequestSize) (Default)", field: $config.config.maxRequestSize,
-          help: "Largest accepted request body. Blank uses the server default of 128M."
-        )
-
-        toggleRow(
-          "Disable Web UI", "Disable the browser chat interface (--no-webui)",
-          isOn: $config.config.noWebUI)
+        ) {
+          IconField(
+            placeholder: "Optional",
+            text: Binding(
+              get: { config.config.apiKey ?? "" },
+              set: { value in
+                let trimmed = value.trimmingCharacters(in: .whitespaces)
+                config.config.apiKey = trimmed.isEmpty ? nil : trimmed
+              }
+            ),
+            icon: "dice", iconLabel: "Generate API key",
+            width: .xl, scale: uiScale
+          ) {
+            config.config.apiKey = SplashConfig.newAPIKey()
+          }
+        }
 
         VStack(alignment: .leading, spacing: 4) {
           Text("Allowed Hosts")
             .font(f(.subheadline, .medium))
             .lineLimit(1)
-          Text("Whitespace-separated extra Host headers accepted · blank = none")
+          Text("Extra Host names a client may use · blank = none")
             .font(f(.caption))
             .foregroundStyle(.tertiary)
             .lineLimit(1)
@@ -1111,8 +1207,23 @@ struct SettingsView: View {
         .modifier(
           OptionalHelp(
             text:
-              "Extra Host header values the server answers to. Repeatable via --allowed-host."
+              "Host names the server answers to beyond its bind address and localhost. Repeatable via --allowed-host. Clients on the LAN by IP address are already served; this is for a name such as mymac.local, and it keeps DNS-rebound pages out."
           ))
+
+        Divider().opacity(0.4)
+
+        optionalTextRow(
+          "Max Request Size",
+          "Largest accepted HTTP request body · blank = \(defMaxRequestSize)",
+          placeholder: "\(defMaxRequestSize) (Default)", field: $config.config.maxRequestSize,
+          width: .m,
+          help: "Largest accepted request body. Blank uses the server default of 128M."
+        )
+
+        toggleRow(
+          "Disable Web UI", "Disable the browser chat interface (--no-webui)",
+          isOn: $config.config.noWebUI)
+
       }
     }
   }
@@ -1185,15 +1296,53 @@ struct SettingsView: View {
           )
         }
 
-        toggleRow(
+        formRow(
           "Strict Thinking",
-          config.config.strictThinking
-            ? "On · --strict-thinking (splash 1.7.8+)"
-            : "Off · a stop token may end a reply inside thinking",
-          isOn: $config.config.strictThinking,
+          config.config.strictThinking == "off"
+            ? "Off · a stop token may end a reply inside thinking"
+            : config.config.strictThinking == "on"
+              ? "On · --strict-thinking (splash 1.7.8+)"
+              : "Auto · only requests that offer tools — --strict-thinking auto (splash 1.8.1+)",
+          warning: config.config.strictThinking == "auto"
+            && process.state == .running && !process.launchArgs.contains("auto")
+            ? "Auto needs splash 1.8.1+ — this binary would reject it" : nil,
           help:
-            "Server-wide, not per model: while a reply's thinking block is open, a stop token never ends the output. For reasoning models that end a turn inside their thinking. Requires splash 1.7.8+."
-        )
+            "Server-wide, not per model: while a reply's thinking block is open, a stop token never ends the output. Off holds nothing, On holds every thinking request, Auto holds only requests that offer tools. Auto and the value form need splash 1.8.1+."
+        ) {
+          SelectField(
+            selection: Binding(
+              get: { config.config.strictThinking },
+              set: { config.config.strictThinking = $0 }
+            ),
+            options: [
+              ("Off", "off"),
+              ("On", "on"),
+              ("Auto (Tool Requests)", "auto"),
+            ]
+          )
+        }
+
+        formRow(
+          "LoRA Adapter",
+          "Blank · the model's own weights",
+          warning: loraAdapterWarning,
+          help:
+            "A local PEFT LoRA adapter folder, passed as --lora (splash 1.8.1+): applied at runtime without changing the model's weights. Stored per model, so switching models never passes an adapter to a target it was not trained on. Takes effect after Restart Server (⌘R)."
+        ) {
+          IconField(
+            placeholder: "Adapter folder",
+            text: Binding(
+              get: { config.config.loraAdapter ?? "" },
+              set: { value in
+                let trimmed = value.trimmingCharacters(in: .whitespaces)
+                setLoRAAdapter(trimmed.isEmpty ? nil : trimmed)
+              }
+            ),
+            icon: "folder", iconLabel: "Choose a LoRA adapter folder", width: .xl, scale: uiScale
+          ) {
+            chooseLoRAAdapter()
+          }
+        }
 
         optionalTextRow(
           "Max Image Pixels", "Maximum image resolution for vision models · blank = server default",

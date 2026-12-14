@@ -111,4 +111,13 @@ struct ServerArgvConfigTests {
     let args = ["--model", "m", "--port", "9000", "--allowed-origin=app://x", "--fancy"]
     #expect(SplashProcess.unmappedFlagNames(args) == ["--allowed-origin", "--fancy"])
   }
+
+  @Test("gpu share is adopted from the listener argv, and absent means no pacing")
+  func gpuShareAdopts() {
+    let base = SplashConfig()
+    #expect(
+      SplashProcess.configDescribingServer(["--gpu-share", "70", "--model", "m"], base: base)
+        .gpuShare == 70)
+    #expect(SplashProcess.configDescribingServer(["--model", "m"], base: base).gpuShare == 100)
+  }
 }

@@ -876,9 +876,10 @@ struct DashboardView: View {
   /// Fit the window to measured tab content (see ContentHeightKey). Same
   /// main-thread hop as above, for the same reason.
   private func resizeToContent(_ height: CGFloat) {
+    let tab = navigation.selectedTab
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
-        (NSApp.delegate as? AppDelegate)?.resizeDashboardToContent(height)
+        (NSApp.delegate as? AppDelegate)?.resizeDashboardToContent(height, tab: tab)
       }
     }
   }
@@ -1077,6 +1078,7 @@ struct DashboardView: View {
           statusChip
           powerChip
           thermalChip
+          gpuShareChip
         }
         Text("Rolling engine time series \u{b7} \(ModelCatalog.displayName(for: model))")
           .font(f(.caption))
@@ -1319,6 +1321,7 @@ struct DashboardView: View {
         }
         powerChip
         thermalChip
+        gpuShareChip
         if let device = stats.latest?.memoryPlan?.device?.deviceName {
           chip(device, .cyan)
         }
@@ -1461,6 +1464,28 @@ struct DashboardView: View {
         .foregroundStyle(color)
         .help("Thermal state: \(thermal.capitalized). GPU/CPU throttling may occur.")
       }
+    }
+  }
+
+  /// Present only while the engine is paced: 100 % is the absence of a
+  /// setting, not a state worth a badge. A deliberate energy choice uses
+  /// secondary ink, never warning.
+  @ViewBuilder
+  private var gpuShareChip: some View {
+    if config.config.gpuShare < 100 {
+      Text("GPU \(config.config.gpuShare)%")
+        .font(f(.caption, .medium))
+        .padding(.horizontal, 8 * uiScale)
+        .padding(.vertical, 3 * uiScale)
+        .background(Color.secondary.opacity(0.15), in: Capsule())
+        .foregroundStyle(.secondary)
+        .help(
+          "GPU share \(config.config.gpuShare) %"
+            + (stats.latest?.gpuShare?.pausedMs.map {
+              " · \(String(format: "%.1f", $0 / 1000)) s paused this run"
+            } ?? "")
+            + " · --gpu-share \(config.config.gpuShare) (splash 1.8.1+)"
+        )
     }
   }
 

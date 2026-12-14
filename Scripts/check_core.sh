@@ -110,10 +110,12 @@ lint_check "no stale 560 branch floor fights auto-fit" \
 #    a text field names it.
 lint_check "extraArgs is a multiline literal-text editor" \
     "grep -A 12 'Text(\"Extra Serve Args\")' Sources/SplashControl/SettingsView.swift | grep -qE 'LiteralTextEditor|literalEditorBox'"
-# Allowed Hosts is the last row of the Network card and a multiline editor:
-# hosts are a list, so the single-line field clipped every real-world value.
-lint_check "allowedHost is the bottom multiline editor of the Network card" \
-    "grep -A 12 'Text(\"Allowed Hosts\")' Sources/SplashControl/SettingsView.swift | grep -q 'literalEditorBox' && awk '/Text\\(\"Allowed Hosts\"\\)/{f=1;next} f && /(optionalTextRow|toggleRow|formRow)\\(/{exit 1} f && /^      \\}$/{exit 0}' Sources/SplashControl/SettingsView.swift"
+# Allowed Hosts must be a multiline editor: hosts are a list, so the single-line
+# field clipped every real-world value. It no longer closes the card — the request
+# limits sit below it — but it must stay the card's only multiline editor, so no
+# second literalEditorBox may follow inside the same card.
+lint_check "allowedHost is a multiline editor, last multiline row of its card" \
+    "grep -A 12 'Text(\"Allowed Hosts\")' Sources/SplashControl/SettingsView.swift | grep -q 'literalEditorBox' && awk '/Text\\(\"Allowed Hosts\"\\)/{f=1;next} f && /literalEditorBox\\(/{n++} f && /^      \\}$/{exit (n==1?0:1)}' Sources/SplashControl/SettingsView.swift"
 lint_check "announce toggle is paired to the alias name" \
     "grep -q 'announceServedName' Sources/SplashControl/SettingsView.swift"
 
@@ -250,7 +252,11 @@ let full = dto("""
    "composite_state_restore":true,"memory_limited_steps":["decode_b4"],"detail":"real 2048-row KV target+draft prefill [M32]"},
  "draft_context":{"target_prefill_rows":1074969,"prompt_end_rows":7801,"materialization_rows":625536,
    "avoided_rows":441632,"restore_skipped":18,"resets":247},
- "reasoning_switch":true}
+ "reasoning_switch":true,
+ "gpu_share":{"percent":80,"paused_ms":1200},
+ "strict_thinking":{"mode":"auto","requests":3,"thinking_open_at_length":1},
+ "images":{"pixels_requested":1048576,"encodes":1,"embedding_reuses":2,"embedding_evictions":0,
+   "arena_bytes":4,"cached_bytes":5,"state_held_bytes":6,"rows_bytes":7}}
 """)
 
 // BUG-9 guard, generalised. This has now bitten three times in one session: a
@@ -2531,6 +2537,7 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/ZoomControls.swift \
   Sources/SplashControl/ControlWidth.swift \
   Sources/SplashControl/SelectField.swift \
+  Sources/SplashControl/IconField.swift \
   Sources/SplashControl/SnapView.swift \
   Sources/SplashControl/FixedSegmented.swift \
   Sources/SplashControl/LiteralTextEditor.swift \

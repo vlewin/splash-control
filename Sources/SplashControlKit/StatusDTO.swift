@@ -1,10 +1,10 @@
 import Foundation
 
-/// Codable mirror of `GET /status` as served by splash 1.2.0–1.7.7
+/// Codable mirror of `GET /status` as served by splash 1.2.0–1.8.1
 /// (`schema_version` 6 through 8; 1.6.0 raises it to 8).
 /// Optional everywhere the server may omit a key; consumers must tolerate nils.
 /// Keys this DTO does not model yet (`latency`, `frontend`, `response_store`,
-/// `image_cache`, `grammar_cache`, `tokenizer_cache`, `http`, `images`,
+/// `image_cache`, `grammar_cache`, `tokenizer_cache`, `http`,
 /// `constraint_masks`, `loop`, `vision`, `input_modalities`, `chat_template`,
 /// `schema_version`, and the detail nested inside `streamed_table` and
 /// `kv_spill`) are ignored by Codable — `frontend` deliberately, per
@@ -82,6 +82,14 @@ public struct StatusDTO: Codable, Equatable {
   /// splash 1.5.0+: whether a request's reasoning effort toggles the model's
   /// thinking at all (`false` for Flint, whose model decides each turn).
   public var reasoningSwitch: Bool?
+  /// splash 1.8.1+: how much of the GPU the engine keeps busy, and the time its
+  /// pauses held commands back. percent 100 / pausedMs 0 is the unpaced default.
+  public var gpuShare: GPUShare?
+  /// splash 1.8.1+: the mode the server actually runs (off · on · auto) and how
+  /// many requests it held at a thinking block's start.
+  public var strictThinking: StrictThinking?
+  /// splash 1.8.1+: vision preparation size, arena and embedding cache.
+  public var images: Images?
 
   public enum CodingKeys: String, CodingKey {
     case ready
@@ -105,6 +113,9 @@ public struct StatusDTO: Codable, Equatable {
     case warmup
     case draftContext = "draft_context"
     case reasoningSwitch = "reasoning_switch"
+    case gpuShare = "gpu_share"
+    case strictThinking = "strict_thinking"
+    case images
   }
 
   /// splash 1.3.2+: Live request snapshot from `/status.active_requests`.
@@ -213,6 +224,7 @@ public struct StatusDTO: Codable, Equatable {
     public var failure: String?
     public var prefill: StageCounters?
     public var decode: StageCounters?
+    public var fileCache: FileCache?
     public enum CodingKeys: String, CodingKey {
       case table, evictions, poisoned, failure, prefill, decode
       case tableBytes = "table_bytes"
@@ -222,6 +234,16 @@ public struct StatusDTO: Codable, Equatable {
       case readBytes = "read_bytes"
       case readRetries = "read_retries"
       case readErrors = "read_errors"
+      case fileCache = "file_cache"
+    }
+
+    /// splash 1.8.1+: macOS file-cache counters for the table's spans. The key
+    /// is present but `null` when the table is read directly.
+    public struct FileCache: Codable, Equatable {
+      public var bytes: UInt64?
+      public var cached: UInt64?
+      public var samples: UInt64?
+      public var drops: UInt64?
     }
   }
 
@@ -235,6 +257,9 @@ public struct StatusDTO: Codable, Equatable {
     public var hitRows: UInt64?
     public var readRows: UInt64?
     public var hitRate: Double?
+    public var readStages: UInt64?
+    public var cachedStages: UInt64?
+    public var cachedReadRows: UInt64?
     public enum CodingKeys: String, CodingKey {
       case stages
       case requestedRows = "requested_rows"
@@ -242,6 +267,9 @@ public struct StatusDTO: Codable, Equatable {
       case hitRows = "hit_rows"
       case readRows = "read_rows"
       case hitRate = "hit_rate"
+      case readStages = "read_stages"
+      case cachedStages = "cached_stages"
+      case cachedReadRows = "cached_read_rows"
     }
   }
 
@@ -400,6 +428,46 @@ public struct StatusDTO: Codable, Equatable {
       case materializationRows = "materialization_rows"
       case avoidedRows = "avoided_rows"
       case restoreSkipped = "restore_skipped"
+    }
+  }
+
+  public struct GPUShare: Codable, Equatable {
+    public var percent: Int?
+    public var pausedMs: Double?
+    public enum CodingKeys: String, CodingKey {
+      case percent
+      case pausedMs = "paused_ms"
+    }
+  }
+
+  public struct StrictThinking: Codable, Equatable {
+    public var mode: String?
+    public var requests: UInt64?
+    public var thinkingOpenAtLength: UInt64?
+    public enum CodingKeys: String, CodingKey {
+      case mode, requests
+      case thinkingOpenAtLength = "thinking_open_at_length"
+    }
+  }
+
+  public struct Images: Codable, Equatable {
+    public var pixelsRequested: UInt64?
+    public var encodes: UInt64?
+    public var embeddingReuses: UInt64?
+    public var embeddingEvictions: UInt64?
+    public var arenaBytes: UInt64?
+    public var cachedBytes: UInt64?
+    public var stateHeldBytes: UInt64?
+    public var rowsBytes: UInt64?
+    public enum CodingKeys: String, CodingKey {
+      case encodes
+      case pixelsRequested = "pixels_requested"
+      case embeddingReuses = "embedding_reuses"
+      case embeddingEvictions = "embedding_evictions"
+      case arenaBytes = "arena_bytes"
+      case cachedBytes = "cached_bytes"
+      case stateHeldBytes = "state_held_bytes"
+      case rowsBytes = "rows_bytes"
     }
   }
 
