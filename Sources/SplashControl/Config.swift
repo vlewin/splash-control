@@ -291,6 +291,15 @@ struct SplashConfig: Codable, Equatable {
     return raw != "0" && raw != "off"
   }
 
+  /// splash's `--max-memory` takes bytes or a 1024-based suffix; the config's
+  /// vocabulary is `48G` (G = GiB). An adopted byte count becomes its GiB form
+  /// so the slider, presets and stats all read one unit.
+  nonisolated static func normalizedMaxMemory(_ raw: String) -> String {
+    let value = raw.trimmingCharacters(in: .whitespaces)
+    guard let bytes = Int(value), bytes >= 1024 else { return raw }
+    return "\(Int((Double(bytes) / 1_073_741_824).rounded()))G"
+  }
+
   /// Closed value set for `--verify-rows`, from `serve --help`.
   static let verifyRowsValues = ["auto", "all"]
 
@@ -424,7 +433,9 @@ struct SplashConfig: Codable, Equatable {
     model = try c.decodeIfPresent(String.self, forKey: .model) ?? d.model
     modelDir = try c.decodeIfPresent(String.self, forKey: .modelDir) ?? d.modelDir
     port = try c.decodeIfPresent(Int.self, forKey: .port) ?? d.port
-    maxMemory = try c.decodeIfPresent(String.self, forKey: .maxMemory) ?? d.maxMemory
+    maxMemory =
+      try c.decodeIfPresent(String.self, forKey: .maxMemory).map(Self.normalizedMaxMemory)
+      ?? d.maxMemory
     maxContext = try c.decodeIfPresent(String.self, forKey: .maxContext) ?? d.maxContext
     kvFormat = try c.decodeIfPresent(String.self, forKey: .kvFormat) ?? d.kvFormat
     stateFormat = try c.decodeIfPresent(String.self, forKey: .stateFormat) ?? d.stateFormat

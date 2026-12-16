@@ -33,7 +33,7 @@ struct ServerArgvConfigTests {
     let cfg = SplashProcess.configDescribingServer(Self.listenerArgv, base: base)
 
     #expect(cfg.model == "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M")
-    #expect(cfg.maxMemory == "51539607552")
+    #expect(cfg.maxMemory == "48G")
     #expect(cfg.maxContext == "256K")
     #expect(cfg.kvFormat == "nvfp4")
     #expect(cfg.idleRelease == "30m")
@@ -62,6 +62,19 @@ struct ServerArgvConfigTests {
     #expect(ctx("1048576") == "1048576")
     #expect(ctx("64K") == "64K")
     #expect(ctx("512") == "512")
+  }
+
+  @Test("a byte memory limit becomes the config's GiB form")
+  func canonicalMaxMemory() {
+    var base = SplashConfig()
+    func mem(_ raw: String) -> String? {
+      SplashProcess.configDescribingServer(["--max-memory", raw], base: base).maxMemory
+    }
+    #expect(mem("51539607552") == "48G")
+    #expect(mem(" 68719476736 ") == "64G")
+    // Already in suffix form: untouched.
+    #expect(mem("48G") == "48G")
+    #expect(mem("auto") == "auto")
   }
 
   @Test("the server's seconds become the config's duration form")

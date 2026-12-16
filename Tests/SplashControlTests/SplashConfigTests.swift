@@ -64,6 +64,16 @@ func missingContextFallsBackToHostTier() throws {
   #expect(cfg.maxContext == SplashConfig.defaultMaxContext(physicalGiB: HostMemory.physicalGiB))
 }
 
+@Test("a saved byte memory limit decodes to its GiB form")
+func savedByteMemoryDecodesAsGiB() throws {
+  let cfg = try JSONDecoder().decode(
+    SplashConfig.self, from: Data(#"{"maxMemory":"51539607552"}"#.utf8))
+  #expect(cfg.maxMemory == "48G")
+  let suffixed = try JSONDecoder().decode(
+    SplashConfig.self, from: Data(#"{"maxMemory":"48G"}"#.utf8))
+  #expect(suffixed.maxMemory == "48G")
+}
+
 @Test("saved stateFormat survives decode")
 func savedStateFormatSurvivesDecode() throws {
   let cfg = try JSONDecoder().decode(SplashConfig.self, from: Data(#"{"stateFormat":"bf16"}"#.utf8))

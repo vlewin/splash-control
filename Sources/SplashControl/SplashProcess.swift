@@ -178,7 +178,7 @@ final class SplashProcess: ObservableObject {
     var cfg = base
     if let m = value("--model") { cfg.model = m }
     cfg.modelDir = value("--model-dir")
-    cfg.maxMemory = value("--max-memory")
+    cfg.maxMemory = value("--max-memory").map(SplashConfig.normalizedMaxMemory)
     cfg.maxContext = value("--max-context").map(normalizedMaxContext)
     cfg.kvFormat = value("--kv-format")
     cfg.stateFormat = value("--state-format")

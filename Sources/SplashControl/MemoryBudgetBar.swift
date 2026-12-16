@@ -516,7 +516,7 @@ struct MemoryBudgetBar<Rows: View>: View {
   private func resultLine(_ b: MemoryBudget, _ gib: Double) -> some View {
     let warning = !b.fits(budget: gib)
     return HStack(spacing: 4) {
-      Text("Max Memory \(Int(gib))G · keep free \(Int(b.physicalGiB - gib)) GiB")
+      Text("Max Memory \(Int(gib)) GiB · keep free \(Int(b.physicalGiB - gib)) GiB")
         .font(f(size: 11, weight: .medium))
         .foregroundStyle(warning ? Color.orange : Color.primary)
         .lineLimit(1)

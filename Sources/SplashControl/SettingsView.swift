@@ -859,7 +859,7 @@ struct SettingsView: View {
       storeRow(
         "PLE RAM", $config.config.pleMemory, placeholder: "Auto", allowOff: true,
         help:
-          "RAM row cache of a Qwen3.8-Flash-Next PLE n-gram table (--ple-memory); the rest streams from the SSD. off loads the whole table, tens of GB. splash 1.4.0+ · e.g. 2G."
+          "RAM row cache of a Qwen3.8-Flash-Next PLE n-gram table (--ple-memory); the rest streams from the SSD. off loads the whole table, tens of GiB. splash 1.4.0+ · e.g. 2G."
       )
       storeRow(
         "Sparse KV RAM", $config.config.sparseKvMemory, placeholder: "Auto", allowOff: false,
