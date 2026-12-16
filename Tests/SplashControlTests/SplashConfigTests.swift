@@ -64,6 +64,16 @@ func missingContextFallsBackToHostTier() throws {
   #expect(cfg.maxContext == SplashConfig.defaultMaxContext(physicalGiB: HostMemory.physicalGiB))
 }
 
+@Test("a saved byte memory limit decodes to its GiB form")
+func savedByteMemoryDecodesAsGiB() throws {
+  let cfg = try JSONDecoder().decode(
+    SplashConfig.self, from: Data(#"{"maxMemory":"51539607552"}"#.utf8))
+  #expect(cfg.maxMemory == "48G")
+  let suffixed = try JSONDecoder().decode(
+    SplashConfig.self, from: Data(#"{"maxMemory":"48G"}"#.utf8))
+  #expect(suffixed.maxMemory == "48G")
+}
+
 @Test("saved stateFormat survives decode")
 func savedStateFormatSurvivesDecode() throws {
   let cfg = try JSONDecoder().decode(SplashConfig.self, from: Data(#"{"stateFormat":"bf16"}"#.utf8))
@@ -501,7 +511,7 @@ func nvfp4ArgGate() {
 @Test("strict thinking and PLE file cache are gated on the binary's flags")
 func newServeFlagGates() {
   var cfg = SplashConfig()
-  cfg.strictThinking = true
+  cfg.strictThinking = "on"
   cfg.pleFileCache = true
   let plain = SplashProcess.buildLaunchArgs(cfg)
   #expect(!plain.contains("--strict-thinking"))
@@ -516,7 +526,7 @@ func newServeFlagGates() {
 @Test("new server flags default off in an older config")
 func newServeFlagDefaults() throws {
   let cfg = try JSONDecoder().decode(SplashConfig.self, from: Data("{}".utf8))
-  #expect(!cfg.strictThinking)
+  #expect(cfg.strictThinking == "off")
   #expect(!cfg.pleFileCache)
 }
 
@@ -528,4 +538,134 @@ func diskTierEnabledTreatsNilAsAuto() {
   #expect(!SettingsValidator.diskTierEnabled("0"))
   #expect(!SettingsValidator.diskTierEnabled("off"))
   #expect(!SettingsValidator.diskTierEnabled(""))
+}
+
+@Test("strict thinking: off emits nothing, on emits the bare flag, auto needs 1.8.1")
+func strictThinkingModes() {
+  var cfg = SplashConfig()
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supports: ["--strict-thinking"]).contains("--strict-thinking"))
+  cfg.strictThinking = "on"
+  let on = SplashProcess.buildLaunchArgs(cfg, supports: ["--strict-thinking"])
+  #expect(on.contains("--strict-thinking"))
+  #expect(!on.contains("auto"))
+  cfg.strictThinking = "auto"
+  let legacy = SplashProcess.buildLaunchArgs(cfg, supports: ["--strict-thinking"])
+  #expect(!legacy.contains("--strict-thinking"))
+  let modern = SplashProcess.buildLaunchArgs(
+    cfg, supports: ["--strict-thinking"], supportsStrictThinkingModes: true)
+  #expect(modern.contains("--strict-thinking"))
+  #expect(modern.contains("auto"))
+}
+
+@Test("strict thinking: a legacy Bool config migrates, unknown values fall back to off")
+func strictThinkingMigrates() throws {
+  func decode(_ json: String) throws -> SplashConfig {
+    try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+  }
+  #expect(try decode(#"{"strictThinking":true}"#).strictThinking == "on")
+  #expect(try decode(#"{"strictThinking":false}"#).strictThinking == "off")
+  #expect(try decode(#"{"strictThinking":"auto"}"#).strictThinking == "auto")
+  #expect(try decode(#"{"strictThinking":"yes"}"#).strictThinking == "off")
+  #expect(try decode("{}").strictThinking == "off")
+}
+
+@Test("gpu share: 100 emits nothing, 80 emits the flag only when the binary advertises it")
+func gpuShareEmission() {
+  var cfg = SplashConfig()
+  #expect(cfg.gpuShare == 100)
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supports: ["--gpu-share"]).contains("--gpu-share"))
+  cfg.gpuShare = 80
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supports: []).contains("--gpu-share"))
+  let args = SplashProcess.buildLaunchArgs(cfg, supports: ["--gpu-share"])
+  #expect(args.contains("--gpu-share"))
+  #expect(args.contains("80"))
+}
+
+@Test("gpu share: a hand-edited percent is clamped to 50...100")
+func gpuShareClamps() throws {
+  func decode(_ json: String) throws -> SplashConfig {
+    try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+  }
+  #expect(try decode("{}").gpuShare == 100)
+  #expect(try decode(#"{"gpuShare":30}"#).gpuShare == 50)
+  #expect(try decode(#"{"gpuShare":140}"#).gpuShare == 100)
+  #expect(try decode(#"{"gpuShare":85}"#).gpuShare == 85)
+}
+
+@Test("lora adapter: only an existing folder, only on a binary that advertises the flag")
+func loraAdapterGating() {
+  var cfg = SplashConfig()
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supports: ["--lora"]).contains("--lora"))
+  cfg.loraAdapter = "/nope/does-not-exist"
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supports: ["--lora"]).contains("--lora"))
+  let dir = FileManager.default.temporaryDirectory.path
+  cfg.loraAdapter = dir
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supports: []).contains("--lora"))
+  let args = SplashProcess.buildLaunchArgs(cfg, supports: ["--lora"])
+  #expect(args.contains("--lora"))
+  #expect(args.contains(dir))
+}
+
+@Test("lora adapter: stored per model, adopted from the listener argv")
+func loraAdapterPerModel() throws {
+  let cfg = try JSONDecoder().decode(
+    SplashConfig.self,
+    from: Data(#"{"profilesByModel":{"m1":{"loraAdapter":"/adapters/one"}}}"#.utf8))
+  #expect(cfg.profilesByModel["m1"]?.loraAdapter == "/adapters/one")
+  let adopted = SplashProcess.configDescribingServer(
+    ["--lora", "/adapters/two", "--model", "m"], base: SplashConfig())
+  #expect(adopted.loraAdapter == "/adapters/two")
+  #expect(adopted.extraArgs == nil)
+}
+
+@Test("bind host: loopback passes nothing, all is 0.0.0.0, lan needs a live address")
+func bindHostResolves() {
+  #expect(SplashProcess.bindHost("loopback", custom: nil, lan: "10.1.2.3") == nil)
+  #expect(SplashProcess.bindHost("all", custom: nil, lan: nil) == "0.0.0.0")
+  #expect(SplashProcess.bindHost("lan", custom: nil, lan: "10.1.2.3") == "10.1.2.3")
+  // A stale lease must not become an exit-2 startup failure: no address, no flag.
+  #expect(SplashProcess.bindHost("lan", custom: nil, lan: nil) == nil)
+  #expect(SplashProcess.bindHost("custom", custom: "192.0.2.9", lan: nil) == "192.0.2.9")
+  #expect(SplashProcess.bindHost("custom", custom: "  ", lan: nil) == nil)
+  #expect(SplashProcess.bindHost("nonsense", custom: nil, lan: nil) == nil)
+}
+
+@Test("bind scope: all emits --host only when advertised, and adoption reads it back")
+func bindScopeEmissionAndAdoption() {
+  var cfg = SplashConfig()
+  #expect(cfg.bindScope == "loopback")
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supports: ["--host"]).contains("--host"))
+  cfg.bindScope = "all"
+  #expect(!SplashProcess.buildLaunchArgs(cfg, supports: []).contains("--host"))
+  // No key is a warning, not a refusal: exposure is the user's call.
+  let args = SplashProcess.buildLaunchArgs(cfg, supports: ["--host"])
+  #expect(args.contains("--host"))
+  #expect(args.contains("0.0.0.0"))
+  let base = SplashConfig()
+  #expect(
+    SplashProcess.configDescribingServer(["--host", "0.0.0.0", "--model", "m"], base: base)
+      .bindScope == "all")
+  #expect(
+    SplashProcess.configDescribingServer(["--model", "m"], base: base).bindScope == "loopback")
+  let adopted = SplashProcess.configDescribingServer(
+    ["--host", "192.0.2.9", "--model", "m"], base: base)
+  #expect(adopted.bindScope == "custom")
+  #expect(adopted.bindHost == "192.0.2.9")
+}
+
+@Test("an unknown bind scope decodes as loopback, never as exposure")
+func bindScopeUnknownIsLoopback() throws {
+  let cfg = try JSONDecoder().decode(
+    SplashConfig.self, from: Data(#"{"bindScope":"everything"}"#.utf8))
+  #expect(cfg.bindScope == "loopback")
+}
+
+@Test("a generated API key is sk- plus 32 base62 characters, and never repeats")
+func newAPIKeyFormat() {
+  let key = SplashConfig.newAPIKey()
+  #expect(key.hasPrefix("sk-"))
+  #expect(key.count == 35)
+  #expect(
+    key.dropFirst(3).allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) })
+  #expect(key != SplashConfig.newAPIKey())
 }

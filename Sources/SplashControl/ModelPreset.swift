@@ -62,7 +62,7 @@ struct ModelPreset: Identifiable, Equatable {
           "fastest decode", "most RAM"),
         .lowMemory: make(
           .lowMemory, "16G", false, 32, false, "--expert-memory 16G",
-          "frees ~16 GB", "slower decode (SSD reads)"),
+          "frees ~16 GiB", "slower decode (SSD reads)"),
       ]
     case "Qwen4-35B-A3B":
       var presets: [Kind: ModelPreset] = [
@@ -71,7 +71,7 @@ struct ModelPreset: Identifiable, Equatable {
           "fastest decode", "most RAM"),
         .lowMemory: make(
           .lowMemory, "16G", false, 24, false, "--expert-memory 16G · loop off",
-          "frees ~8 GB", "slower decode (SSD reads)"),
+          "frees ~8 GiB", "slower decode (SSD reads)"),
       ]
       if hasLoopAdapter(config) {
         presets[.maxQuality] = make(

@@ -29,6 +29,12 @@ public final class SplashClient {
     "http://127.0.0.1:\(port)"
   }
 
+  /// A 503 from `/health` means the server is up but its engine is still
+  /// recovering (splash 1.8.1+). Readiness comes from `/status`, not here.
+  public static func healthIsUp(_ statusCode: Int) -> Bool {
+    statusCode == 200 || statusCode == 503
+  }
+
   /// Liveness only. Readiness is not a separate request any more: a 200 from
   /// `/status` carries `ready` in the payload, so polling `/ready` as well
   /// bought nothing and cost one round trip per tick.
@@ -36,7 +42,7 @@ public final class SplashClient {
     guard let url = URL(string: base(port) + "/health") else { return false }
     do {
       let (_, response) = try await session.data(from: url)
-      return (response as? HTTPURLResponse)?.statusCode == 200
+      return (response as? HTTPURLResponse).map { Self.healthIsUp($0.statusCode) } ?? false
     } catch {
       return false
     }

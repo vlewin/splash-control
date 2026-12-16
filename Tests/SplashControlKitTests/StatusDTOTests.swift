@@ -276,3 +276,36 @@ func status177FixtureDecodes() throws {
   #expect(s.requests?.timedOut != nil)
   #expect(s.cache?.tokenHitRate != nil)
 }
+
+@Test("1.8.1 fixture decodes gpu_share, strict_thinking, images and the stage counters")
+func status181FixtureDecodes() throws {
+  let s = try JSONDecoder().decode(StatusDTO.self, from: try fixture("status_schema8_1_8_1.json"))
+  #expect(s.gpuShare?.percent != nil)
+  #expect(s.gpuShare?.pausedMs != nil)
+  #expect(s.strictThinking?.mode != nil)
+  #expect(s.strictThinking?.thinkingOpenAtLength != nil)
+  #expect(s.images?.pixelsRequested != nil)
+  #expect(s.streamedTable?.decode?.readStages != nil)
+  #expect(s.streamedTable?.decode?.cachedReadRows != nil)
+  // This capture ran with the file cache off: null decodes nil, never an error.
+  #expect(s.streamedTable?.fileCache == nil)
+}
+
+@Test("1.7.7 fixture leaves the 1.8.1 keys nil")
+func status177FixtureHasNo181Keys() throws {
+  let s = try JSONDecoder().decode(StatusDTO.self, from: try fixture("status_schema8_1_7_7.json"))
+  #expect(s.gpuShare == nil)
+  #expect(s.strictThinking == nil)
+  // The images group predates 1.8.1 (this capture has it); pixels_requested is new.
+  #expect(s.images?.pixelsRequested == nil)
+  #expect(s.streamedTable?.decode?.readStages == nil)
+}
+
+@Test("a non-null streamed_table.file_cache decodes its four counters")
+func fileCacheDecodesWhenPresent() throws {
+  let json = #"{"streamed_table":{"file_cache":{"bytes":1,"cached":2,"samples":3,"drops":4}}}"#
+  let s = try JSONDecoder().decode(StatusDTO.self, from: Data(json.utf8))
+  #expect(s.streamedTable?.fileCache?.bytes == 1)
+  #expect(s.streamedTable?.fileCache?.samples == 3)
+  #expect(s.streamedTable?.fileCache?.drops == 4)
+}

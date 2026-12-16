@@ -479,6 +479,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// less than a tab's content is not honoured anyway: AppKit clamps to
   /// `contentMinSize`, so an under-request lands on the content height instead
   /// (Info asked for 470 and opened at 544; 545 is snug).
+  /// Last frame height each tab was fitted to. The table below is only the
+  /// first-open guess: a re-shown window must come back at the height its
+  /// content measured, because an unchanged measurement produces no new
+  /// content report and nothing would refit it.
+  private var fittedHeights: [Int: CGFloat] = [:]
+
   private static let tabHeights: [Int: CGFloat] = [
     0: 760,  // Live
     1: 780,  // Metrics
@@ -505,11 +511,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard let window = dashboardWindow,
       let visible = (window.screen ?? NSScreen.main)?.visibleFrame
     else { return }
-    // The table is the 100 % opening height, and the zoom step multiplies it:
-    // the same ratio measured in pt grows with the typography, and the entry
-    // is only a fallback until the tab's own content report arrives.
+    // The last measured height wins; the table is the first-open guess, and
+    // the zoom step multiplies it: the same ratio measured in pt grows with
+    // the typography.
     let s = CGFloat(config.config.dashboardScaleFactor)
-    let height = min((Self.tabHeights[tab] ?? 740) * s, visible.height - 16)
+    let height = min(
+      max(fittedHeights[tab] ?? 0, (Self.tabHeights[tab] ?? 740) * s), visible.height - 16)
     applyDashboardHeight(height, animate: animate)
   }
 
@@ -527,13 +534,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The zoom step scales typography *inside* the content, so reports
   /// already carry it — no step multiplication here. The floor is the fixed
   /// view-level 380 pt plus chrome; ceiling is the screen.
-  func resizeDashboardToContent(_ contentHeight: CGFloat, animate: Bool = true) {
+  func resizeDashboardToContent(
+    _ contentHeight: CGFloat, tab: Int, animate: Bool = true
+  ) {
     guard let window = dashboardWindow,
       let contentView = window.contentView,
       let visible = (window.screen ?? NSScreen.main)?.visibleFrame
     else { return }
     let chrome = max(0, window.frame.height - contentView.frame.height)
     let height = min(max(contentHeight + chrome, 432), visible.height - 16)
+    fittedHeights[tab] = height
     SplashLog.shared.log(
       "resize content=\(Int(contentHeight)) chrome=\(Int(chrome)) -> frame=\(Int(height)) (was \(Int(window.frame.height)))"
     )

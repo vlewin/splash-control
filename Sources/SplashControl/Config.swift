@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import Security
 
 /// Model-specific settings remembered per model id. Switching models saves
 /// the active values into the outgoing profile and loads the incoming one,
@@ -20,6 +21,7 @@ struct ModelProfile: Codable, Equatable {
   var languageOnly: Bool = false
   var loopAdapter: String? = nil
   var loopAdapterEnabled: Bool = false
+  var loraAdapter: String? = nil
 
   static func capturing(_ config: SplashConfig) -> ModelProfile {
     ModelProfile(
@@ -35,7 +37,8 @@ struct ModelProfile: Codable, Equatable {
       reasoningEffort: config.reasoningEffort,
       languageOnly: config.languageOnly,
       loopAdapter: config.loopAdapter,
-      loopAdapterEnabled: config.loopAdapterEnabled)
+      loopAdapterEnabled: config.loopAdapterEnabled,
+      loraAdapter: config.loraAdapter)
   }
 
   func apply(to config: inout SplashConfig) {
@@ -52,6 +55,7 @@ struct ModelProfile: Codable, Equatable {
     config.languageOnly = languageOnly
     config.loopAdapter = loopAdapter
     config.loopAdapterEnabled = loopAdapterEnabled
+    config.loraAdapter = loraAdapter
   }
 }
 
@@ -80,6 +84,7 @@ extension ModelProfile {
     // after an upgrade cannot silently turn the loop off.
     loopAdapterEnabled =
       try k.decodeIfPresent(Bool.self, forKey: .loopAdapterEnabled) ?? (adapter != nil)
+    loraAdapter = try k.decodeIfPresent(String.self, forKey: .loraAdapter)
   }
 }
 
@@ -151,6 +156,10 @@ struct SplashConfig: Codable, Equatable {
   var noWebUI: Bool = false
   /// Skip vision preparation and loading (`splash serve --language-only`)
   var languageOnly: Bool = false
+  /// GPU utilisation cap for the engine, 50…100 % (`splash serve --gpu-share`).
+  /// 100 is the server default (no pacing) and emits no flag. splash 1.8.1+:
+  /// omitted on an older binary, which would exit 2 at startup.
+  var gpuShare: Int = 100
   /// Keep the prefill FFN on the GPU (`splash serve --disable-ane`).
   /// splash 1.3.0+ only; omitted entirely on an older binary.
   var disableAne: Bool = false
@@ -162,13 +171,22 @@ struct SplashConfig: Codable, Equatable {
   /// reports memory pressure and no request is running. Off by default.
   var autoPurgeOnPressure: Bool = false
   /// Keep a thinking reply inside its thinking block until the close
-  /// (`splash serve --strict-thinking`). Server-wide, splash 1.7.8+.
-  var strictThinking: Bool = false
+  /// (`splash serve --strict-thinking`). Closed set off · on · auto; `auto`
+  /// and the value form are splash 1.8.1+. Server-wide, 1.7.8+.
+  var strictThinking: String = "off"
   /// Read streamed PLE table scales and biases through the macOS file cache
   /// (`splash serve --ple-file-cache on`). Server-wide, splash 1.8.0+.
   var pleFileCache: Bool = false
   /// Space-separated, maps to repeatable --allowed-host
   var allowedHost: String? = nil
+  /// Where `splash serve` binds (`--host`). `loopback` (default) passes no flag;
+  /// `lan` binds this Mac's own LAN IPv4 address, looked up when the server
+  /// starts; `all` binds 0.0.0.0, every IPv4 interface including VPN and Docker
+  /// bridges; `custom` binds `bindHost`. The app's own client and polling always
+  /// use 127.0.0.1, whatever this says.
+  var bindScope: String = "loopback"
+  /// Address for `bindScope == "custom"`; nil otherwise.
+  var bindHost: String? = nil
   /// e.g. "128M" — --max-request-size; nil = server default
   var maxRequestSize: String? = nil
   /// e.g. "1048576" — --max-image-pixels; nil = server default
@@ -193,6 +211,11 @@ struct SplashConfig: Codable, Equatable {
   /// passing the flag; a file written before this key existed had its set
   /// folder mean "on", so a missing key inherits that.
   var loopAdapterEnabled: Bool = false
+  /// Local PEFT LoRA adapter folder (`splash serve --lora`, splash 1.8.1+):
+  /// applied at runtime without touching the model's weights. nil = none.
+  /// Stored per model, because an adapter only fits the target it was trained
+  /// on. Gated on the binary advertising the flag.
+  var loraAdapter: String? = nil
   /// Compute preset written by the Compute tab: `balanced`, `deterministic`,
   /// or `custom` once one of its fields is edited by hand.
   var computeMode: String = "balanced"
@@ -268,6 +291,15 @@ struct SplashConfig: Codable, Equatable {
     return raw != "0" && raw != "off"
   }
 
+  /// splash's `--max-memory` takes bytes or a 1024-based suffix; the config's
+  /// vocabulary is `48G` (G = GiB). An adopted byte count becomes its GiB form
+  /// so the slider, presets and stats all read one unit.
+  nonisolated static func normalizedMaxMemory(_ raw: String) -> String {
+    let value = raw.trimmingCharacters(in: .whitespaces)
+    guard let bytes = Int(value), bytes >= 1024 else { return raw }
+    return "\(Int((Double(bytes) / 1_073_741_824).rounded()))G"
+  }
+
   /// Closed value set for `--verify-rows`, from `serve --help`.
   static let verifyRowsValues = ["auto", "all"]
 
@@ -279,6 +311,32 @@ struct SplashConfig: Codable, Equatable {
 
   /// Closed value set for `--cached-states` (splash 1.7.0+), from `serve --help`.
   static let cachedStatesValues = ["int8", "exact"]
+
+  /// Closed value set for `--strict-thinking` (splash 1.8.1+), from `serve --help`.
+  static let strictThinkingValues = ["off", "on", "auto"]
+
+  /// An OpenAI-compatible bearer token: `sk-` plus 32 base62 characters from
+  /// the OS entropy pool (≈190 bits, far beyond what a local token needs), so
+  /// two clicks never produce the same key.
+  static func newAPIKey() -> String {
+    let alphabet = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+    var bytes = [UInt8](repeating: 0, count: 32)
+    guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+      return "sk-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(32)
+    }
+    return "sk-" + String(bytes.map { alphabet[Int($0) % alphabet.count] })
+  }
+
+  /// Closed set for `bindScope`, from `serve --help`'s `--host` forms.
+  static let bindScopeValues = ["loopback", "lan", "all", "custom"]
+
+  /// Closed range for `--gpu-share`, from `serve --help`. A value outside it is
+  /// an exit-2 startup failure, so a hand-edited config is clamped, never passed.
+  static let gpuShareRange = 50...100
+
+  nonisolated static func clampedGpuShare(_ percent: Int) -> Int {
+    min(max(percent, gpuShareRange.lowerBound), gpuShareRange.upperBound)
+  }
 
   /// Bounds for `--max-concurrent-requests` (splash 1.7.1+), from `serve --help`.
   static let maxConcurrentRequestsRange = 1...8
@@ -353,10 +411,11 @@ struct SplashConfig: Codable, Equatable {
     case model, modelDir, port, maxMemory, maxContext, kvFormat, stateFormat, cachedStates, weights,
       maxConcurrentRequests, maxCacheDisk, noWebUI,
       languageOnly,
-      disableAne, allowIdleSleep, autoPurgeOnPressure, strictThinking, pleFileCache,
-      allowedHost,
+      disableAne, allowIdleSleep, autoPurgeOnPressure, gpuShare, strictThinking, pleFileCache,
+      allowedHost, bindScope, bindHost,
       maxRequestSize, maxImagePixels, apiKey, extraArgs, envVars, splashPath,
       servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdapterEnabled,
+      loraAdapter,
       loopAdaptersByModel,
       computeMode, profilesByModel,
       showTrayTps, dashboardScale, dashboardFullScreen, autoStart, stopOnQuit, startOnLogin,
@@ -374,7 +433,9 @@ struct SplashConfig: Codable, Equatable {
     model = try c.decodeIfPresent(String.self, forKey: .model) ?? d.model
     modelDir = try c.decodeIfPresent(String.self, forKey: .modelDir) ?? d.modelDir
     port = try c.decodeIfPresent(Int.self, forKey: .port) ?? d.port
-    maxMemory = try c.decodeIfPresent(String.self, forKey: .maxMemory) ?? d.maxMemory
+    maxMemory =
+      try c.decodeIfPresent(String.self, forKey: .maxMemory).map(Self.normalizedMaxMemory)
+      ?? d.maxMemory
     maxContext = try c.decodeIfPresent(String.self, forKey: .maxContext) ?? d.maxContext
     kvFormat = try c.decodeIfPresent(String.self, forKey: .kvFormat) ?? d.kvFormat
     stateFormat = try c.decodeIfPresent(String.self, forKey: .stateFormat) ?? d.stateFormat
@@ -397,13 +458,30 @@ struct SplashConfig: Codable, Equatable {
     activations = try c.decodeIfPresent(String.self, forKey: .activations) ?? d.activations
     noWebUI = try c.decodeIfPresent(Bool.self, forKey: .noWebUI) ?? d.noWebUI
     languageOnly = try c.decodeIfPresent(Bool.self, forKey: .languageOnly) ?? d.languageOnly
+    gpuShare = SplashConfig.clampedGpuShare(
+      try c.decodeIfPresent(Int.self, forKey: .gpuShare) ?? d.gpuShare)
     disableAne = try c.decodeIfPresent(Bool.self, forKey: .disableAne) ?? d.disableAne
     allowIdleSleep = try c.decodeIfPresent(Bool.self, forKey: .allowIdleSleep) ?? d.allowIdleSleep
     autoPurgeOnPressure =
       try c.decodeIfPresent(Bool.self, forKey: .autoPurgeOnPressure) ?? d.autoPurgeOnPressure
-    strictThinking = try c.decodeIfPresent(Bool.self, forKey: .strictThinking) ?? d.strictThinking
+    // 1.8.1 widened the flag to auto|on|off. Files written before this change
+    // stored a Bool; map it rather than resetting the user's choice.
+    if let legacy = try? c.decodeIfPresent(Bool.self, forKey: .strictThinking) {
+      strictThinking = legacy ? "on" : "off"
+    } else if let mode = try? c.decodeIfPresent(String.self, forKey: .strictThinking),
+      SplashConfig.strictThinkingValues.contains(mode)
+    {
+      strictThinking = mode
+    } else {
+      strictThinking = d.strictThinking
+    }
     pleFileCache = try c.decodeIfPresent(Bool.self, forKey: .pleFileCache) ?? d.pleFileCache
     allowedHost = try c.decodeIfPresent(String.self, forKey: .allowedHost) ?? d.allowedHost
+    // An unknown scope must never mean "exposed": a typo would put an
+    // unauthenticated server on the LAN.
+    let scope = try c.decodeIfPresent(String.self, forKey: .bindScope) ?? d.bindScope
+    bindScope = SplashConfig.bindScopeValues.contains(scope) ? scope : "loopback"
+    bindHost = try c.decodeIfPresent(String.self, forKey: .bindHost) ?? d.bindHost
     maxRequestSize = try c.decodeIfPresent(String.self, forKey: .maxRequestSize) ?? d.maxRequestSize
     maxImagePixels = try c.decodeIfPresent(String.self, forKey: .maxImagePixels) ?? d.maxImagePixels
     apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? d.apiKey
@@ -419,6 +497,7 @@ struct SplashConfig: Codable, Equatable {
     loopAdapter = adapter ?? d.loopAdapter
     loopAdapterEnabled =
       try c.decodeIfPresent(Bool.self, forKey: .loopAdapterEnabled) ?? (adapter != nil)
+    loraAdapter = try c.decodeIfPresent(String.self, forKey: .loraAdapter) ?? d.loraAdapter
     loopAdaptersByModel =
       try c.decodeIfPresent([String: String].self, forKey: .loopAdaptersByModel)
       ?? d.loopAdaptersByModel

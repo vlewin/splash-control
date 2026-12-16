@@ -64,7 +64,12 @@ struct ZoomButtonStyle: ButtonStyle {
 /// default rounded-border style is an NSTextField bezel drawn at a fixed
 /// height, which sits stubby next to scaled text.
 struct ZoomFieldChrome: ViewModifier {
+  /// `false` for a read-only field: the same bezel at rest, but no focus or
+  /// hover ring, so it never looks like something you can type into.
+  var editable = true
+
   @Environment(\.zoomChrome) private var chrome
+  @Environment(\.isEnabled) private var isEnabled
   @FocusState private var focused: Bool
   @State private var hovered = false
 
@@ -84,7 +89,8 @@ struct ZoomFieldChrome: ViewModifier {
         RoundedRectangle(cornerRadius: chrome.radius)
           .strokeBorder(border, lineWidth: focused ? 2 : chrome.stroke)
       )
-      .onHover { hovered = $0 }
+      .onHover { if editable { hovered = $0 } }
+      .opacity(isEnabled ? 1 : 0.4)  // same dim as ZoomButtonStyle's disabled
       .animation(.easeOut(duration: 0.12), value: focused)
       .animation(.easeOut(duration: 0.12), value: hovered)
   }
@@ -92,8 +98,8 @@ struct ZoomFieldChrome: ViewModifier {
   /// Accent ring on hover and focus. `strokeBorder` draws inside the bounds, so
   /// the thicker focus ring never resizes the control.
   private var border: AnyShapeStyle {
-    if focused { return AnyShapeStyle(Color.accentColor) }
-    if hovered { return AnyShapeStyle(Color.accentColor.opacity(0.5)) }
+    if editable, focused { return AnyShapeStyle(Color.accentColor) }
+    if editable, hovered { return AnyShapeStyle(Color.accentColor.opacity(0.5)) }
     return AnyShapeStyle(.separator)
   }
 }
@@ -103,8 +109,8 @@ extension View {
     buttonStyle(ZoomButtonStyle(prominent: prominent))
   }
 
-  func zoomField() -> some View {
-    modifier(ZoomFieldChrome())
+  func zoomField(editable: Bool = true) -> some View {
+    modifier(ZoomFieldChrome(editable: editable))
   }
 }
 

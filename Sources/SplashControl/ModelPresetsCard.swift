@@ -164,7 +164,7 @@ struct ModelPresetsCard: View {
         .foregroundStyle(.orange)
         .lineLimit(1)
       Text(
-        "needs ≥ \(preset.minMaxMemoryGiB)G · budget \(config.config.maxMemory ?? "auto")"
+        "needs ≥ \(preset.minMaxMemoryGiB) GiB · budget \(budgetGiB().map { "\($0) GiB" } ?? "auto")"
       )
       .font(f(size: 11))
       .foregroundStyle(
