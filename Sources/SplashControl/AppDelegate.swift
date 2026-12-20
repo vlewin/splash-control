@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Long-running model benchmark; owns the model switch so the tray survives.
   /// Built in launch (not here) because it needs `process`.
   private var bench: BenchmarkEngine!
+  /// Coding benchmark (Harbor): independent state machine + persisted history.
+  private let codingBench = CodingBenchEngine()
   private var tray: TrayController!
 
   private let navigation = DashboardNavigation()
@@ -259,15 +261,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// `SPLASH_SKIP_QUIT_CONFIRM -bool true`. Server stopping is independent.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     pollTask?.cancel()
-    guard let process else { return .terminateNow }
-
-    if config.config.stopOnQuit, !keepServerOnQuit, !Self.skipQuitConfirmation, serverLive {
-      askStopServerOnQuit()
+    let stoppingBench = codingBench.hasActiveRun
+    if let process {
+      if config.config.stopOnQuit, !keepServerOnQuit, !Self.skipQuitConfirmation, serverLive {
+        askStopServerOnQuit()
+      }
+      let stoppingServer = config.config.stopOnQuit && !keepServerOnQuit
+      guard stoppingBench || stoppingServer else { return .terminateNow }
+      Task { @MainActor in
+        // A restarted or quit app must not leave an orphaned harbor job: the
+        // next instance would spawn a second run alongside it.
+        if stoppingBench { await codingBench.stopForQuit() }
+        if stoppingServer { await process.stopForQuit() }
+        NSApp.reply(toApplicationShouldTerminate: true)
+      }
+      return .terminateLater
     }
-
-    guard config.config.stopOnQuit, !keepServerOnQuit else { return .terminateNow }
+    guard stoppingBench else { return .terminateNow }
     Task { @MainActor in
-      await process.stopForQuit()
+      await codingBench.stopForQuit()
       NSApp.reply(toApplicationShouldTerminate: true)
     }
     return .terminateLater
@@ -629,7 +641,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     navigation.selectedTab = targetTab
     let view = DashboardView(
       stats: stats, process: process, config: config,
-      modelStats: modelStats, bench: bench, navigation: navigation, callers: callers)
+      modelStats: modelStats, bench: bench, coding: codingBench, navigation: navigation,
+      callers: callers)
     let hosting = NSHostingController(rootView: view)
     let window = NSWindow(contentViewController: hosting)
     window.title = "Splash"

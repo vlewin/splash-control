@@ -12,11 +12,14 @@ struct StatsView: View {
   private var f: ScaledFont { ScaledFont(s: uiScale) }
   @ObservedObject var stats: ModelStats
   @ObservedObject var bench: BenchmarkEngine
+  @ObservedObject var config: ConfigStore
+  @ObservedObject var coding: CodingBenchEngine
   var onReset: () -> Void = {}
 
   enum SubTab: String, CaseIterable, Identifiable {
     case history = "Model History"
     case benchmark = "Benchmark"
+    case coding = "Coding"
     var id: String { rawValue }
   }
   // Persisted per DESIGN.md §2.1; also lets Scripts/screenshot.sh select it.
@@ -37,7 +40,7 @@ struct StatsView: View {
       VStack(spacing: 16) {
         // Nested Sub-Navigation (DESIGN.md Standard)
         FixedSegmented(
-          width: 320, titles: SubTab.allCases.map(\.rawValue), values: SubTab.allCases,
+          width: 480, titles: SubTab.allCases.map(\.rawValue), values: SubTab.allCases,
           selection: $subTab
         )
         .fixedSize()
@@ -48,6 +51,8 @@ struct StatsView: View {
           historyContent
         case .benchmark:
           BenchSection(bench: bench)
+        case .coding:
+          CodingBenchView(config: config, engine: coding)
         }
       }
       .padding(16)

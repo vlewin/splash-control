@@ -86,6 +86,12 @@ Statistics → Benchmark runs a fixed scenario set (instruction, reasoning, code
 <img src="screenshots/benchmark.png" width="100%" alt="Benchmark tab: comparison bars and per-scenario breakdown for two models" />
 <p align="center"><em>Mean decode, TTFT, memory and load time side by side, with every scenario underneath.</em></p>
 
+Statistics → Coding runs Harbor's Terminal-Bench tasks against the serving model. Three details the run needs:
+
+- **Endpoint**: terminus-2's model client runs in Harbor's process on the Mac, so it uses `http://127.0.0.1:<port>/v1` (the configured port). Agents that run *inside* the task container need `http://host.docker.internal:<port>/v1` instead.
+- **API key**: Harbor has no `--api-key` flag; the key goes in the environment variable named by `--api-key-name` (`OPENAI_API_KEY` here).
+- **Jobs directory**: each run writes `<jobs dir>/<job name>/result.json`; the default is `~/Library/Application Support/SplashControl/harbor-jobs`.
+
 ---
 
 ## Architectural Philosophy

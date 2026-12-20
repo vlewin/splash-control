@@ -103,7 +103,9 @@ APPLESCRIPT
     # The window now animates its height over 0.22 s on every tab switch, and
     # `screencapture` fires well inside that. Without this settle the capture
     # lands mid-animation and the PNG shows a height no tab is configured for.
-    sleep 0.4
+    # 1.5 s also lets the async preflight probe (~1 s) paint green instead of
+    # capturing the coding setup card with every indicator still red.
+    sleep 1.5
 fi
 
 # 2. Get Window ID

@@ -193,6 +193,18 @@ struct SplashConfig: Codable, Equatable {
   var maxImagePixels: String? = nil
   /// --api-key; nil = SPLASH_API_KEY env / unset
   var apiKey: String? = nil
+  /// Coding benchmark (Harbor) setup: dataset ref, agent harness, and the
+  /// jobs directory Harbor writes `<job name>/result.json` into. Empty jobs
+  /// dir = the app-managed Application Support path.
+  var codingDataset: String = "terminal-bench@2.0"
+  var codingAgent: String = "terminus-2"
+  /// The Harbor `--effort` value for the coding benchmark; "none" passes no
+  /// effort. Validated per agent at spawn, never coerced here.
+  var codingEffort: String = "none"
+  var codingJobsDir: String = ""
+  /// Tasks per run, passed as `harbor run --n-tasks`. Minimum 1, no ceiling;
+  /// a decoded 0 or negative clamps to 1.
+  var codingTaskCount: Int = 10
   /// Free-form extra `splash serve` arguments, whitespace-separated
   var extraArgs: String? = nil
   /// Extra environment for `splash serve`, one `KEY=VALUE` per line (issue
@@ -414,6 +426,7 @@ struct SplashConfig: Codable, Equatable {
       disableAne, allowIdleSleep, autoPurgeOnPressure, gpuShare, strictThinking, pleFileCache,
       allowedHost, bindScope, bindHost,
       maxRequestSize, maxImagePixels, apiKey, extraArgs, envVars, splashPath,
+      codingDataset, codingAgent, codingEffort, codingJobsDir, codingTaskCount,
       servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdapterEnabled,
       loraAdapter,
       loopAdaptersByModel,
@@ -485,6 +498,12 @@ struct SplashConfig: Codable, Equatable {
     maxRequestSize = try c.decodeIfPresent(String.self, forKey: .maxRequestSize) ?? d.maxRequestSize
     maxImagePixels = try c.decodeIfPresent(String.self, forKey: .maxImagePixels) ?? d.maxImagePixels
     apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? d.apiKey
+    codingDataset = try c.decodeIfPresent(String.self, forKey: .codingDataset) ?? d.codingDataset
+    codingAgent = try c.decodeIfPresent(String.self, forKey: .codingAgent) ?? d.codingAgent
+    codingEffort = try c.decodeIfPresent(String.self, forKey: .codingEffort) ?? d.codingEffort
+    codingJobsDir = try c.decodeIfPresent(String.self, forKey: .codingJobsDir) ?? d.codingJobsDir
+    codingTaskCount = max(
+      try c.decodeIfPresent(Int.self, forKey: .codingTaskCount) ?? d.codingTaskCount, 1)
     extraArgs = try c.decodeIfPresent(String.self, forKey: .extraArgs) ?? d.extraArgs
     envVars = try c.decodeIfPresent(String.self, forKey: .envVars) ?? d.envVars
     servedModelName =

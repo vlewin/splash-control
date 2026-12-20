@@ -181,7 +181,8 @@ Settings views follow standard macOS preference layout:
 - **Inline placeholders**: Unset values display their computed default via inline
   placeholders (`Auto (58G)`, `10m (Default)`, `0 (Off)`, `8000`).
 - **No vertical scrolling in sub-tabs**: Each sub-tab must fit fully within the
-  standard window height (~380–540 pt) without vertical scrollbars.
+  standard window height (~380–540 pt) without vertical scrollbars. The Coding
+  tab has a documented exception (§ 2.9).
 
 ### 2.7 Telemetry charts (Grouped bars vs lines)
 
@@ -220,6 +221,14 @@ The dashboard window sizes directly to the rendered content of the active tab:
   may grow the window past the frame and keeps it until the next zoom pick or
   relaunch re-asserts it; leaving the mode restores content-hugging sizing at
   the current width rule.
+- **Coding tab exception**: `CodingBenchView` (Statistics ▸ Coding) may exceed
+  the § 2.6 sub-tab height target once the saved-runs card is shown; it still
+  reports its laid-out height and the window auto-fits, clamping to the screen
+  like every other tab. The results table caps at five rows so the view cannot
+  grow with trial count. Measured at 100 % zoom (880 pt wide): setup alone
+  525 pt content / 577 pt frame, setup + saved runs 694 / 746, viewing a saved
+  run 672 / 724. On a screen shorter than the fitted frame the window clamps
+  and the tab's ScrollView scrolls.
 
 ### 2.10 Stat tile action slots
 
@@ -323,19 +332,25 @@ column; they never re-derive a look from prose.
 segment (§ 2.13); a segment under 60 pt drops its label.
 
 ### 2.15 Control widths
-Settings controls never take an ad-hoc pixel width. `ControlWidth` (Sources/SplashControl/ControlWidth.swift) pins them to a token, trailing-aligned so right edges form one column.
+Form controls in Settings and Statistics setup cards never take an ad-hoc
+pixel width. `ControlWidth` (Sources/SplashControl/ControlWidth.swift) pins
+each control to the token matching its content, trailing-aligned so right
+edges form one column.
 
 | Token | pt | Use |
 |---|---|---|
-| `.s` | 80 | short values ≤ ~6 chars: 48G, 30m, port, counts |
+| `.s` | 80 | short values ≤ ~6 chars: 48G, 30m, port, counts (a numeric field with a Stepper uses `.s` for the field, Stepper beside it) |
 | `.m` | 140 | selects whose options are all short |
 | `.l` | 220 | selects with long options (INT8 (Compact, Default)) |
 | `.xl` | 320 | paths, model ids, hosts, env values |
 
-Rules: all selects in one card share one token (widest option decides); text
-fields are sized by content; every control is trailing-aligned so right edges
-form one column; never write a raw `.frame(width: N * uiScale)` on a Settings
-control — use `.controlWidth`.
+Rules: each control takes the token for its content (widths differ by token;
+only the right edges align); selects whose options are long ids use `.l` or
+`.xl`; text fields use `.s` for counts and `.xl` for paths; every control is
+trailing-aligned; never write a raw `.frame(width: N * uiScale)` — use
+`.controlWidth`. Mockups draw every control at its token width 1:1 in the
+760 pt window: `.ctl.s` 80 px, `.ctl.m` 140 px, `.ctl.l` 220 px, `.ctl.xl`
+320 px.
 
 Input states — every text input, select and text area shows the same ring:
 

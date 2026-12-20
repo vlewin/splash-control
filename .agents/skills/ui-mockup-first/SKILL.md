@@ -52,7 +52,8 @@ iteration, explicit cost).
 One self-contained HTML file per feature: `docs/mockups/<feature>.html`.
 Requirements:
 
-- Project tokens from DESIGN.md (colors, radii, typography), dark theme.
+- Project tokens from DESIGN.md (colors, radii, typography, layout, control
+  widths § 2.15: draw inputs at their `.ctl.s/.m/.l/.xl` token width 1:1), dark theme.
 - Every state that matters: setup, running, reading results, iterating.
 - New elements marked with dashed outlines and a "new" tag; existing
   elements untouched so the diff between now and proposed is visible.
@@ -62,19 +63,55 @@ Requirements:
 
 Open it (`open <path>`) and let the user look before discussing.
 
-### 6. Recommend explicitly
+### 6. Independent review before presenting
+
+A mockup written by its own author is self-consistent with that author's
+blind spots: the author catches typos, not a contradiction between two of
+their own rules or a card stack that silently breaks the window budget.
+Before you show the artifact for approval, dispatch a read-only reviewer in
+a fresh context (subagent tool; a review in the same context is not a
+review).
+
+Brief the reviewer with:
+
+- goal and done-when: critique the proposed states; done when it returns a
+  findings list and a verdict;
+- the artifact path and which sections are new (approved sections count only
+  as regressions);
+- the repo rules the design must respect (window budget, class list,
+  affordance conventions);
+- the product requirements, one line each;
+- report format: numbered findings with severity (blocker / major / minor),
+  location, UX harm, and a concrete mockup fix; then APPROVE / APPROVE WITH
+  FIXES / REJECT. Cap ~12 findings, lead with what is wrong.
+
+Then triage it yourself — the reviewer is evidence, not verdict:
+
+- verify every code-dependent claim against the code before acting on it;
+- fix what would cause a wrong implementation; polish is optional; never
+  forward a finding you cannot reproduce in the artifact;
+- apply fixes to the same file (step 8); a REJECT means fix and re-present,
+  not fork;
+- tell the user which findings changed the artifact and which you declined,
+  with the reason.
+
+Skip the review for exemption-shaped changes and for single-section additions
+that reuse an approved section's chrome unchanged; say in the report that
+review was skipped and why.
+
+### 7. Recommend explicitly
 
 Give ONE recommendation with reasoning, then the alternatives as fallbacks
 with their real costs. Never present a menu of options without a pick —
 the user came for a decision, not a survey. State what is incremental and
 what would be a rewrite.
 
-### 7. Iterate the artifact, never fork it
+### 8. Iterate the artifact, never fork it
 
 Feedback → edit the same file → reopen. No `v2`, no parallel files; the
 committed history of `docs/mockups/<feature>.html` is the record.
 
-### 8. Approval gate
+### 9. Approval gate
 
 No SwiftUI until the mockup is approved (or the exemption applies). The
 implementation plan references the approved mockup path, and every UI
