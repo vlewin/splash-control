@@ -20,6 +20,48 @@ func savedPortSurvivesDecode() throws {
   #expect(cfg.port == 9000)
 }
 
+@Test("coding bench setup defaults and round-trips")
+func codingBenchConfigRoundTrips() throws {
+  let fresh = SplashConfig()
+  #expect(fresh.codingDataset == "terminal-bench@2.0")
+  #expect(fresh.codingAgent == "terminus-2")
+  #expect(fresh.codingEffort == "none")
+  #expect(fresh.codingJobsDir == "")
+  #expect(fresh.codingTaskCount == 10)
+  var cfg = fresh
+  cfg.codingDataset = "terminal-bench@2.1"
+  cfg.codingAgent = "codex"
+  cfg.codingEffort = "high"
+  cfg.codingJobsDir = "/tmp/jobs"
+  cfg.codingTaskCount = 25
+  let decoded = try JSONDecoder().decode(SplashConfig.self, from: JSONEncoder().encode(cfg))
+  #expect(decoded.codingDataset == "terminal-bench@2.1")
+  #expect(decoded.codingAgent == "codex")
+  #expect(decoded.codingEffort == "high")
+  #expect(decoded.codingJobsDir == "/tmp/jobs")
+  #expect(decoded.codingTaskCount == 25)
+}
+
+@Test("codingEffort falls back to none when the key is missing or empty")
+func codingEffortFallsBackToNone() throws {
+  func decode(_ json: String) throws -> SplashConfig {
+    try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+  }
+  #expect(try decode("{}").codingEffort == "none")
+  #expect(try decode(#"{"codingAgent":"codex"}"#).codingEffort == "none")
+}
+
+@Test("codingTaskCount: a missing key is 10; a decoded 0 or less clamps to 1")
+func codingTaskCountClamps() throws {
+  func decode(_ json: String) throws -> SplashConfig {
+    try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+  }
+  #expect(try decode("{}").codingTaskCount == 10)
+  #expect(try decode(#"{"codingTaskCount":0}"#).codingTaskCount == 1)
+  #expect(try decode(#"{"codingTaskCount":-3}"#).codingTaskCount == 1)
+  #expect(try decode(#"{"codingTaskCount":25}"#).codingTaskCount == 25)
+}
+
 @Test("missing port key falls back to the default")
 func missingPortFallsBackToDefault() throws {
   let cfg = try JSONDecoder().decode(SplashConfig.self, from: Data("{}".utf8))

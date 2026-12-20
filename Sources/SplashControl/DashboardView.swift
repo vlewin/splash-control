@@ -728,6 +728,7 @@ struct DashboardView: View {
   @ObservedObject var config: ConfigStore
   @ObservedObject var modelStats: ModelStats
   @ObservedObject var bench: BenchmarkEngine
+  @ObservedObject var coding: CodingBenchEngine
   @ObservedObject var navigation: DashboardNavigation
   @ObservedObject var callers: CallerMonitor
   /// The scrub instant shared by every chart in the Live tab.
@@ -741,7 +742,7 @@ struct DashboardView: View {
 
   init(
     stats: StatsModel, process: SplashProcess, config: ConfigStore,
-    modelStats: ModelStats, bench: BenchmarkEngine,
+    modelStats: ModelStats, bench: BenchmarkEngine, coding: CodingBenchEngine,
     navigation: DashboardNavigation = DashboardNavigation(), callers: CallerMonitor
   ) {
     self.stats = stats
@@ -749,6 +750,7 @@ struct DashboardView: View {
     self.config = config
     self.modelStats = modelStats
     self.bench = bench
+    self.coding = coding
     self.navigation = navigation
     self.callers = callers
   }
@@ -760,7 +762,7 @@ struct DashboardView: View {
       switch navigation.selectedTab {
       case 0: live
       case 1: metrics
-      case 2: StatsView(stats: modelStats, bench: bench)
+      case 2: StatsView(stats: modelStats, bench: bench, config: config, coding: coding)
       case 3: LogsView()
       case 4: SettingsView(config: config, process: process, stats: stats, onClose: nil)
       case 5: InfoView(config: config, process: process, stats: stats)
