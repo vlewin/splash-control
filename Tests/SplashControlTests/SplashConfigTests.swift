@@ -646,6 +646,8 @@ func loraAdapterGating() {
   let args = SplashProcess.buildLaunchArgs(cfg, supports: ["--lora"])
   #expect(args.contains("--lora"))
   #expect(args.contains(dir))
+  // Exactly once: a duplicated flag reaches strict parse_args twice.
+  #expect(args.filter { $0 == "--lora" }.count == 1)
 }
 
 @Test("lora adapter: stored per model, adopted from the listener argv")

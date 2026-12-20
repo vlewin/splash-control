@@ -716,12 +716,6 @@ final class SplashProcess: ObservableObject {
     if let dir = Self.sanitizedLoRA(cfg.loraAdapter), supports.contains("--lora") {
       args += ["--lora", dir]
     }
-    // A LoRA adapter is applied at runtime, so a missing folder is the only
-    // thing worth guarding: upstream refuses it at startup under strict
-    // parse_args, which is a crash-loop rather than a warning.
-    if let dir = Self.sanitizedLoRA(cfg.loraAdapter), supports.contains("--lora") {
-      args += ["--lora", dir]
-    }
     if let mcr = cfg.maxConcurrentRequests,
       SplashConfig.maxConcurrentRequestsRange.contains(mcr),
       supports.contains("--max-concurrent-requests")
