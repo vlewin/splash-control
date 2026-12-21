@@ -487,7 +487,7 @@ struct CodingBenchView: View {
         set: { newAgent in
           config.config.codingAgent = newAgent
           // Keep the stored effort when the new agent accepts it, else its default;
-          // omitting agents (opencode-v2/custom) keep the stored value untouched.
+          // omitting agents (custom) keep the stored value untouched.
           if let resolved = CodingBenchEffort.resolve(config.config.codingEffort, for: newAgent) {
             config.config.codingEffort = resolved
           }

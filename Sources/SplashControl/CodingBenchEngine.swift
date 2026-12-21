@@ -223,7 +223,7 @@ final class CodingBenchEngine: ObservableObject {
     ]
     for task in suite.tasks { args += ["-i", task] }
     // Reasoning effort is per-agent: agents without a Harbor menu
-    // (opencode-v2, custom) omit --effort entirely.
+    // (custom) omit --effort entirely.
     args += CodingBenchEffort.arguments(effort, for: agent)
     // The model client's home decides the address: terminus-2 calls the
     // endpoint from Harbor's host process, where host.docker.internal does

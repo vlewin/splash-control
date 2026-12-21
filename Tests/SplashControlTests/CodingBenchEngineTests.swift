@@ -89,7 +89,7 @@ private func record(
   #expect(effortArgs(agent: "terminus-2", effort: "high") == ["--effort", "high"])
   #expect(effortArgs(agent: "claude-code", effort: "none") == ["--effort", "low"])
   #expect(effortArgs(agent: "pi", effort: "off") == ["--effort", "off"])
-  #expect(effortArgs(agent: "opencode-v2", effort: "high") == [])
+  #expect(effortArgs(agent: "opencode-v2", effort: "high") == ["--effort", "high"])
   #expect(effortArgs(agent: "custom-agent", effort: "high") == [])
 }
 

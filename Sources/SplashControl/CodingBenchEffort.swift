@@ -8,6 +8,8 @@ enum CodingBenchEffort {
     "claude-code": ["low", "medium", "high", "xhigh", "max"],
     "codex": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
     "mini-swe-agent": ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+    // OpenCode 2.x model variant (`provider/model#high`); sends reasoning_effort.
+    "opencode-v2": ["low", "medium", "high"],
     "pi": ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
   ]
 
