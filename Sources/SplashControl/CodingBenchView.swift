@@ -30,6 +30,12 @@ struct CodingBenchView: View {
   /// server override, and the server returns to its normal setting afterwards.
   @State private var benchAdapter: String = ""
 
+  /// True while the fresh-start server prepare runs after a Run click: the
+  /// Run button is disabled and shows a spinner, so repeat clicks cannot
+  /// stack server restarts. Cleared when the prepare returns, success or
+  /// failure.
+  @State private var isPreparing = false
+
   private var f: ScaledFont { ScaledFont(s: uiScale) }
 
   private var statusColWidth: CGFloat { 64 * uiScale }
@@ -187,6 +193,9 @@ struct CodingBenchView: View {
   }
 
   private func startRun() {
+    // The fresh path restarts the server (~15 s) with no other feedback;
+    // this guard backs the disabled button up against repeat clicks.
+    guard !isPreparing else { return }
     // A picked adapter only takes effect on a server restart, so it forces
     // the fresh start regardless of the toggle — and so does a stored
     // everyday adapter: a no-adapter run must drop it.
@@ -196,7 +205,9 @@ struct CodingBenchView: View {
       return
     }
     let prepare = prepareFreshServer
+    isPreparing = true
     Task { @MainActor in
+      defer { isPreparing = false }
       if let prepare, !(await prepare(benchAdapter.isEmpty ? nil : benchAdapter)) { return }
       startEngineRun(freshStart: true)
     }
@@ -324,6 +335,28 @@ struct CodingBenchView: View {
     return n == 1 ? "Run 1 Task" : "Run \(n) Tasks"
   }
 
+  /// The prominent Run button (setup card and finished-results header). While
+  /// a fresh-start prepare is in flight it shows a spinner + "Restarting
+  /// server…" and is disabled, so repeat clicks cannot stack restarts.
+  private var runButton: some View {
+    Button {
+      startRun()
+    } label: {
+      if isPreparing {
+        HStack(spacing: 6) {
+          ProgressView()
+            .controlSize(.small)
+          Text("Restarting server…")
+        }
+      } else {
+        Label(runButtonLabel, systemImage: "play.fill")
+      }
+    }
+    .buttonStyle(.borderedProminent)
+    .tint(.blue)
+    .disabled(!engine.preflight.ready || isPreparing)
+  }
+
   private var setupCard: some View {
     card {
       VStack(alignment: .leading, spacing: 10) {
@@ -375,14 +408,12 @@ struct CodingBenchView: View {
             Label("Open jobs folder", systemImage: "folder")
           }
           .buttonStyle(.bordered)
-          Button {
-            startRun()
-          } label: {
-            Label(runButtonLabel, systemImage: "play.fill")
-          }
-          .buttonStyle(.borderedProminent)
-          .tint(.blue)
-          .disabled(!engine.preflight.ready)
+          runButton
+        }
+        if isPreparing {
+          Text("Fresh server: clearing the prefix cache · the run starts when the server is ready")
+            .font(f(size: 11))
+            .foregroundStyle(.secondary)
         }
       }
     }
@@ -872,14 +903,7 @@ struct CodingBenchView: View {
             .help(copiedPath ? "Copied" : "Copy the job folder path")
             .accessibilityLabel(copiedPath ? "Job folder path copied" : "Copy job folder path")
           }
-          Button {
-            startRun()
-          } label: {
-            Label(runButtonLabel, systemImage: "play.fill")
-          }
-          .buttonStyle(.borderedProminent)
-          .tint(.blue)
-          .disabled(!engine.preflight.ready)
+          runButton
         }
         if let reason = engine.preflight.blockedReason { warnBox(reason) }
         heroRow(record)
