@@ -78,6 +78,20 @@ Hygiene (public repo):
 
 ## Output
 
+Write the full review to `issues/reviews/<branch>-<lens>.md` (gitignored, so it
+stays local; create the folder if missing; `<lens>` is the reviewer's focus,
+e.g. `correctness`, `design`, `docs`, or `full`). Overwrite on re-review. The
+file holds every finding with file:line on the reviewed SHA, a concrete
+failure scenario, and severity (🔴 Blocker / 🟡 Major / 🟢 Nit), plus the files
+checked. The final message is a **summary only**: verdict, counts per
+severity, one line per Blocker/Major, and the file path. Never paste the whole
+review into the message, never end without the file written.
+
+Multi-reviewer (EGM) runs: one fresh reviewer per lens, same SHA, read-only,
+no `make` in a shared checkout. The orchestrator verifies each Blocker/Major
+against the code before relaying it and writes the merged report to
+`issues/reviews/<branch>-summary.md`.
+
 Verdict first: ready / ready-with-nits / not-ready. Then per-group pass/fail
 with evidence (gate output, test name, screenshot, probe). File nits as
 follow-ups, never silently expand the PR. End with the expected release class.

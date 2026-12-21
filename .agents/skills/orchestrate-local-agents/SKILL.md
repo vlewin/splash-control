@@ -44,6 +44,10 @@ long threads, and repeat expensive checks. Design every task for that.
    selected-not-in-list.
 12. Report: 3–5 lines (what changed, gate output, open risk).
 
+- Review briefs: name the lens and the SHA, require the report file
+  `issues/reviews/<branch>-<lens>.md` and a summary-only final message
+  (pull-request-review skill, Output).
+
 ## 3. Who verifies what
 - Agent: builds, targeted tests (`make test-bench`), `make app`.
 - Orchestrator, after every task: `make verify` once, `make reload-ui`,
