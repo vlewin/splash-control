@@ -145,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // on its own no longer restarts: it is a pending change in the
             // restart bar, applied by the next restart or start.
             switch self.process.state {
-            case .running, .starting:
+            case .running, .starting, .restarting:
               if spawnFlags != self.lastRestartedCache {
                 SplashLog.shared.log(
                   "cache_flags_change restart persistent=\(cfg.persistentCache) "

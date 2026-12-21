@@ -166,6 +166,24 @@ lint_check "tray SSD tier does not double-count KV bytes" \
 lint_check "formRow control slot holds one control (no VStack)" \
     "awk '/formRow\\(/ { window = 12; next } window > 0 { window--; if (/VStack\\(alignment: \\.trailing/) exit 1 }' '$SETTINGS'"
 
+# 16. The restart bar matches a row to a change by flag, never by row title
+#     (§2.6 shape 11): title matching silently dropped the dot on "Enable Loop
+#     Adapter" (label "Loop Adapter") and "Compute Mode". Every flag the bar can
+#     report must appear in a `flags: [...]` array of the Settings row that
+#     edits it. --max-memory is edited by the Memory Budget slider (shape 8),
+#     not a row, so it has no dot to drop.
+labelled_flags=$(sed -n '/private static let labels/,/^  \]/p' \
+    Sources/SplashControl/PendingRestart.swift | grep -oE '"--[a-z-]+"' | tr -d '"' \
+    | grep -v '^--max-memory$')
+row_flags=$(tr '\n' ' ' < "$SETTINGS" | grep -oE 'flags: \[[^]]*\]')
+unowned_flags=""
+for flag in $labelled_flags; do
+    printf '%s' "$row_flags" | grep -q "\"$flag\"" || unowned_flags="$unowned_flags $flag"
+done
+[ -z "$unowned_flags" ] || echo "     unowned flags:$unowned_flags"
+lint_check "restart bar: every labelled flag is owned by a Settings row" \
+    "[ -z '$unowned_flags' ]"
+
 if [ "$lint_failures" -ne 0 ]; then
     echo ""
     echo "$lint_failures layout safety lint(s) FAILED. Aborting."

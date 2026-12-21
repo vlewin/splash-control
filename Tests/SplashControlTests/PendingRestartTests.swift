@@ -14,31 +14,35 @@ func pendingRestartValueChange() {
   let saved = ["serve", "--max-context", "128K"]
   let running = ["serve", "--max-context", "256K"]
   let changes = PendingRestart.changes(saved: saved, running: running)
-  #expect(changes == [
-    .init(flag: "--max-context", label: "Context Window", running: "256K", saved: "128K")
-  ])
+  #expect(
+    changes == [
+      .init(flag: "--max-context", label: "Context Window", running: "256K", saved: "128K")
+    ])
 }
 
 @Test("PendingRestart: reports a boolean toggle as on or absent")
 func pendingRestartBooleanToggle() {
   let saved = ["serve", "--language-only"]
   let running = ["serve"]
-  #expect(PendingRestart.changes(saved: saved, running: running) == [
-    .init(flag: "--language-only", label: "Language Only", running: nil, saved: "on")
-  ])
-  #expect(PendingRestart.changes(saved: running, running: saved) == [
-    .init(flag: "--language-only", label: "Language Only", running: "on", saved: nil)
-  ])
+  #expect(
+    PendingRestart.changes(saved: saved, running: running) == [
+      .init(flag: "--language-only", label: "Language Only", running: nil, saved: "on")
+    ])
+  #expect(
+    PendingRestart.changes(saved: running, running: saved) == [
+      .init(flag: "--language-only", label: "Language Only", running: "on", saved: nil)
+    ])
 }
 
 @Test("PendingRestart: reports flags present on only one side")
 func pendingRestartOneSidedFlag() {
   let saved = ["serve", "--max-memory", "48G"]
   let running = ["serve", "--gpu-share", "80"]
-  #expect(PendingRestart.changes(saved: saved, running: running) == [
-    .init(flag: "--max-memory", label: "Max Memory", running: nil, saved: "48G"),
-    .init(flag: "--gpu-share", label: "GPU Share", running: "80", saved: nil),
-  ])
+  #expect(
+    PendingRestart.changes(saved: saved, running: running) == [
+      .init(flag: "--max-memory", label: "Max Memory", running: nil, saved: "48G"),
+      .init(flag: "--gpu-share", label: "GPU Share", running: "80", saved: nil),
+    ])
 }
 
 @Test("PendingRestart: ignores model directory and port, but not the model")
@@ -52,9 +56,10 @@ func pendingRestartIgnoresImmediateFlags() {
 func pendingRestartModelChange() {
   let saved = ["serve", "--model", "b/new", "--port", "8000"]
   let running = ["serve", "--model", "a/old", "--port", "8000"]
-  #expect(PendingRestart.changes(saved: saved, running: running) == [
-    .init(flag: "--model", label: "Model", running: "a/old", saved: "b/new")
-  ])
+  #expect(
+    PendingRestart.changes(saved: saved, running: running) == [
+      .init(flag: "--model", label: "Model", running: "a/old", saved: "b/new")
+    ])
   #expect(PendingRestart.changes(saved: running, running: running).isEmpty)
 }
 
@@ -70,9 +75,10 @@ func pendingRestartRunningModel() {
 func pendingRestartOrder() {
   let saved = ["serve", "--max-context", "128K", "--language-only"]
   let running = ["serve", "--gpu-share", "80", "--max-context", "256K"]
-  #expect(PendingRestart.changes(saved: saved, running: running).map(\.flag) == [
-    "--max-context", "--language-only", "--gpu-share",
-  ])
+  #expect(
+    PendingRestart.changes(saved: saved, running: running).map(\.flag) == [
+      "--max-context", "--language-only", "--gpu-share",
+    ])
 }
 
 @Test("PendingRestart: summarizes singular and plural change counts")
@@ -94,7 +100,9 @@ func pendingRestartDiscarded() {
 
   let discarded = PendingRestart.discarded(
     config: config,
-    running: ["serve", "--model", "b/running", "--model-dir", "/models/running", "--max-context", "256K"]
+    running: [
+      "serve", "--model", "b/running", "--model-dir", "/models/running", "--max-context", "256K",
+    ]
   )
 
   #expect(discarded.maxContext == "256K")
@@ -102,20 +110,47 @@ func pendingRestartDiscarded() {
   #expect(discarded.modelDir == "/models/saved")
 }
 
+@Test("PendingRestart: repeated running-only flags merge into one change")
+func pendingRestartRunningOnlyRepeated() {
+  let changes = PendingRestart.changes(
+    saved: ["serve"], running: ["serve", "--allowed-host", "b", "--allowed-host", "a"])
+  #expect(
+    changes == [
+      .init(flag: "--allowed-host", label: "Allowed Hosts", running: "a, b", saved: nil)
+    ])
+}
+
+@Test("PendingRestart: a model-dir-only running argv has no Model change to discard")
+func pendingRestartModelDirOnlyRunning() {
+  var config = SplashConfig()
+  config.model = "a/saved"
+  let running = ["serve", "--model-dir", "/models/running"]
+  #expect(
+    PendingRestart.changes(saved: ["serve", "--model", "a/saved"], running: running).isEmpty)
+
+  // Discard cannot name a running model, so it keeps the saved id — and the
+  // Model change must not survive it.
+  let discarded = PendingRestart.discarded(config: config, running: running)
+  #expect(discarded.model == "a/saved")
+  let after = PendingRestart.changes(
+    saved: SplashProcess.buildLaunchArgs(discarded), running: running)
+  #expect(!after.contains { $0.flag == "--model" })
+}
+
 @Test("PendingRestart: 262144 and 256K are the same value")
 func pendingRestartNormalized() {
-    #expect(
-      PendingRestart.changes(
-        saved: ["--max-context", "256K", "--max-memory", "48G"],
-        running: ["--max-context", "262144", "--max-memory", "48G"]
-      ).isEmpty)
-  }
+  #expect(
+    PendingRestart.changes(
+      saved: ["--max-context", "256K", "--max-memory", "48G"],
+      running: ["--max-context", "262144", "--max-memory", "48G"]
+    ).isEmpty)
+}
 
 @Test("PendingRestart: repeated flags compare every value")
 func pendingRestartRepeatedFlags() {
-    let c = PendingRestart.changes(
-      saved: ["--allowed-host", "a", "--allowed-host", "b"],
-      running: ["--allowed-host", "a", "--allowed-host", "c"])
-    #expect(c.map(\.label) == ["Allowed Hosts"])
-    #expect(c.first?.running == "a, c")
-  }
+  let c = PendingRestart.changes(
+    saved: ["--allowed-host", "a", "--allowed-host", "b"],
+    running: ["--allowed-host", "a", "--allowed-host", "c"])
+  #expect(c.map(\.label) == ["Allowed Hosts"])
+  #expect(c.first?.running == "a, c")
+}

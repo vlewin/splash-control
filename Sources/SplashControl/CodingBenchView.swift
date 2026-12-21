@@ -531,13 +531,10 @@ struct CodingBenchView: View {
   }
 
   private var modelMenu: some View {
-    var models = ModelCatalog.sortedByDisplayName(ModelCatalog.selectable())
-    // Union in the configured id (DESIGN.md § 2.11.4): never an empty menu.
-    if !models.contains(config.config.model) { models.insert(config.config.model, at: 0) }
-    return SelectField(
+    SelectField(
       selection: Binding(
         get: { config.config.model }, set: { config.setModel($0) }),
-      options: models.map { (label: ModelCatalog.displayName(for: $0), value: $0) },
+      options: ModelCatalog.menuOptions(selected: config.config.model),
       width: .xl)
   }
 

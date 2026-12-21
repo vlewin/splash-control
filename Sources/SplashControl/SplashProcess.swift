@@ -1132,7 +1132,10 @@ final class SplashProcess: ObservableObject {
       SplashLog.shared.log(
         "startup_start model=\(config.model) binary=\(binary) port=\(config.port) PATH=\(pathDirs.count) dirs"
       )
-      self.state = .starting
+      // A restart keeps its own state: `performRestart` sets `.restarting` and
+      // calls `start()`, which used to overwrite it with `.starting` — the
+      // restart bar and the tray then said "Starting" for a restart.
+      self.state = self.state == .restarting ? .restarting : .starting
       appendConsole(["$ \(binary) \(args.joined(separator: " "))"])
     } catch {
       self.state = .failed("Could not launch splash: \(error.localizedDescription)")
@@ -1421,6 +1424,7 @@ final class SplashProcess: ObservableObject {
         // Only fall back to stopped if we never launched it ourselves.
         if case .running = state { state = .stopped }
         if case .starting = state { state = .stopped }
+        if case .restarting = state { state = .stopped }
       }
     }
   }

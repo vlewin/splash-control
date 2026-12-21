@@ -220,12 +220,16 @@ Form cards follow the approved two-column row pattern (drawn in
   cards, every sub-tab, only while saved server flags differ from the running
   argv: "⚠ N changes need a restart — <labels>" + Discard + Restart Server
   (⌘R); changed rows get an orange dot after the label and a
-  "Running: <value> · " caption prefix (docs/mockups/restart-bar.html); a Model
+  "Running: <value> · " caption prefix (docs/mockups/restart-bar.html); rows
+  match changes by the flag they write, never by row title; a Model
   pick in Settings is a pending change too (Discard restores the running model
-  + its profile; tray/Live switch immediately); while restarting the buttons
-  are hidden, only spinner + "Restarting… loading <model>"; while a Coding run
+  + its profile; tray/Live switch immediately); while loading the buttons
+  are hidden, showing spinner + "Starting… loading <model>" on a first start
+  and "Restarting… loading <model>" on a restart; while a Coding run
   holds its LoRA override the buttons are hidden too, "⚠ Coding run active ·
-  changes apply after it ends".
+  changes apply after it ends". The Port field is not a pending change: the
+  app's poll follows the port field immediately, so the running server stops
+  answering before the bar could report the difference.
 
   The control slot holds one control (plus shape-7 button) — never a stacked
   block; the label centres on the control line.

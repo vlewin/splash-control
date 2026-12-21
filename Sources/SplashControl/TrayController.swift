@@ -688,7 +688,7 @@ final class TrayController: NSObject, NSMenuDelegate {
     // value up (issue #8). Stopped means the next start takes it.
     config.config.maxContext = value
     switch process.state {
-    case .running, .starting:
+    case .running, .starting, .restarting:
       let serving = stats.latest?.instance?.model
       Task { [weak self] in
         await self?.process.hardRestart(serving: serving, force: true)
