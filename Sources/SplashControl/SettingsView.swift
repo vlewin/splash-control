@@ -361,9 +361,8 @@ struct SettingsView: View {
     if SplashProcess.sanitizedLoRA(raw) == nil { return "Folder does not exist — not passed" }
     if !process.launchArgs.contains("--lora") { return "Passed only on splash 1.8.1+" }
     // argparse takes the last value, so the extraArgs copy silently wins over Settings.
-    if (config.config.extraArgs ?? "").split { $0.isWhitespace }.contains { token in
-      token == "--lora" || token.hasPrefix("--lora=")
-    } {
+    let extra = (config.config.extraArgs ?? "").split(whereSeparator: \.isWhitespace)
+    if extra.contains(where: { $0 == "--lora" || $0.hasPrefix("--lora=") }) {
       return "Also set in Extra Serve Args — that path wins; remove it there"
     }
     return nil
