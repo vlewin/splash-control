@@ -17,6 +17,16 @@ swap, a spacing tweak, a one-line label. Say in the report that the
 mockup loop was skipped. Everything with a real design choice goes through
 the loop, even if the user frames it as small — framing is not evidence.
 
+## Small changes: inline preview
+
+A change confined to one row, tile, caption, bar state or button behaviour
+does not need a mockup file: render an inline HTML preview in chat (before/
+after, or each state side by side, in the user's current appearance, with
+explicit text colors) and wait for approval. New screens, new shapes and
+pattern changes still get the full loop and a file in `docs/mockups/`. When
+an approved inline preview contradicts a mockup file or DESIGN.md, update
+those to match before building.
+
 ## Process
 
 ### 1. Ground in reality
