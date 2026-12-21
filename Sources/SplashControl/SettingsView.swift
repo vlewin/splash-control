@@ -360,6 +360,12 @@ struct SettingsView: View {
     guard let raw = config.config.loraAdapter, !raw.isEmpty else { return nil }
     if SplashProcess.sanitizedLoRA(raw) == nil { return "Folder does not exist — not passed" }
     if !process.launchArgs.contains("--lora") { return "Passed only on splash 1.8.1+" }
+    // argparse takes the last value, so the extraArgs copy silently wins over Settings.
+    if (config.config.extraArgs ?? "").split { $0.isWhitespace }.contains { token in
+      token == "--lora" || token.hasPrefix("--lora=")
+    } {
+      return "Also set in Extra Serve Args — that path wins; remove it there"
+    }
     return nil
   }
 
@@ -1327,7 +1333,7 @@ struct SettingsView: View {
           "Blank · the model's own weights",
           warning: loraAdapterWarning,
           help:
-            "A local PEFT LoRA adapter folder, passed as --lora (splash 1.8.1+): applied at runtime without changing the model's weights. Stored per model, so switching models never passes an adapter to a target it was not trained on. Takes effect after Restart Server (⌘R)."
+            "A local PEFT LoRA adapter folder, passed as --lora (splash 1.8.1+): applied at runtime without changing the model's weights. Stored per model, so switching models never passes an adapter to a target it was not trained on. Takes effect after Restart Server (⌘R). Remove any --lora from Extra Serve Args to avoid a second path."
         ) {
           IconField(
             placeholder: "Adapter folder",

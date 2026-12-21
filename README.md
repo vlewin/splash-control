@@ -24,7 +24,7 @@ Native macOS menu-bar controller and real-time telemetry dashboard for the [Spla
 
 ## Overview
 
-**Splash Control** is a lightweight macOS menu-bar companion for [IncoAI's Splash](https://github.com/incoai/splash) runtime. It manages the local `splash serve` engine on `127.0.0.1:8000`, watches engine state via `/status`, switches models in one click, and shows a 6-tab telemetry dashboard.
+**Splash Control** is a lightweight macOS menu-bar companion for [IncoAI's Splash](https://github.com/incoai/splash) runtime. It manages the local `splash serve` engine (on `127.0.0.1:8000` by default; the port and bind scope are configurable), watches engine state via `/status`, switches models in one click, and shows a 7-tab telemetry dashboard.
 
 Built with SwiftUI, AppKit, and Apple Charts. No external packages.
 
@@ -57,7 +57,7 @@ The menu-bar item is a status light **and** a control surface:
 - **Automatic Binary Resolution**: Finds the `splash` executable automatically across Apple Silicon (`/opt/homebrew/bin/splash`), Intel (`/usr/local/bin/splash`), `PATH`, or custom overrides.
 - **Graceful Lifecycle**: Managed start, stop, SIGTERM escalation, port collision detection, and seamless adoption of externally started server processes.
 
-### 📊 6-Tab Telemetry Dashboard
+### 📊 7-Tab Telemetry Dashboard
 
 The dashboard window dynamically adjusts its height per tab to fit its components without awkward blank space.
 
@@ -181,7 +181,7 @@ make check
 
 ## Client Integration
 
-Splash Control serves an OpenAI-compatible API on `http://127.0.0.1:8000/v1`
+Splash Control serves an OpenAI-compatible API on `http://127.0.0.1:8000/v1` by default (the port and bind scope are configurable)
 for coding assistants and local LLM clients. One concept explains every
 setup failure: **the server accepts a single model id, the one it loaded,
 and nothing else.** A request naming anything else fails with

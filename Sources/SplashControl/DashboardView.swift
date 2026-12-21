@@ -775,7 +775,7 @@ struct DashboardView: View {
     // over a list that is briefly empty while the next channel is read), so on
     // the switch the hosting controller recomputed the fitting size from the
     // header + footer alone and shrank the window to ~150 pt, leaving three log
-    // rows. One pin here covers all five tabs and any future sixth.
+    // rows. One pin here covers all seven tabs.
     //
     // 380, not 560: the window no longer stays at full screen height, so the
     // floor only has to clear the shortest tab (`AppDelegate.tabHeights`).

@@ -471,7 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// Window height per tab, in points, keyed by the same tag the `Picker` uses
   /// (`DashboardView`): 0 Live, 1 Metrics, 2 Statistics, 3 Logs, 4 Settings,
-  /// 5 Info. `resizeDashboard` applies the entry on every switch.
+  /// 5 Info, 6 Clients. `resizeDashboard` applies the entry on every switch.
   ///
   /// Typed numbers rather than a measured fit, because nothing here has an
   /// intrinsic height to measure against: every tab body is a `ScrollView` (and

@@ -716,12 +716,6 @@ final class SplashProcess: ObservableObject {
     if let dir = Self.sanitizedLoRA(cfg.loraAdapter), supports.contains("--lora") {
       args += ["--lora", dir]
     }
-    // A LoRA adapter is applied at runtime, so a missing folder is the only
-    // thing worth guarding: upstream refuses it at startup under strict
-    // parse_args, which is a crash-loop rather than a warning.
-    if let dir = Self.sanitizedLoRA(cfg.loraAdapter), supports.contains("--lora") {
-      args += ["--lora", dir]
-    }
     if let mcr = cfg.maxConcurrentRequests,
       SplashConfig.maxConcurrentRequestsRange.contains(mcr),
       supports.contains("--max-concurrent-requests")
@@ -794,7 +788,7 @@ final class SplashProcess: ObservableObject {
     {
       args += ["--default-reasoning-effort", e]
     }
-    // Bare flag == on and works on 1.8.0 and 1.8.1; the value form is 1.8.1+.
+    // Bare flag == on (splash 1.7.8+); the value form is 1.8.1+.
     if cfg.strictThinking == "on", supports.contains("--strict-thinking") {
       args += ["--strict-thinking"]
     } else if cfg.strictThinking == "auto", supports.contains("--strict-thinking"),

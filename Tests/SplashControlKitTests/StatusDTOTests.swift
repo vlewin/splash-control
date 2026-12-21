@@ -309,11 +309,25 @@ func status177FixtureHasNo181Keys() throws {
   #expect(s.streamedTable?.decode?.readStages == nil)
 }
 
+@Test("1.9.0 fixture decodes on the schema-8 DTO")
+func status190FixtureDecodes() throws {
+  let s = try JSONDecoder().decode(StatusDTO.self, from: try fixture("status_schema8_1_9_0.json"))
+  #expect(s.ready == true)
+  #expect(s.scheduler?.decodeBatches != nil)
+  // Table-driven in Status.cpp, so a per-literal grep reads it as gone; it is not.
+  #expect(s.warmup?.memoryLimitedSteps != nil)
+  #expect(s.streamedTable?.fileCache == nil)
+}
+
 @Test("a non-null streamed_table.file_cache decodes its four counters")
 func fileCacheDecodesWhenPresent() throws {
-  let json = #"{"streamed_table":{"file_cache":{"bytes":1,"cached":2,"samples":3,"drops":4}}}"#
+  // Wire shape from runtime/model/WeightSource.hpp: `cached` is a bool.
+  // Decoding it as UInt64 throws and loses the whole /status payload (issue #97).
+  let json =
+    #"{"streamed_table":{"file_cache":{"bytes":12800286720,"cached":true,"samples":1235,"drops":0}}}"#
   let s = try JSONDecoder().decode(StatusDTO.self, from: Data(json.utf8))
-  #expect(s.streamedTable?.fileCache?.bytes == 1)
-  #expect(s.streamedTable?.fileCache?.samples == 3)
-  #expect(s.streamedTable?.fileCache?.drops == 4)
+  #expect(s.streamedTable?.fileCache?.bytes == 12800286720)
+  #expect(s.streamedTable?.fileCache?.cached == true)
+  #expect(s.streamedTable?.fileCache?.samples == 1235)
+  #expect(s.streamedTable?.fileCache?.drops == 0)
 }
