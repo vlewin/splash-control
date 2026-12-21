@@ -13,8 +13,8 @@ import SwiftUI
 /// - App: Login/launch/quit/sleep lifecycle and menu bar / polling preferences.
 /// - CLI: Splash executable override, raw Extra Serve Args, and live command.
 ///
-/// Every row adheres to the consistent macOS form pattern:
-/// Title and human-readable explanation on the left, right-aligned control on the right.
+/// Every row goes through `FormRow` (DESIGN.md § 2.6): a fixed label column,
+/// the control leading-aligned beside it, and the explanation caption under it.
 struct SettingsView: View {
   @Environment(\.uiScale) private var uiScale
   private var f: ScaledFont { ScaledFont(s: uiScale) }
@@ -42,74 +42,115 @@ struct SettingsView: View {
   @State private var envFocused = false
   @State private var hostsFocused = false
   @State private var modelIdDraft: String = ""
+  /// True while the Model row's "Other Hub id…" field is open; the pop-up then
+  /// shows the sentinel instead of a model. Hidden after a commit or a listed pick.
+  @State private var showOtherHubId = false
   /// True while the Idle Release field is open for a value outside the rows.
   /// Picking "Custom…" must not write a made-up duration, so the reveal lives
   /// here rather than in the config.
   @State private var idleEditingCustom = false
-  @FocusState private var modelIdFocused: Bool
+  /// The LoRA caption's "Harness adapters…" link opens the catalog sheet
+  /// (docs/mockups/lora-adapters.html state 1).
+  @State private var showLoRACatalog = false
 
   // Effective server defaults, shown in inline placeholders.
   private let defMaxRequestSize = "128M"  // server default
 
   var body: some View {
-    ScrollView {
-      VStack(spacing: 12) {
-        // Nested Sub-Navigation (DESIGN.md § 2.1)
-        FixedSegmented(
-          width: 580, titles: SettingsSubTab.allCases.map(\.rawValue),
-          values: SettingsSubTab.allCases, selection: $subTab
-        )
-        .fixedSize()
-        .padding(.top, 4)
+    VStack(spacing: 12) {
+      // Nested Sub-Navigation (DESIGN.md § 2.1)
+      FixedSegmented(
+        width: 580, titles: SettingsSubTab.allCases.map(\.rawValue),
+        values: SettingsSubTab.allCases, selection: $subTab
+      )
+      .fixedSize()
+      .padding(.top, 4)
 
-        switch subTab {
-        case .memory:
-          MemoryBudgetBar(config: config, stats: stats, process: process) { s in
-            contextRow(s)
-            lanesRow(s)
-            kvFormatRow(s)
+      ScrollView {
+        VStack(spacing: 12) {
+          switch subTab {
+          case .memory:
+            MemoryBudgetBar(config: config, stats: stats, process: process) { s in
+              // Hairline after the hub's summary block (§2.6 shapes 8/10).
+              Divider().opacity(0.4)
+              contextRow(s)
+              lanesRow(s)
+              kvFormatRow(s)
+            }
+            memoryCard
+          case .compute:
+            computeCard
+          case .storage:
+            ssdCacheCard
+          case .network:
+            networkCard
+          case .model:
+            ModelPresetsCard(config: config, stats: stats, process: process)
+            modelCard
+            streamingCard
+            if SplashConfig.isQwen4Family(config.config.model) {
+              loopCard
+            }
+          case .app:
+            lifecycleCard
+          case .cli:
+            cliCard
           }
-          memoryCard
-        case .compute:
-          computeCard
-        case .storage:
-          ssdCacheCard
-        case .network:
-          networkCard
-        case .model:
-          ModelPresetsCard(config: config, stats: stats, process: process)
-          modelCard
-          streamingCard
-          if SplashConfig.isQwen4Family(config.config.model) {
-            loopCard
-          }
-        case .app:
-          lifecycleCard
-        case .cli:
-          cliCard
-        }
 
-        HStack {
-          Spacer()
-          if let onClose {
-            Button("Close") { onClose() }
-              .keyboardShortcut(.defaultAction)
-              .controlSize(.small)
+          HStack {
+            Spacer()
+            if let onClose {
+              Button("Close") { onClose() }
+                .keyboardShortcut(.defaultAction)
+                .controlSize(.small)
+            }
           }
+          .padding(.top, 4)
         }
-        .padding(.top, 4)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+        .reportContentHeight("settings-\(subTab.rawValue)")
       }
-      .padding(16)
-      .reportContentHeight("settings-\(subTab.rawValue)")
+      .frame(minWidth: 760)
+      .scrollIndicators(.automatic)
+      .defaultScrollAnchor(.top)
+      // Shape 11 (§2.6): sticky restart bar above the cards on every sub-tab;
+      // renders nothing while no saved flag differs, and owns its own spacing
+      // (RestartBar), so a hidden bar reserves no space. No top content
+      // padding: the sub-tab row already sits 12 pt above the first card —
+      // the pre-bar gap.
+      .safeAreaBar(edge: .top, spacing: 0) {
+        RestartBar(config: config, stats: stats, process: process)
+      }
     }
     .frame(minWidth: 760)
-    .scrollIndicators(.automatic)
-    .defaultScrollAnchor(.top)
     .onAppear {
       PowerMode.invalidate()
       clearFieldFocus()
     }
     .onChange(of: subTab) { _, _ in clearFieldFocus() }
+    // Caption markdown links (FormRow) open here: splash://memory jumps to the
+    // Memory sub-tab, splash://lora-catalog opens the LoRA catalog sheet;
+    // everything else goes to the system.
+    .environment(
+      \.openURL,
+      OpenURLAction { url in
+        guard url.scheme == "splash" else { return .systemAction }
+        switch url.host {
+        case "memory":
+          subTab = .memory
+          return .handled
+        case "lora-catalog":
+          showLoRACatalog = true
+          return .handled
+        default:
+          return .systemAction
+        }
+      }
+    )
+    .sheet(isPresented: $showLoRACatalog) {
+      LoRACatalogSheet(modelId: config.config.model) { showLoRACatalog = false }
+    }
   }
 
   /// SwiftUI makes the first text field of a window its first responder, so a
@@ -150,37 +191,47 @@ struct SettingsView: View {
 
   // MARK: - Form Row Helpers
 
+  /// Saved-vs-running differences, only while the server runs and its argv is
+  /// known (restart bar, docs/mockups/restart-bar.html). Empty otherwise.
+  private var pendingChanges: [PendingRestart.Change] {
+    guard process.state == .running, let running = process.launchedArgs ?? process.adoptedArgs
+    else { return [] }
+    return PendingRestart.changes(saved: process.launchArgs, running: running)
+  }
+
   private func formRow<Control: View>(
     _ title: String,
     _ subtitle: String,
+    status: String? = nil,
     warning: String? = nil,
+    error: String? = nil,
     help: String? = nil,
     disabled: Bool = false,
-    @ViewBuilder control: () -> Control
+    @ViewBuilder control: @escaping () -> Control
   ) -> some View {
-    HStack(alignment: .center, spacing: 12) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title)
-          .font(f(.subheadline, .medium))
-          .lineLimit(1)
-        if let warning, !warning.isEmpty {
-          Label(warning, systemImage: "exclamationmark.triangle.fill")
-            .font(f(.caption))
-            .foregroundStyle(Color.orange)
-            .lineLimit(1)
-        } else {
-          Text(subtitle)
-            .font(f(.caption))
-            .foregroundStyle(.tertiary)
-            .lineLimit(1)
-        }
-      }
-      Spacer(minLength: 16)
+    FormRow(
+      title: title, subtitle: subtitle, status: rowStatus(title, status: status),
+      warning: warning, error: error,
+      changed: pendingChanges.contains { $0.label == title }
+    ) {
       control()
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
     .disabled(disabled)
     .modifier(OptionalHelp(text: help))
+  }
+
+  /// A changed row's status leads with what the server is running (§2.6
+  /// status-first); the API key's value is never shown, only set/none.
+  private func rowStatus(_ title: String, status: String?) -> String? {
+    guard let change = pendingChanges.first(where: { $0.label == title }) else { return status }
+    let prefix: String
+    if change.label == "API Key" {
+      prefix = "Running: \(change.running == nil ? "none" : "set")"
+    } else {
+      prefix = "Running: \(change.running ?? "none")"
+    }
+    guard let status, !status.isEmpty else { return prefix }
+    return prefix + " · " + status
   }
 
   private func toggleRow(
@@ -358,7 +409,8 @@ struct SettingsView: View {
 
   private var loraAdapterWarning: String? {
     guard let raw = config.config.loraAdapter, !raw.isEmpty else { return nil }
-    if SplashProcess.sanitizedLoRA(raw) == nil { return "Folder does not exist — not passed" }
+    // A missing folder is the caption's error line (LoRAAdapters.Status.missing);
+    // this only carries the flags that survive a valid folder.
     if !process.launchArgs.contains("--lora") { return "Passed only on splash 1.8.1+" }
     // argparse takes the last value, so the extraArgs copy silently wins over Settings.
     let extra = (config.config.extraArgs ?? "").split(whereSeparator: \.isWhitespace)
@@ -366,6 +418,115 @@ struct SettingsView: View {
       return "Also set in Extra Serve Args — that path wins; remove it there"
     }
     return nil
+  }
+
+  /// Sentinel for the "Choose folder…" entry: picking it opens the folder
+  /// panel instead of becoming the selection.
+  private static let loraChooseSentinel = "__choose__"
+
+  /// The pop-up's entries: None, the served model's family's installed
+  /// adapters, the stored folder when it is not one of them (never a blank
+  /// menu), then Choose folder….
+  private var loraAdapterOptions: [(label: String, value: String)] {
+    let stored = (config.config.loraAdapter ?? "").trimmingCharacters(in: .whitespaces)
+    let local = LoRAAdapters.localAdapters(forModel: config.config.model)
+    var options: [(label: String, value: String)] = [("None", "")]
+    for path in local {
+      options.append((label: (path as NSString).lastPathComponent, value: path))
+    }
+    if !stored.isEmpty, !local.contains(stored) {
+      let exists = FileManager.default.fileExists(
+        atPath: (stored as NSString).expandingTildeInPath)
+      let name = (stored as NSString).lastPathComponent
+      options.append((label: name + (exists ? "" : " (missing)"), value: stored))
+    }
+    options.append((label: "Choose folder…", value: Self.loraChooseSentinel))
+    return options
+  }
+
+  /// The pop-up plus the folder button beside it (docs/mockups/lora-adapters.html).
+  private var loraAdapterControl: some View {
+    HStack(spacing: 8) {
+      SelectField(
+        selection: Binding(
+          get: { (config.config.loraAdapter ?? "").trimmingCharacters(in: .whitespaces) },
+          set: { value in
+            // The sentinel only opens the panel; the selection stays where it was.
+            if value == Self.loraChooseSentinel {
+              chooseLoRAAdapter()
+            } else {
+              setLoRAAdapter(value.isEmpty ? nil : value)
+            }
+          }
+        ),
+        options: loraAdapterOptions,
+        width: .l
+      )
+      Button {
+        chooseLoRAAdapter()
+      } label: {
+        Image(systemName: "folder")
+          .foregroundStyle(.secondary)
+          .frame(width: 18 * uiScale, height: 18 * uiScale)
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Choose a LoRA adapter folder")
+    }
+  }
+
+  /// The caption under the row: what splash does with the saved folder, and
+  /// the catalog link wherever this model's family has published adapters.
+  /// A saved-vs-running mismatch is the restart bar's job now (shape 11).
+  private var loraCaption: String {
+    let catalog = "[Harness adapters…](splash://lora-catalog)"
+    switch LoRAAdapters.status(
+      adapterDir: config.config.loraAdapter, modelId: config.config.model)
+    {
+    case .none:
+      return LoRAAdapters.catalogFamily(forModel: config.config.model) != nil
+        ? "Run with the model's own weights · " + catalog
+        : "Run with the model's own weights · no published harness adapters for this family"
+    case .matches(let base):
+      return "Matches \(base) · applied after Restart Server (⌘R) · " + catalog
+    case .fineTune(let base):
+      return "Trained on \(base) · applied after Restart Server (⌘R) · " + catalog
+    case .mismatch(let base):
+      return "Trained on \(base) · " + catalog
+    case .missing:
+      let path = config.config.loraAdapter ?? ""
+      return "Saved: \((path as NSString).abbreviatingWithTildeInPath) · " + catalog
+    case .unknown:
+      return "PEFT adapter folder passed to --lora · applied after Restart Server (⌘R)"
+    }
+  }
+
+  private var loraError: String? {
+    switch LoRAAdapters.status(
+      adapterDir: config.config.loraAdapter, modelId: config.config.model)
+    {
+    case .mismatch(let base):
+      return
+        "Adapter base \(base) does not match this model — splash refuses to start (adapter shape check)"
+    case .missing:
+      return "Folder does not exist — not passed to the server"
+    default:
+      return nil
+    }
+  }
+
+  private var loraFineTuneWarning: String? {
+    if case .fineTune = LoRAAdapters.status(
+      adapterDir: config.config.loraAdapter, modelId: config.config.model)
+    {
+      return "Adapters were trained on the base model; on a fine-tune results may differ"
+    }
+    return nil
+  }
+
+  /// The row's warning line: the flag warnings, then the fine-tune notice.
+  private var loraWarnings: String? {
+    let lines = [loraAdapterWarning, loraFineTuneWarning].compactMap { $0 }
+    return lines.isEmpty ? nil : lines.joined(separator: " · ")
   }
 
   private var hasAPIKey: Bool {
@@ -496,37 +657,29 @@ struct SettingsView: View {
       ? (ctxVerdict?.text ?? "Maximum token limit per request · Auto = engine decides")
       : ""
     return formRow(
-      "Context Window", ctxSubtitle, warning: ctxWarning,
+      "Context Window", ctxSubtitle, status: contextVerdict(s), warning: ctxWarning,
       help:
         "The enforced context window. Keep it equal to what your client caps at, or a request is rejected before it reaches the engine. Auto lets the engine decide; 256K is the model's native window, and the rows above it (512K, 1M) stretch it with YaRN, which changes output at every length. Those rows are offered only on hosts with 64 GiB or more of unified memory."
     ) {
-      VStack(alignment: .trailing, spacing: 3) {
-        SelectField(
-          selection: Binding(
-            get: { config.config.maxContext ?? "" },
-            set: { config.config.maxContext = $0.isEmpty ? nil : $0 }
-          ),
-          options: [("Auto", "")] + contextWindowRows.map { row in (row, row) }
-        )
-        if let (line, color) = contextVerdict(s) {
-          Text(line)
-            .font(f(size: 10.5))
-            .foregroundStyle(color)
-            .lineLimit(1)
-        }
-      }
+      SelectField(
+        selection: Binding(
+          get: { config.config.maxContext ?? "" },
+          set: { config.config.maxContext = $0.isEmpty ? nil : $0 }
+        ),
+        options: [("Auto", "")] + contextWindowRows.map { row in (row, row) }
+      )
     }
   }
 
   /// Nil when the KV page size is unknown (before the first model load).
-  private func contextVerdict(_ s: HubSummary) -> (String, Color)? {
+  private func contextVerdict(_ s: HubSummary) -> String? {
     switch s.verdict {
     case .spills(let gig):
-      return ("may spill \(HubSummary.gib(gig)) GiB with \(s.lanes) full lanes", Color.orange)
+      return "may spill \(HubSummary.gib(gig)) GiB with \(s.lanes) full lanes"
     case .exceedsSSD(let over):
-      return ("\(HubSummary.gib(over)) GiB past the SSD cache", Color.red)
+      return "\(HubSummary.gib(over)) GiB past the SSD cache"
     case .fitsInRAM:
-      return ("fits in RAM", Color.secondary)
+      return "fits in RAM"
     case .unknown:
       return nil
     }
@@ -534,36 +687,26 @@ struct SettingsView: View {
 
   private func lanesRow(_ s: HubSummary) -> some View {
     // Concurrent Requests (splash 1.7.1+)
-    let kvColor =
-      switch s.verdict {
-      case .spills, .exceedsSSD: Color.orange
-      default: Color.secondary
-      }
     return formRow(
       "Concurrent Requests",
       "Parallel engine lanes (--max-concurrent-requests) · default 4",
+      status: s.demandGiB.map {
+        "up to \(HubSummary.gib($0)) GiB if \(s.lanes) × \(s.contextLabel) run at once"
+      },
       help:
         "Maximum requests the engine runs at once (--max-concurrent-requests, 1 to 8). More lanes serve more clients together at slightly higher per-lane state memory. splash 1.7.1+."
     ) {
-      VStack(alignment: .trailing, spacing: 3) {
-        SelectField(
-          selection: Binding(
-            get: { config.config.maxConcurrentRequests ?? 0 },
-            set: { config.config.maxConcurrentRequests = $0 == 0 ? nil : $0 }
-          ),
-          options: [("Default (4)", 0)]
-            + SplashConfig.maxConcurrentRequestsRange.map { n in
-              let label = "\(n) \(n == 1 ? "lane" : "lanes")"
-              return (label, n)
-            }
-        )
-        if let demand = s.demandGiB {
-          Text("up to \(HubSummary.gib(demand)) GiB if \(s.lanes) × \(s.contextLabel) run at once")
-            .font(f(size: 10.5))
-            .foregroundStyle(kvColor)
-            .lineLimit(1)
-        }
-      }
+      SelectField(
+        selection: Binding(
+          get: { config.config.maxConcurrentRequests ?? 0 },
+          set: { config.config.maxConcurrentRequests = $0 == 0 ? nil : $0 }
+        ),
+        options: [("Default (4)", 0)]
+          + SplashConfig.maxConcurrentRequestsRange.map { n in
+            let label = "\(n) \(n == 1 ? "lane" : "lanes")"
+            return (label, n)
+          }
+      )
     }
   }
 
@@ -625,7 +768,7 @@ struct SettingsView: View {
 
         toggleRow(
           "Free Memory Under Pressure",
-          "Releases the weights on critical macOS memory pressure (or a warning lasting 60 s) when no request runs · next request reloads them",
+          "Unloads weights on critical memory pressure while idle · next request reloads",
           isOn: $config.config.autoPurgeOnPressure,
           help:
             "Off by default. Uses the same release as the tray's Free Model Memory. Idle Release still frees memory after the idle time."
@@ -761,33 +904,26 @@ struct SettingsView: View {
     formRow(
       "KV Cache Precision",
       "INT8 halves RAM usage · BF16 keeps full precision · NVFP4 is Qwen4-only",
+      status: s.kvBytesPerToken.map { String(format: "%.1f KB/token", $0 / 1000) },
       help:
         "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. Stored per model."
     ) {
-      VStack(alignment: .trailing, spacing: 3) {
-        SelectField(
-          selection: Binding(
-            get: {
-              config.config.kvFormat == "nvfp4"
-                && !(SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4)
-                ? "int8" : config.config.kvFormat ?? "int8"
-            },
-            set: { setKVFormat($0 == "int8" ? nil : $0) }
-          ),
-          options: [
-            ("INT8 (Compact, Default)", "int8"),
-            ("BF16 (Full Precision)", "bf16"),
-          ]
-            + (SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4
-              ? [("NVFP4 (4-bit, Qwen4)", "nvfp4")] : [])
-        )
-        if let bytes = s.kvBytesPerToken {
-          Text(String(format: "%.1f KB/token", bytes / 1000))
-            .font(f(size: 10.5))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        }
-      }
+      SelectField(
+        selection: Binding(
+          get: {
+            config.config.kvFormat == "nvfp4"
+              && !(SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4)
+              ? "int8" : config.config.kvFormat ?? "int8"
+          },
+          set: { setKVFormat($0 == "int8" ? nil : $0) }
+        ),
+        options: [
+          ("INT8 (Compact, Default)", "int8"),
+          ("BF16 (Full Precision)", "bf16"),
+        ]
+          + (SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4
+            ? [("NVFP4 (4-bit, Qwen4)", "nvfp4")] : [])
+      )
     }
   }
   private var stateFormatRow: some View {
@@ -874,35 +1010,28 @@ struct SettingsView: View {
     }
   }
 
-  /// Mockup § 12: does this SSD cache hold the worst-case KV spill? Same calculator as the hub.
-  @ViewBuilder private var diskSpillLine: some View {
+  /// Mockup § 12: does this SSD cache hold the worst-case KV spill? Same
+  /// calculator as the hub. §2.6 folds the old standalone line into the Disk
+  /// Cache Tier caption: the verdict is the row's status, with a markdown link
+  /// to the Memory sub-tab (opened via the ambient openURL action).
+  private var diskSpillStatus: String? {
     let v = MemoryBudgetBar<EmptyView>.hubVerdict(config: config, stats: stats, process: process)
+    guard v.verdict != .unknown else { return nil }
     let cache = HubSummary.gib(v.ssdCacheGiB)
     let at = "\(v.lanes) × \(v.contextLabel)"
-    let (text, color): (String, Color) =
+    let text: String =
       switch v.verdict {
       case .fitsInRAM:
-        ("\(cache) GiB · no KV spill at \(at), the cache only keeps prefixes", .secondary)
+        "\(cache) GiB · no KV spill at \(at)"
       case .spills(let gib):
-        (
-          "\(cache) GiB · holds the \(HubSummary.gib(gib)) GiB spill at \(at)"
-            + (v.ssdCacheGiB >= 2 * gib ? " with room to spare" : ""), .secondary
-        )
+        "\(cache) GiB · holds the \(HubSummary.gib(gib)) GiB spill at \(at)"
+          + (v.ssdCacheGiB >= 2 * gib ? " with room to spare" : "")
       case .exceedsSSD(let over):
-        (
-          "\(cache) GiB · too small: the spill at \(at) overflows it by \(HubSummary.gib(over)) GiB",
-          .red
-        )
-      case .unknown: ("", .secondary)
+        "\(cache) GiB · too small: the spill at \(at) overflows it by \(HubSummary.gib(over)) GiB"
+      case .unknown:
+        ""
       }
-    if v.verdict != .unknown {
-      HStack(spacing: 4) {
-        Text(text).foregroundStyle(color).lineLimit(1)
-        Text("·").foregroundStyle(.secondary)
-        Button("Memory →") { subTab = .memory }.buttonStyle(.link)
-      }
-      .font(f(size: 12))
-    }
+    return text + " · [Memory →](splash://memory)"
   }
 
   private var ssdCacheCard: some View {
@@ -920,7 +1049,7 @@ struct SettingsView: View {
         let standardTiers = ["auto", "0", "5G", "10G", "16G", "32G", "48G", "64G"]
         let isCustomTier = !standardTiers.contains(currentDiskVal)
         formRow(
-          "Disk Cache Tier", diskSubtitle, warning: diskWarning,
+          "Disk Cache Tier", diskSubtitle, status: diskSpillStatus, warning: diskWarning,
           help:
             "SSD quota for cached KV pages and states (--max-cache-disk). Auto follows volume free space up to 32G, 0 disables. Temporary unless Persist Cache is on."
         ) {
@@ -971,7 +1100,6 @@ struct SettingsView: View {
             }
           }
         }
-        diskSpillLine
 
         let diskTierEnabled = SettingsValidator.diskTierEnabled(config.config.maxCacheDisk)
         toggleRow(
@@ -990,9 +1118,9 @@ struct SettingsView: View {
           cacheDir.isEmpty || cacheDir.hasPrefix("/") || cacheDir.hasPrefix("~")
           ? nil : "Use an absolute path or ~/…"
         formRow(
-          "Persistent Cache Folder (--cache-dir)",
+          "Cache Folder",
           cacheDirWarning
-            ?? "Restart-surviving prompt cache · blank = ~/Library/Caches/Splash/prefix-cache",
+            ?? "--cache-dir · restart-surviving prompt cache · blank = ~/Library/Caches/Splash/prefix-cache",
           warning: cacheDirWarning,
           help:
             "splash serve --cache-dir: where the persistent prefix cache keeps KV pages and states, so a conversation's earlier turns restore instead of re-prefilling after a restart. Blank keeps the server's own default. Needs Persist Cache on, since the server refuses the flag alone; another folder starts cold, because the files already written are not moved. The server creates the folder when it is missing.",
@@ -1072,6 +1200,45 @@ struct SettingsView: View {
 
   // MARK: - Sub-Tab 4: Network & API Access
 
+  /// The "Listen on" row's segments in display order, each paired with the
+  /// stored `bindScope` value it writes — the value the old Expose switch and
+  /// bind-scope picker wrote for the equivalent choice: the first segment is
+  /// the switch off, the rest are the switch on + that scope. Single source of
+  /// truth for the picker's titles, values, width and caption.
+  static let listenOnSegments: [(title: String, scope: String)] = [
+    ("This Mac only", "loopback"),
+    ("LAN IP", "lan"),
+    ("All interfaces", "all"),
+    ("Custom…", "custom"),
+  ]
+
+  /// §2.6: the picker's width is its content with all segments equal to the
+  /// widest. FixedSegmented pins each segment to `width / count`, so the total
+  /// is the widest label plus AppKit's per-segment bezel padding (~24 pt
+  /// measured; 28 leaves slack), times the count. Measured at the 100 % font —
+  /// the zoom step scales the labels and the width together.
+  private var listenOnWidth: CGFloat {
+    let font = NSFont.systemFont(ofSize: FixedSegmented<String>.baseFontSize)
+    let titles = Self.listenOnSegments.map(\.title)
+    let widest =
+      titles.map {
+        ($0 as NSString).size(withAttributes: [.font: font]).width
+      }.max() ?? 0
+    return CGFloat(titles.count) * (widest + 28)
+  }
+
+  /// The row's one-line caption: what the stored scope means in practice.
+  private var listenOnCaption: String {
+    switch config.config.bindScope {
+    case "loopback":
+      return "Only apps on this Mac can connect · 127.0.0.1:\(config.config.port)"
+    case "lan", "all":
+      return "Reachable from your LAN at \(process.endpointHost):\(config.config.port)"
+    default:  // "custom" — the closed set's last value.
+      return "Bind to a specific address"
+    }
+  }
+
   private var networkCard: some View {
     card("Network & API access") {
       VStack(alignment: .leading, spacing: 10) {
@@ -1090,6 +1257,10 @@ struct SettingsView: View {
               .lineLimit(1)
               .minimumScaleFactor(0.7)
               .textSelection(.enabled)
+              // The text fills the token like IconField's TextField does, so
+              // the URL leads the control column and the copy button lands at
+              // the token's trailing edge instead of the pair drifting right.
+              .frame(maxWidth: .infinity, alignment: .leading)
               // Field chrome on the text only, as IconField does: the copy icon
               // stays outside the bezel, inside the same width token. Read-only,
               // so it never takes a ring and renders at the disabled dim.
@@ -1138,43 +1309,50 @@ struct SettingsView: View {
 
         // The access group — who may reach the server, what it answers to, and
         // under which names. The request limits sit below it, behind a rule.
-        toggleRow(
-          "Expose on Network",
-          config.config.bindScope == "loopback"
-            ? "Loopback only — just this Mac can reach the server"
-            : "Reachable from your LAN at \(process.endpointHost):\(config.config.port)",
-          isOn: Binding(
-            get: { config.config.bindScope != "loopback" },
-            set: { config.config.bindScope = $0 ? "lan" : "loopback" }
-          ),
+        // "Listen on" (docs/mockups/form-layout.html) replaces the Expose
+        // switch + bind-scope picker: every segment writes the stored value
+        // the two old controls wrote, and exposeWarning (nil for loopback)
+        // still guards the exposure itself.
+        formRow(
+          "Listen on",
+          listenOnCaption,
+          warning: exposeWarning,
           help:
-            "Binds splash serve to a network interface (--host). Off leaves it on 127.0.0.1. An exposed server answers every device on the LAN; an API key is recommended, not required. Takes effect after Restart Server (⌘R)."
-        )
-
-        if config.config.bindScope != "loopback" {
-          // Closed set with an unknown value decoded as loopback, so the
-          // selection can never fall outside these three values.
+            "Binds splash serve to a network interface (--host). 'This Mac only' leaves it on 127.0.0.1. An exposed server answers every device on the LAN; an API key is recommended, not required. Takes effect after Restart Server (⌘R)."
+        ) {
           FixedSegmented(
-            width: 400, titles: ["This Mac's LAN IP", "All Interfaces (IPv4)", "Custom…"],
-            values: ["lan", "all", "custom"], selection: $config.config.bindScope
+            width: listenOnWidth, titles: Self.listenOnSegments.map(\.title),
+            values: Self.listenOnSegments.map(\.scope),
+            selection: $config.config.bindScope
           )
           .fixedSize()
-          // The warning belongs to the selection, so it sits under it and above
-          // the key that would clear it.
-          if let exposeWarning {
-            Label(exposeWarning, systemImage: "exclamationmark.triangle.fill")
-              .font(f(.caption))
-              .foregroundStyle(Color.orange)
-              .lineLimit(1)
-          }
-          if config.config.bindScope == "custom" {
-            optionalTextRow(
-              "Custom Address", "Address or name this Mac binds", placeholder: "10.0.0.5",
-              field: $config.config.bindHost,
-              help:
-                "Passed as --host. An address this Mac does not have fails the server's startup, so prefer a scope over a literal."
+        }
+
+        if config.config.bindScope == "custom" {
+          // The address sits directly under the row, in the control column,
+          // with its caption under it (the mockup's "Custom…" state).
+          VStack(alignment: .leading, spacing: 2 * uiScale) {
+            TextField(
+              "10.0.0.5",
+              text: Binding(
+                get: { config.config.bindHost ?? "" },
+                set: { val in
+                  let trimmed = val.trimmingCharacters(in: .whitespaces)
+                  config.config.bindHost = trimmed.isEmpty ? nil : trimmed
+                }
+              )
             )
+            .zoomField()
+            .controlWidth(.xl, scale: uiScale)
+            .help(
+              "Passed as --host. An address this Mac does not have fails the server's startup, so prefer a scope over a literal."
+            )
+            Text("Address or name this Mac binds")
+              .font(f(size: 11))
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
           }
+          .padding(.leading, 212 * uiScale)
         }
 
         formRow(
@@ -1198,16 +1376,24 @@ struct SettingsView: View {
           }
         }
 
-        VStack(alignment: .leading, spacing: 4) {
-          Text("Allowed Hosts")
-            .font(f(.subheadline, .medium))
-            .lineLimit(1)
-          Text("Extra Host names a client may use · blank = none")
-            .font(f(.caption))
-            .foregroundStyle(.tertiary)
-            .lineLimit(1)
-          literalEditorBox(
-            $config.config.allowedHost, focused: $hostsFocused, minHeight: 48, maxHeight: 72)
+        VStack(alignment: .leading, spacing: 2 * uiScale) {
+          HStack(alignment: .top, spacing: 12 * uiScale) {
+            Text("Allowed Hosts")
+              .font(f(size: 13, weight: .semibold))
+              .frame(width: 200 * uiScale, alignment: .leading)
+              .padding(.top, 4 * uiScale)
+            literalEditorBox(
+              $config.config.allowedHost, focused: $hostsFocused, minHeight: 48, maxHeight: 72
+            )
+            .frame(maxWidth: .infinity)
+          }
+          VStack(alignment: .leading, spacing: 2 * uiScale) {
+            Text("Extra Host names a client may use · blank = none")
+              .font(f(size: 11))
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          .padding(.leading, 212 * uiScale)
         }
         .modifier(
           OptionalHelp(
@@ -1235,6 +1421,10 @@ struct SettingsView: View {
 
   // MARK: - Sub-Tab 5: Model & Input
 
+  /// Sentinel for the Model row's last option. Not a hub id (those are in
+  /// `org/name` form), so it can never collide with a configured model.
+  private static let otherHubIdSentinel = "__other__"
+
   private func commitModelId() {
     let id = modelIdDraft.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !id.isEmpty else {
@@ -1243,31 +1433,84 @@ struct SettingsView: View {
     }
     guard id != config.config.model else { return }
     config.setModel(id)
+    showOtherHubId = false
   }
 
   private var modelIdRow: some View {
-    formRow(
-      "Model ID",
-      "Hub id passed to --model · resolved from the Hub cache",
-      help:
-        "The cache is the one CLI → Environment Variables points at (HF_HUB_CACHE or HF_HOME). Not a folder path. Setting an id clears the local model folder; splash reports at Start Server whether it can serve the id. Blank keeps the menu selection."
-    ) {
-      TextField("mlx-community/Qwen3.8-27B-4bit", text: $modelIdDraft)
-        .zoomField()
-        .controlWidth(.xl, scale: uiScale)
-        .focused($modelIdFocused)
-        .onSubmit(commitModelId)
-        .onChange(of: modelIdFocused) { _, focused in
-          if !focused { commitModelId() }
+    // Options exactly as Statistics → Coding builds them (CodingBenchView.modelMenu):
+    // installed models sorted by display name, the configured id unioned in, then
+    // the "Other Hub id…" disclosure last.
+    var models = ModelCatalog.sortedByDisplayName(ModelCatalog.selectable())
+    if !models.contains(config.config.model) { models.insert(config.config.model, at: 0) }
+    let options =
+      models.map { (label: ModelCatalog.displayName(for: $0), value: $0) }
+      + [(label: "Other Hub id…", value: Self.otherHubIdSentinel)]
+    // Busy caption and spinner mirror Live's header (DashboardView.header):
+    // the configured model is loading, and the caption names it.
+    let caption =
+      process.isBusy
+      ? "Loading \(ModelCatalog.displayName(for: config.config.model))… · switching restarts the server with that model's own settings"
+      : "Running · switching restarts the server with that model's own settings"
+    return formRow("Model", caption) {
+      HStack(spacing: 8) {
+        SelectField(
+          selection: Binding(
+            get: { showOtherHubId ? Self.otherHubIdSentinel : config.config.model },
+            set: { value in
+              guard value != Self.otherHubIdSentinel else {
+                showOtherHubId = true
+                return
+              }
+              // A listed pick closes the field; a cancelled confirmation leaves it
+              // open with the draft intact, so nothing changes on cancel.
+              if value != config.config.model {
+                let serving = stats.latest?.instance?.model
+                guard
+                  confirmModelSwitch(to: value, config: config, stats: stats, serving: serving)
+                else { return }
+                showOtherHubId = false
+                config.setModel(value)
+              } else {
+                showOtherHubId = false
+              }
+            }
+          ),
+          options: options,
+          width: .xl
+        )
+        if process.isBusy {
+          ProgressView()
+            .controlSize(.small)
+            .tint(.orange)
         }
+      }
     }
-    .onAppear { modelIdDraft = config.config.model }
   }
 
   private var modelCard: some View {
     card("Model identity & input") {
       VStack(alignment: .leading, spacing: 10) {
         modelIdRow
+
+        if showOtherHubId {
+          // The field sits under the row in the control column with its caption
+          // under it (the mockup's "Other Hub id…" state, as Listen on's custom).
+          VStack(alignment: .leading, spacing: 2 * uiScale) {
+            TextField("mlx-community/Qwen3.8-27B-4bit", text: $modelIdDraft)
+              .zoomField()
+              .controlWidth(.xl, scale: uiScale)
+              .onSubmit(commitModelId)
+              .onAppear { modelIdDraft = config.config.model }
+              .help(
+                "The cache is the one CLI → Environment Variables points at (HF_HUB_CACHE or HF_HOME). Not a folder path. Setting an id clears the local model folder; splash reports at Start Server whether it can serve the id."
+              )
+            Text("Hub id passed to --model · Return to switch · downloads on first start")
+              .font(f(size: 11))
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          .padding(.leading, 212 * uiScale)
+        }
 
         optionalTextRow(
           "Model Alias", "Extra name clients can use instead of the model id · blank = none",
@@ -1329,24 +1572,13 @@ struct SettingsView: View {
 
         formRow(
           "LoRA Adapter",
-          "Blank · the model's own weights",
-          warning: loraAdapterWarning,
+          loraCaption,
+          warning: loraWarnings,
+          error: loraError,
           help:
             "A local PEFT LoRA adapter folder, passed as --lora (splash 1.8.1+): applied at runtime without changing the model's weights. Stored per model, so switching models never passes an adapter to a target it was not trained on. Takes effect after Restart Server (⌘R). Remove any --lora from Extra Serve Args to avoid a second path."
         ) {
-          IconField(
-            placeholder: "Adapter folder",
-            text: Binding(
-              get: { config.config.loraAdapter ?? "" },
-              set: { value in
-                let trimmed = value.trimmingCharacters(in: .whitespaces)
-                setLoRAAdapter(trimmed.isEmpty ? nil : trimmed)
-              }
-            ),
-            icon: "folder", iconLabel: "Choose a LoRA adapter folder", width: .xl, scale: uiScale
-          ) {
-            chooseLoRAAdapter()
-          }
+          loraAdapterControl
         }
 
         optionalTextRow(
@@ -1425,15 +1657,22 @@ struct SettingsView: View {
           help: "Executable path for splash serve. Override it to run a custom build."
         )
 
-        VStack(alignment: .leading, spacing: 4) {
-          Text("Extra Serve Args")
-            .font(f(.subheadline, .medium))
-            .lineLimit(1)
-          Text("Only flags with no control above · appended verbatim")
-            .font(f(.caption))
-            .foregroundStyle(.tertiary)
-            .lineLimit(1)
-          literalEditorBox($config.config.extraArgs, focused: $extraArgsFocused)
+        VStack(alignment: .leading, spacing: 2 * uiScale) {
+          HStack(alignment: .top, spacing: 12 * uiScale) {
+            Text("Extra Serve Args")
+              .font(f(size: 13, weight: .semibold))
+              .frame(width: 200 * uiScale, alignment: .leading)
+              .padding(.top, 4 * uiScale)
+            literalEditorBox($config.config.extraArgs, focused: $extraArgsFocused)
+              .frame(maxWidth: .infinity)
+          }
+          VStack(alignment: .leading, spacing: 2 * uiScale) {
+            Text("Only flags with no control above · appended verbatim")
+              .font(f(size: 11))
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          .padding(.leading, 212 * uiScale)
         }
         .modifier(
           OptionalHelp(
@@ -1492,41 +1731,45 @@ struct SettingsView: View {
   /// at another volume has to be configured here rather than in a dotfile.
   private var environmentEditor: some View {
     let invalid = SplashProcess.parseEnvironment(config.config.envVars).invalidLines
-    return VStack(alignment: .leading, spacing: 4) {
-      Text("Environment Variables")
-        .font(f(.subheadline, .medium))
-        .lineLimit(1)
-      Text("One KEY=VALUE per line · passed to splash serve only")
-        .font(f(.caption))
-        .foregroundStyle(.tertiary)
-        .lineLimit(1)
-      // The effective variable, not HF_HOME: when both are set, HF_HUB_CACHE
-      // wins, so a single-line example must be the one that always applies.
-      literalEditorBox(
-        $config.config.envVars,
-        placeholder: "HF_HUB_CACHE=/Volumes/Models/huggingface/hub", focused: $envFocused)
-      // While the field is being edited every half-typed line is "invalid";
-      // warn on blur instead of under the caret.
-      if !invalid.isEmpty, !envFocused {
-        Label(
-          invalid.count == 1
-            ? "Line \(invalid[0]) is not KEY=VALUE · skipped"
-            : "Lines \(invalid.map(String.init).joined(separator: ", ")) are not KEY=VALUE · skipped",
-          systemImage: "exclamationmark.triangle.fill"
+    return VStack(alignment: .leading, spacing: 2 * uiScale) {
+      HStack(alignment: .top, spacing: 12 * uiScale) {
+        Text("Environment Variables")
+          .font(f(size: 13, weight: .semibold))
+          .frame(width: 200 * uiScale, alignment: .leading)
+          .padding(.top, 4 * uiScale)
+        // The effective variable, not HF_HOME: when both are set, HF_HUB_CACHE
+        // wins, so a single-line example must be the one that always applies.
+        literalEditorBox(
+          $config.config.envVars,
+          placeholder: "HF_HUB_CACHE=/Volumes/Models/huggingface/hub", focused: $envFocused
         )
-        .font(f(.caption))
-        .foregroundStyle(Color.orange)
-        .lineLimit(1)
+        .frame(maxWidth: .infinity)
       }
-      Text("Applies on the next Start Server · HF_HUB_CACHE wins over HF_HOME's hub folder")
-        .font(f(.caption))
-        .foregroundStyle(.tertiary)
-        .lineLimit(1)
+      VStack(alignment: .leading, spacing: 2 * uiScale) {
+        Text("One KEY=VALUE per line · applies on the next Start Server")
+          .font(f(size: 11))
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        // While the field is being edited every half-typed line is "invalid";
+        // warn on blur instead of under the caret.
+        if !invalid.isEmpty, !envFocused {
+          Label(
+            invalid.count == 1
+              ? "Line \(invalid[0]) is not KEY=VALUE · skipped"
+              : "Lines \(invalid.map(String.init).joined(separator: ", ")) are not KEY=VALUE · skipped",
+            systemImage: "exclamationmark.triangle.fill"
+          )
+          .font(f(size: 11))
+          .foregroundStyle(Color.orange)
+          .lineLimit(1)
+        }
+      }
+      .padding(.leading, 212 * uiScale)
     }
     .modifier(
       OptionalHelp(
         text:
-          "Passed to splash serve's environment, not its arguments. A GUI app does not inherit the login shell, so HF_HOME / HF_HUB_CACHE belong here when models live on another volume."
+          "Passed to splash serve's environment, not its arguments. A GUI app does not inherit the login shell, so HF_HOME / HF_HUB_CACHE belong here when models live on another volume. HF_HUB_CACHE wins over HF_HOME's hub folder."
       ))
   }
 

@@ -82,21 +82,12 @@ struct InfoView: View {
   private var updateCard: some View {
     card("Updates") {
       VStack(alignment: .leading, spacing: 10) {
-        HStack(spacing: 8) {
-          VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-              Text("Splash Control")
-                .font(f(.subheadline, .medium))
-                .lineLimit(1)
-              statusBadge
-            }
-            Text(statusDetail)
-              .font(f(.caption))
-              .foregroundStyle(.secondary)
-              .lineLimit(1)
+        FormRow(title: "Splash Control", status: statusDetail) {
+          HStack(spacing: 8) {
+            statusBadge
+            Spacer(minLength: 12)
+            actionControls
           }
-          Spacer()
-          actionControls
         }
 
         if updates.isInstalledViaCask {
@@ -233,15 +224,15 @@ struct InfoView: View {
 
   private var runtimeCard: some View {
     card("Runtime environment") {
-      VStack(alignment: .leading, spacing: 10) {
+      VStack(alignment: .leading, spacing: 6 * uiScale) {
         // One column, no right wing: a right-aligned value next to a long
         // endpoint read as two unrelated facts sharing a row.
-        info("Inference engine", "Splash \(process.splashVersion ?? "—")")
-        info("Engine support", "splash \(Self.supportedSplash)")
-        info("API endpoint", process.endpointURL)
-        info("Models", "\(ModelCatalog.installed().count) installed")
+        infoRow("Inference engine", "Splash \(process.splashVersion ?? "—")")
+        infoRow("Engine support", "splash \(Self.supportedSplash)")
+        infoRow("API endpoint", process.endpointURL)
+        infoRow("Models", "\(ModelCatalog.installed().count) installed")
         if let thermal = stats.latest?.thermalState, !thermal.isEmpty {
-          info("Thermal state", thermal.capitalized)
+          infoRow("Thermal state", thermal.capitalized)
         }
 
         Divider().opacity(0.4)
@@ -249,26 +240,22 @@ struct InfoView: View {
         // No Console logs row: the Logs tab reveals the selected channel
         // in Finder itself, so a second path to the same directory here
         // was a duplicate. This card is facts plus where config lives.
-        HStack(spacing: 8) {
-          VStack(alignment: .leading, spacing: 2) {
-            Text("Config")
-              .font(f(.subheadline, .medium))
-              .lineLimit(1)
+        FormRow(title: "Config") {
+          HStack(spacing: 8) {
             Text(displayConfigPath)
-              .font(f(.caption, nil, design: .monospaced))
-              .foregroundStyle(.tertiary)
+              .font(f(size: 13, design: .monospaced))
               .lineLimit(1)
               .truncationMode(.middle)
               .help(ConfigStore.configURL().path)
+            Spacer(minLength: 8)
+            Button {
+              NSWorkspace.shared.activateFileViewerSelecting([ConfigStore.configURL()])
+            } label: {
+              Label("Reveal in Finder", systemImage: "folder")
+                .font(f(size: 11))
+            }
+            .zoomButton()
           }
-          Spacer()
-          Button {
-            NSWorkspace.shared.activateFileViewerSelecting([ConfigStore.configURL()])
-          } label: {
-            Label("Reveal in Finder", systemImage: "folder")
-              .font(f(size: 11))
-          }
-          .zoomButton()
         }
       }
     }
@@ -347,8 +334,13 @@ struct InfoView: View {
     }
   }
 
-  /// One read-only fact, in a column with the others.
-  private func info(_ label: String, _ value: String) -> some View {
-    LabeledContent(label, value: value)
+  /// One read-only fact: label in the label column, value as the row's
+  /// control text at control size (§2.6). Info-only card: label + control,
+  /// no caption.
+  private func infoRow(_ label: String, _ value: String) -> some View {
+    FormRow(title: label) {
+      Text(value)
+        .font(f(size: 13))
+    }
   }
 }

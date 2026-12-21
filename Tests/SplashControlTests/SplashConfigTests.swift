@@ -51,6 +51,16 @@ func codingEffortFallsBackToNone() throws {
   #expect(try decode(#"{"codingAgent":"codex"}"#).codingEffort == "none")
 }
 
+@Test("codingFreshStart: missing key defaults on, saved value round-trips")
+func codingFreshStartDecodes() throws {
+  func decode(_ json: String) throws -> SplashConfig {
+    try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+  }
+  #expect(try decode("{}").codingFreshStart == true)
+  #expect(try decode(#"{"codingFreshStart":false}"#).codingFreshStart == false)
+  #expect(try decode(#"{"codingFreshStart":true}"#).codingFreshStart == true)
+}
+
 @Test("codingTaskCount: a missing key is 10; a decoded 0 or less clamps to 1")
 func codingTaskCountClamps() throws {
   func decode(_ json: String) throws -> SplashConfig {
@@ -662,6 +672,35 @@ func loraAdapterPerModel() throws {
   #expect(adopted.extraArgs == nil)
 }
 
+@MainActor
+@Test("bench LoRA override: launchArgs swaps the everyday adapter for the run's")
+func benchLoRAOverrideLaunchArgs() throws {
+  let dir = FileManager.default.temporaryDirectory
+    .appendingPathComponent("bench-lora-\(UUID().uuidString)")
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: dir) }
+
+  var cfg = SplashConfig()
+  let process = SplashProcess(config: cfg)
+  // --lora is capability-gated: stand in for a binary that advertises it
+  // instead of probing the real splash.
+  process.serveFlags = ["--lora"]
+
+  // Override active, nothing stored: the run's adapter is the only LoRA.
+  process.benchLoRAOverrideActive = true
+  process.benchLoRAOverride = dir.path
+  let args = process.launchArgs
+  #expect(args.contains("--lora"))
+  #expect(args.contains(dir.path))
+
+  // Override active with nil: the everyday adapter drops for the run.
+  cfg.loraAdapter = dir.path
+  process.updateConfig(cfg)
+  process.benchLoRAOverride = nil
+  let overridden = process.launchArgs
+  #expect(!overridden.contains("--lora"))
+}
+
 @Test("bind host: loopback passes nothing, all is 0.0.0.0, lan needs a live address")
 func bindHostResolves() {
   #expect(SplashProcess.bindHost("loopback", custom: nil, lan: "10.1.2.3") == nil)
@@ -712,4 +751,14 @@ func newAPIKeyFormat() {
   #expect(
     key.dropFirst(3).allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) })
   #expect(key != SplashConfig.newAPIKey())
+}
+
+@Test("SPLASH_CONTROL_CONFIG overrides the config path; unset or empty keeps the normal one")
+func configPathEnvOverride() {
+  let override = ConfigStore.configURL(env: ["SPLASH_CONTROL_CONFIG": "/tmp/alt-config.json"])
+  #expect(override.path == "/tmp/alt-config.json")
+  let normal = ConfigStore.configURL(env: [:])
+  #expect(normal.lastPathComponent == "splash-control-config.json")
+  #expect(normal.path.hasSuffix("Application Support/SplashControl/splash-control-config.json"))
+  #expect(ConfigStore.configURL(env: ["SPLASH_CONTROL_CONFIG": ""]).path == normal.path)
 }

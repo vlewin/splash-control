@@ -452,3 +452,28 @@ func jobDirRoundTrip() throws {
   #expect(decoded.jobDir == nil)
   #expect(decoded.recordedEffort == "none")  // no effort key, same as jobDir
 }
+
+@Test func contextLabelShowsServerEffortAndAdapter() {
+  var r = CodingBenchRecord(
+    dataset: "d", agent: "opencode-v2", model: "m", total: 0, passed: 0, failed: 0, running: 0,
+    pending: 0, tokensIn: 0, tokensOut: 0, trials: [])
+  r.effort = "omitted"
+  r.serverEffort = "xhigh"
+  r.lora = "/tmp/lora/qwen4-opencode"
+  #expect(r.contextLabel == "effort server xhigh · LoRA qwen4-opencode")
+  r.effort = "high"
+  r.lora = nil
+  #expect(r.contextLabel == "effort high")
+  r.freshStart = true
+  #expect(r.contextLabel == "effort high · fresh")
+  r.freshStart = false
+  #expect(r.contextLabel == "effort high")
+  r.freshStart = nil
+  #expect(r.contextLabel == "effort high")
+}
+
+@Test func recordWithoutContextKeysStillDecodes() throws {
+  let json = #"{"dataset":"d","agent":"a","model":"m","total":1,"passed":1,"failed":0,"running":0,"pending":0,"tokensIn":0,"tokensOut":0,"trials":[]}"#
+  let r = try JSONDecoder().decode(CodingBenchRecord.self, from: Data(json.utf8))
+  #expect(r.lora == nil && r.serverEffort == nil && r.freshStart == nil)
+}

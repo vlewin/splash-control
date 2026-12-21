@@ -75,7 +75,7 @@ struct CodingBenchHistoryCard: View {
           )
           .lineLimit(1)
           .frame(width: whenColWidth, alignment: .leading)
-        Text("\(ModelCatalog.displayName(for: record.model)) · effort \(record.recordedEffort)")
+        Text("\(ModelCatalog.displayName(for: record.model)) · \(record.contextLabel)")
           .font(f(size: 11))
           .lineLimit(1)
           .truncationMode(.middle)

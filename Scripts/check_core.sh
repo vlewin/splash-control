@@ -160,6 +160,12 @@ lint_check "Restart Splash Control keeps the server and relaunches the UI" \
 lint_check "tray SSD tier does not double-count KV bytes" \
     "grep -A 4 'private func statDisk' Sources/SplashControl/TrayController.swift | grep -q 'let used = d.usedBytes ?? 0' && ! grep -A 4 'private func statDisk' Sources/SplashControl/TrayController.swift | grep -q 'kvBytes'"
 
+# 15. A form row's control slot holds exactly one control (§2.6 row shapes):
+#     a trailing VStack within a row's closure stacks a block beside the
+#     control and breaks the 24 pt control line the label centres on.
+lint_check "formRow control slot holds one control (no VStack)" \
+    "awk '/formRow\\(/ { window = 12; next } window > 0 { window--; if (/VStack\\(alignment: \\.trailing/) exit 1 }' '$SETTINGS'"
+
 if [ "$lint_failures" -ne 0 ]; then
     echo ""
     echo "$lint_failures layout safety lint(s) FAILED. Aborting."
@@ -2523,6 +2529,7 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/Config.swift \
   Sources/SplashControl/ScaledFonts.swift \
   Sources/SplashControl/ModelCatalog.swift \
+  Sources/SplashControl/ModelSwitchConfirm.swift \
   Sources/SplashControl/ModelPreset.swift \
   Sources/SplashControl/ModelPresetsCard.swift \
   Sources/SplashControl/MemoryBudget.swift \
@@ -2536,11 +2543,16 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/ContentHeight.swift \
   Sources/SplashControl/ZoomControls.swift \
   Sources/SplashControl/ControlWidth.swift \
+  Sources/SplashControl/FormRow.swift \
+  Sources/SplashControl/LoRAAdapters.swift \
+  Sources/SplashControl/LoRACatalogSheet.swift \
   Sources/SplashControl/SelectField.swift \
   Sources/SplashControl/IconField.swift \
   Sources/SplashControl/SnapView.swift \
   Sources/SplashControl/FixedSegmented.swift \
   Sources/SplashControl/LiteralTextEditor.swift \
+  Sources/SplashControl/PendingRestart.swift \
+  Sources/SplashControl/RestartBar.swift \
   Sources/SplashControl/SettingsView.swift \
   Sources/SplashControl/HardwareTelemetry.swift \
   Sources/SplashControl/StatsModel.swift \

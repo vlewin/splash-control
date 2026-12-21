@@ -1,4 +1,4 @@
-.PHONY: help build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view
+.PHONY: help build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check
 
 help: ## show targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -67,8 +67,11 @@ reload-ui:
 	@bash Scripts/reload-ui.sh
 
 VIEW ?= live
-screenshot: ## capture tab (VIEW=settings, default: live)
-	./Scripts/screenshot.sh /tmp/shot-$(VIEW).png $(VIEW) "$(SUB)" "$(CARD)"
+screenshot: ## capture tab (VIEW=settings, default: live; SUB=/CARD=/STATE= optional)
+	./Scripts/screenshot.sh /tmp/shot-$(VIEW).png $(VIEW) "$(SUB)" "$(CARD)" "$(STATE)"
+
+ax-check: ## prove System Events may drive the app (0 ok · 2 denied · 3 not running)
+	./Scripts/ax-check.sh
 
 snap-view: ## offscreen render of one view case (SNAP=select-widths)
 	./dist/Splash.app/Contents/MacOS/SplashControl --snap $(SNAP) --out /tmp/snap-$(SNAP).png $(if $(DARK),--dark,)

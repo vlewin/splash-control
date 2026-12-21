@@ -43,6 +43,8 @@ struct ZoomButtonStyle: ButtonStyle {
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
+      // On the accent fill, primary (black) text fails contrast: white, as AppKit's default button.
+      .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
       .padding(.vertical, chrome.buttonY)
       .padding(.horizontal, chrome.buttonX)
       .background(

@@ -15,6 +15,9 @@ struct StatsView: View {
   @ObservedObject var config: ConfigStore
   @ObservedObject var coding: CodingBenchEngine
   var onReset: () -> Void = {}
+  /// Passed through to CodingBenchView: wipes the SSD prefix cache and
+  /// restarts the server before a coding run. Injected from DashboardView.
+  var prepareFreshServer: ((String?) async -> Bool)? = nil
 
   enum SubTab: String, CaseIterable, Identifiable {
     case history = "Model History"
@@ -52,7 +55,7 @@ struct StatsView: View {
         case .benchmark:
           BenchSection(bench: bench)
         case .coding:
-          CodingBenchView(config: config, engine: coding)
+          CodingBenchView(config: config, engine: coding, prepareFreshServer: prepareFreshServer)
         }
       }
       .padding(16)

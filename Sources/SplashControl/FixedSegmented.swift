@@ -26,6 +26,9 @@ struct FixedSegmented<Value: Hashable>: NSViewRepresentable {
   /// environment reads (the same root-view trap as `DashboardView`), so the
   /// toolbar passes `scale: 1` directly. `nil` = ride the environment.
   var scale: CGFloat? = nil
+  /// Draw the labels semibold. Only the main tab bar opts in; every other
+  /// use stays regular-weight.
+  var bold: Bool = false
   @Environment(\.uiScale) private var uiScale
 
   private var step: CGFloat { scale ?? uiScale }
@@ -85,7 +88,10 @@ struct FixedSegmented<Value: Hashable>: NSViewRepresentable {
     } else {
       control.lockedControlSize = nil
     }
-    control.font = .systemFont(ofSize: Self.baseFontSize * step)
+    control.font =
+      bold
+      ? .systemFont(ofSize: Self.baseFontSize * step, weight: .semibold)
+      : .systemFont(ofSize: Self.baseFontSize * step)
     if let width {
       // `width` is the 100 % total; the step scales font and labels, so the
       // per-segment widths ride the same factor.

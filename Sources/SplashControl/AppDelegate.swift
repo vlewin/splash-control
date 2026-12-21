@@ -76,6 +76,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     process = SplashProcess(config: config.config)
     bench = BenchmarkEngine(config: config, process: process, stats: stats, history: modelStats)
 
+    // The bench Adapter pick is a temporary server override (run-only). Once
+    // a run leaves .running — finished, failed or cancelled — drop it and
+    // restart the server back to its everyday config.
+    codingBench.$phase
+      .receive(on: RunLoop.main)
+      .sink { [weak self] phase in
+        guard let self, let process = self.process else { return }
+        if case .running = phase { return }
+        // A quitting app (stopForQuit sets .idle) must not start a restart it
+        // cannot finish: the server keeps the override until the next restart.
+        guard process.benchLoRAOverrideActive, !self.terminating else { return }
+        process.benchLoRAOverrideActive = false
+        process.benchLoRAOverride = nil
+        SplashLog.shared.log("bench_lora_restore")
+        let serving = self.stats.latest?.instance?.model
+        Task { await process.hardRestart(serving: serving, force: true) }
+      }
+      .store(in: &cancellables)
+
     tray = TrayController(
       process: process,
       stats: stats,
@@ -243,6 +262,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var ownsHistory = false
   /// User chose "Keep Running" in the quit confirm; set only per quit.
   private var keepServerOnQuit = false
+  /// Set once applicationShouldTerminate runs; gates the bench LoRA restore.
+  private var terminating = false
 
   func applicationWillTerminate(_ notification: Notification) {
     pollTask?.cancel()
@@ -261,6 +282,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// `SPLASH_SKIP_QUIT_CONFIRM -bool true`. Server stopping is independent.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     pollTask?.cancel()
+    terminating = true
+    // An update relaunch is a UI restart: keep the server and never ask. The
+    // swap helper gives up after 30 s, so a pending dialog aborted the update.
+    if case .readyToRestart = UpdateManager.shared.state { keepServerOnQuit = true }
     let stoppingBench = codingBench.hasActiveRun
     if let process {
       if config.config.stopOnQuit, !keepServerOnQuit, !Self.skipQuitConfirmation, serverLive {

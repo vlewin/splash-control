@@ -1,0 +1,94 @@
+import AppKit
+import SwiftUI
+
+/// The sticky restart bar (DESIGN.md § 2.6 shape 11, docs/mockups/restart-bar.html):
+/// shown on every Settings sub-tab while the saved settings would launch splash
+/// with different flags than the running server. Discard restores the config to
+/// the running argv; Restart Server posts the same request the tray menu runs.
+struct RestartBar: View {
+  @Environment(\.uiScale) private var uiScale
+  private var f: ScaledFont { ScaledFont(s: uiScale) }
+  @ObservedObject var config: ConfigStore
+  @ObservedObject var stats: StatsModel
+  @ObservedObject var process: SplashProcess
+
+  /// Saved vs running argv, only while the server runs and its command line is
+  /// known — nothing reliable to compare or discard to otherwise.
+  private var changes: [PendingRestart.Change] {
+    guard process.state == .running, let running = process.launchedArgs ?? process.adoptedArgs
+    else { return [] }
+    return PendingRestart.changes(saved: process.launchArgs, running: running)
+  }
+
+  var body: some View {
+    let changes = changes
+    if process.isBusy || !changes.isEmpty {
+      HStack(spacing: 10) {
+        if process.isBusy {
+          ProgressView()
+            .controlSize(.small)
+          Text("Restarting…")
+            .font(f(size: 13, weight: .bold))
+            .foregroundStyle(.orange)
+        } else {
+          Text("⚠")
+            .font(f(size: 13))
+            .foregroundStyle(.orange)
+          message(changes)
+        }
+        Spacer()
+        Button("Discard") {
+          guard let running = process.launchedArgs ?? process.adoptedArgs else { return }
+          config.config = PendingRestart.discarded(config: config.config, running: running)
+        }
+        Button("Restart Server") { restart() }
+          .buttonStyle(.borderedProminent)
+          .foregroundStyle(.white)
+      }
+      .font(f(size: 13))
+      .padding(.vertical, 8)
+      .padding(.horizontal, 12)
+      .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+      .overlay(
+        RoundedRectangle(cornerRadius: 10).stroke(Color.orange.opacity(0.35), lineWidth: 1)
+      )
+      // Spacing lives inside the visible branch: the safe-area bar sizes to
+      // this view, so padding outside would reserve space while the bar is
+      // hidden. 12 pt below matches the mockup's `.rbar` margin-bottom.
+      .padding(.horizontal, 16)
+      .padding(.bottom, 12)
+    }
+  }
+
+  /// Summary bold, labels regular (mockup `.rbar b`); one line, tail cut.
+  /// AttributedString concatenation, not `Text +`: that operator is deprecated
+  /// in macOS 26 and the lint gate is zero-warning.
+  private func message(_ changes: [PendingRestart.Change]) -> some View {
+    var summary = AttributedString((PendingRestart.summary(changes) ?? "") + " — ")
+    summary.font = f(size: 13, weight: .bold)
+    var labels = AttributedString(changes.map(\.label).joined(separator: ", "))
+    labels.font = f(size: 13)
+    return Text(summary + labels)
+      .foregroundStyle(.orange)
+      .lineLimit(1)
+      .truncationMode(.tail)
+  }
+
+  /// While a request is decoding the restart destroys it, so ask first — the
+  /// tray's own ⌘R path shows its confirmation for active requests. No
+  /// `.keyboardShortcut("r")` here: the tray menu already binds ⌘R globally.
+  private func restart() {
+    guard !process.isBusy else { return }
+    if stats.agentStatus == .decoding {
+      let alert = NSAlert()
+      alert.alertStyle = .warning
+      alert.messageText = "Restart now?"
+      alert.informativeText =
+        "Splash is currently decoding an inference request. Restarting stops the server and discards active work."
+      alert.addButton(withTitle: "Restart")
+      alert.addButton(withTitle: "Cancel")
+      guard alert.runModal() == .alertFirstButtonReturn else { return }
+    }
+    NotificationCenter.default.post(name: .restartServerRequest, object: nil)
+  }
+}
