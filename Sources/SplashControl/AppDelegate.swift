@@ -131,28 +131,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let spawnFlagsChanged = spawnFlags != self.lastRestartedCache
         if cfg.model != self.lastModel || spawnFlagsChanged {
           let modelChanged = cfg.model != self.lastModel
-          self.lastModel = cfg.model
-          self.lastRestartedCache = spawnFlags
-          // A different model needs a fresh engine; a spawn-flag change
-          // needs a restart too: `splash serve` reads the cache flags only
-          // at spawn, so without it the next launch adopts the running
-          // server's argv and the setting is gone.
-          switch self.process.state {
-          case .running, .starting:
-            if !modelChanged {
-              SplashLog.shared.log(
-                "cache_flags_change restart persistent=\(cfg.persistentCache) "
-                  + "disk=\(cfg.maxCacheDisk ?? "auto") dir=\(cfg.cacheDir ?? "default")")
+          if modelChanged && self.config.deferRestart {
+            // A Model pick in Settings is a *pending* change (docs/mockups/
+            // restart-bar.html Rules): the restart bar is the only way to apply
+            // it. Record the new values so the pending diff and the next spawn
+            // compare against what is actually running, and skip the restart.
+            self.config.deferRestart = false
+            self.lastModel = cfg.model
+            self.lastRestartedCache = spawnFlags
+          } else {
+            self.lastModel = cfg.model
+            self.lastRestartedCache = spawnFlags
+            // A different model needs a fresh engine; a spawn-flag change
+            // needs a restart too: `splash serve` reads the cache flags only
+            // at spawn, so without it the next launch adopts the running
+            // server's argv and the setting is gone.
+            switch self.process.state {
+            case .running, .starting:
+              if !modelChanged {
+                SplashLog.shared.log(
+                  "cache_flags_change restart persistent=\(cfg.persistentCache) "
+                    + "disk=\(cfg.maxCacheDisk ?? "auto") dir=\(cfg.cacheDir ?? "default")")
+              }
+              // `serving` so an intentional switch is logged as such;
+              // `force: true` because this is the user's explicit choice.
+              // A restart is async now (graceful SIGTERM first), so it
+              // cannot run inside this synchronous Combine sink.
+              let serving = self.stats.latest?.instance?.model
+              Task { [weak self] in
+                await self?.process.hardRestart(serving: serving, force: true)
+              }
+            default: break
             }
-            // `serving` so an intentional switch is logged as such;
-            // `force: true` because this is the user's explicit choice.
-            // A restart is async now (graceful SIGTERM first), so it
-            // cannot run inside this synchronous Combine sink.
-            let serving = self.stats.latest?.instance?.model
-            Task { [weak self] in
-              await self?.process.hardRestart(serving: serving, force: true)
-            }
-          default: break
           }
         }
         self.applyLoginItem(cfg.startOnLogin)

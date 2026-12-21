@@ -548,6 +548,12 @@ struct SplashConfig: Codable, Equatable {
 final class ConfigStore: ObservableObject {
   @Published var config: SplashConfig
 
+  /// One-shot flag consumed by the config sink in AppDelegate: the next model
+  /// change updates what the app believes is running without restarting the
+  /// server, so a Model pick in Settings stays a pending change the restart bar
+  /// applies. In-memory only — it is app state, never a saved setting.
+  var deferRestart = false
+
   /// Switches the serving model and its source directory as one change. A
   /// model served from local files keeps its directory; an installed one must
   /// not keep the directory of the model it replaced, or the server reads

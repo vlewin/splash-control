@@ -214,7 +214,7 @@ Form cards follow the approved two-column row pattern (drawn in
   | 8 | Card summary | bar, presets, verdict: full card width above the rows, hairline below |
   | 9 | Card action | trailing in the title row or last row |
   | 10 | Divider | hairline between row groups and after a card summary |
-  | 11 | Restart bar | one sticky warning bar above the Settings cards, every sub-tab, only while saved server flags differ from the running argv: "⚠ N changes need a restart — <labels>" + Discard + Restart Server (⌘R); changed rows get an orange dot after the label and a "Running: <value> · " caption prefix (docs/mockups/restart-bar.html) |
+  | 11 | Restart bar | one sticky warning bar above the Settings cards, every sub-tab, only while saved server flags differ from the running argv: "⚠ N changes need a restart — <labels>" + Discard + Restart Server (⌘R); changed rows get an orange dot after the label and a "Running: <value> · " caption prefix (docs/mockups/restart-bar.html); a Model pick in Settings is a pending change too (Discard restores the running model + its profile; tray/Live switch immediately); while restarting the buttons are hidden, only spinner + "Restarting… loading <model>" |
 
   The control slot holds one control (plus shape-7 button) — never a stacked
   block; the label centres on the control line.

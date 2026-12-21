@@ -41,11 +41,29 @@ func pendingRestartOneSidedFlag() {
   ])
 }
 
-@Test("PendingRestart: ignores model directory, model and port")
+@Test("PendingRestart: ignores model directory and port, but not the model")
 func pendingRestartIgnoresImmediateFlags() {
-  let saved = ["serve", "--model", "a/old", "--model-dir", "/old", "--port", "8000"]
-  let running = ["serve", "--model", "b/new", "--model-dir", "/new", "--port", "9000"]
+  let saved = ["serve", "--model-dir", "/old", "--port", "8000"]
+  let running = ["serve", "--model-dir", "/new", "--port", "9000"]
   #expect(PendingRestart.changes(saved: saved, running: running).isEmpty)
+}
+
+@Test("PendingRestart: a model pick is a Model change that needs a restart")
+func pendingRestartModelChange() {
+  let saved = ["serve", "--model", "b/new", "--port", "8000"]
+  let running = ["serve", "--model", "a/old", "--port", "8000"]
+  #expect(PendingRestart.changes(saved: saved, running: running) == [
+    .init(flag: "--model", label: "Model", running: "a/old", saved: "b/new")
+  ])
+  #expect(PendingRestart.changes(saved: running, running: running).isEmpty)
+}
+
+@Test("PendingRestart: runningModel names the model the running server serves")
+func pendingRestartRunningModel() {
+  #expect(
+    PendingRestart.runningModel(["serve", "--model-dir", "/m", "--model", "b/running"])
+      == "b/running")
+  #expect(PendingRestart.runningModel(["serve", "--model-dir", "/m"]) == nil)
 }
 
 @Test("PendingRestart: follows saved order then running-only flags")

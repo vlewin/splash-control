@@ -7,7 +7,7 @@ enum PendingRestart {
   }
 
   private static let ignoredFlags: Set<String> = [
-    "--model", "--model-dir", "--port", "--binary", "--serve-record",
+    "--model-dir", "--port", "--binary", "--serve-record",
   ]
 
   private static let labels: [String: String] = [
@@ -98,6 +98,13 @@ enum PendingRestart {
           saved: nil))
     }
     return result
+  }
+
+  /// The model the running server serves, or nil when its command line names
+  /// none (a model served from `--model-dir` only). Pure so the discard path
+  /// is assertable without a live process.
+  static func runningModel(_ running: [String]) -> String? {
+    SplashProcess.flagPairs(running).first(where: { $0.name == "--model" })?.value
   }
 
   static func discarded(config: SplashConfig, running: [String]) -> SplashConfig {

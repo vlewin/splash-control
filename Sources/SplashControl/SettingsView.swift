@@ -227,6 +227,10 @@ struct SettingsView: View {
     let prefix: String
     if change.label == "API Key" {
       prefix = "Running: \(change.running == nil ? "none" : "set")"
+    } else if change.label == "Model" {
+      // A hub id is unreadable in a caption; the row names the model the way
+      // every other model label in the app does.
+      prefix = "Running: \(change.running.map(ModelCatalog.displayName(for:)) ?? "none")"
     } else {
       prefix = "Running: \(change.running ?? "none")"
     }
@@ -1432,6 +1436,7 @@ struct SettingsView: View {
       return
     }
     guard id != config.config.model else { return }
+    config.deferRestart = true
     config.setModel(id)
     showOtherHubId = false
   }
@@ -1446,12 +1451,19 @@ struct SettingsView: View {
       models.map { (label: ModelCatalog.displayName(for: $0), value: $0) }
       + [(label: "Other Hub id…", value: Self.otherHubIdSentinel)]
     // Busy caption and spinner mirror Live's header (DashboardView.header):
-    // the configured model is loading, and the caption names it.
-    let caption =
+    // the configured model is loading, and the caption names it. A pending
+    // Model pick gets the "Running: …" status prefix (§2.6, restart bar).
+    let status =
       process.isBusy
-      ? "Loading \(ModelCatalog.displayName(for: config.config.model))… · switching restarts the server with that model's own settings"
-      : "Running · switching restarts the server with that model's own settings"
-    return formRow("Model", caption) {
+      ? "Loading \(ModelCatalog.displayName(for: config.config.model))…"
+      : pendingChanges.contains { $0.label == "Model" }
+        ? nil
+        : "Running"
+    let subtitle =
+      pendingChanges.contains { $0.label == "Model" }
+      ? "that model's own settings load on restart"
+      : "switching restarts the server with that model's own settings"
+    return formRow("Model", subtitle, status: status) {
       HStack(spacing: 8) {
         SelectField(
           selection: Binding(
@@ -1461,14 +1473,11 @@ struct SettingsView: View {
                 showOtherHubId = true
                 return
               }
-              // A listed pick closes the field; a cancelled confirmation leaves it
-              // open with the draft intact, so nothing changes on cancel.
+              // A Settings pick is a pending change: no confirmation and no
+              // restart, the restart bar applies it (docs/mockups/restart-bar.html).
               if value != config.config.model {
-                let serving = stats.latest?.instance?.model
-                guard
-                  confirmModelSwitch(to: value, config: config, stats: stats, serving: serving)
-                else { return }
                 showOtherHubId = false
+                config.deferRestart = true
                 config.setModel(value)
               } else {
                 showOtherHubId = false

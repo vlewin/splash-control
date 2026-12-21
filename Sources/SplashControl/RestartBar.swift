@@ -27,7 +27,7 @@ struct RestartBar: View {
         if process.isBusy {
           ProgressView()
             .controlSize(.small)
-          Text("Restarting…")
+          Text("Restarting… loading \(ModelCatalog.displayName(for: config.config.model))")
             .font(f(size: 13, weight: .bold))
             .foregroundStyle(.orange)
         } else {
@@ -37,13 +37,26 @@ struct RestartBar: View {
           message(changes)
         }
         Spacer()
-        Button("Discard") {
-          guard let running = process.launchedArgs ?? process.adoptedArgs else { return }
-          config.config = PendingRestart.discarded(config: config.config, running: running)
+        // While a restart is in flight there is nothing to discard or restart:
+        // both buttons would fight the running one (mockup Rules).
+        if !process.isBusy {
+          Button("Discard") {
+            guard let running = process.launchedArgs ?? process.adoptedArgs else { return }
+            // `configDescribingServer` only restores flags; the model needs
+            // setModel so the running model's own profile is reloaded. The
+            // deferred flag keeps the config sink from restarting on it.
+            if let runningModel = PendingRestart.runningModel(running),
+              runningModel != config.config.model
+            {
+              config.deferRestart = true
+              config.setModel(runningModel)
+            }
+            config.config = PendingRestart.discarded(config: config.config, running: running)
+          }
+          Button("Restart Server") { restart() }
+            .buttonStyle(.borderedProminent)
+            .foregroundStyle(.white)
         }
-        Button("Restart Server") { restart() }
-          .buttonStyle(.borderedProminent)
-          .foregroundStyle(.white)
       }
       .font(f(size: 13))
       .padding(.vertical, 8)
