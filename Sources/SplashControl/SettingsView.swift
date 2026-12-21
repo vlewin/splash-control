@@ -1453,12 +1453,13 @@ struct SettingsView: View {
     // Busy caption and spinner mirror Live's header (DashboardView.header):
     // the configured model is loading, and the caption names it. A pending
     // Model pick gets the "Running: …" status prefix (§2.6, restart bar).
+    // "Running" claims the server is up: stopped or failed it stays blank.
     let status =
       process.isBusy
       ? "Loading \(ModelCatalog.displayName(for: config.config.model))…"
       : pendingChanges.contains { $0.label == "Model" }
         ? nil
-        : "Running"
+        : process.state == .running ? "Running" : nil
     let subtitle =
       pendingChanges.contains { $0.label == "Model" }
       ? "that model's own settings load on restart"

@@ -553,7 +553,9 @@ final class SplashProcess: ObservableObject {
   }
 
   /// Coding bench: LoRA for one run, replacing config.loraAdapter while active.
-  var benchLoRAOverrideActive = false
+  /// Published because the restart bar hides its buttons while a run holds the
+  /// override (a Discard would write the run's adapter into the saved config).
+  @Published var benchLoRAOverrideActive = false
   var benchLoRAOverride: String? = nil
 
   /// Mirrors `splash serve --help`; nil/empty config values are omitted

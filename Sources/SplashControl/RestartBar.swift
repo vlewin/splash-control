@@ -30,6 +30,16 @@ struct RestartBar: View {
           Text("Restarting… loading \(ModelCatalog.displayName(for: config.config.model))")
             .font(f(size: 13, weight: .bold))
             .foregroundStyle(.orange)
+        } else if process.benchLoRAOverrideActive {
+          // A Coding bench run holds a run-only LoRA override: Discard would
+          // rebuild the saved config from that argv and overwrite the everyday
+          // adapter. The run restores the server itself when it ends.
+          Text("⚠")
+            .font(f(size: 13))
+            .foregroundStyle(.orange)
+          Text("Coding run active · changes apply after it ends")
+            .font(f(size: 13, weight: .bold))
+            .foregroundStyle(.orange)
         } else {
           Text("⚠")
             .font(f(size: 13))
@@ -37,9 +47,10 @@ struct RestartBar: View {
           message(changes)
         }
         Spacer()
-        // While a restart is in flight there is nothing to discard or restart:
-        // both buttons would fight the running one (mockup Rules).
-        if !process.isBusy {
+        // While a restart is in flight, or a bench run holds the LoRA override,
+        // there is nothing to discard or restart: both buttons would fight the
+        // running one (mockup Rules) and Discard would save the run's adapter.
+        if !process.isBusy, !process.benchLoRAOverrideActive {
           Button("Discard") {
             guard let running = process.launchedArgs ?? process.adoptedArgs else { return }
             // `configDescribingServer` only restores flags; the model needs
