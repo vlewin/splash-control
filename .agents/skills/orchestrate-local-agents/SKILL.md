@@ -17,8 +17,11 @@ long threads, and repeat expensive checks. Design every task for that.
 - A fix after a review is a **new** small task with a fresh context, never more
   messages into a long-running thread. Mid-task steering only to unblock
   (e.g. point at a tool), never to add scope.
-- Parallel agents only when their file sets are disjoint; name both sets in
-  both briefs. Only one of them runs builds at a time.
+- One agent at a time edits Swift or runs `make` in a shared checkout — the
+  orchestrator included: every build compiles all files, so a second writer
+  breaks the first one's gates mid-edit. Parallel Swift work gets
+  `isolation: "worktree"`. Read-only reviewers that run no `make` may run
+  alongside; docs-only edits may run beside a builder.
 
 ## 2. Brief template (~15 lines)
 1. Goal in one sentence, plus "done when" (observable).
@@ -43,6 +46,12 @@ long threads, and repeat expensive checks. Design every task for that.
 11. Option lists/pickers: tests for nothing selected, selected-in-list,
    selected-not-in-list.
 12. Report: 3–5 lines (what changed, gate output, open risk).
+13. Fixed line: "Blocked (a build/test fails in files you do not own, a
+   permission or tool is missing, the same gate fails twice, or the task is
+   ambiguous)? Stop at once; final message `BLOCKED: <cause> · <evidence> ·
+   <what you need>`. Never wait, poll, retry in the background, or edit files
+   you do not own to get around it." The orchestrator removes the cause, then
+   re-delegates a narrower task.
 
 - Review briefs: name the lens and the SHA, require the report file
   `issues/reviews/<branch>-<lens>.md` and a summary-only final message
@@ -67,6 +76,8 @@ long threads, and repeat expensive checks. Design every task for that.
   it — add or fix a Make target instead.
 
 ## 5. Learnings (one line per real mistake)
+- Two Swift agents (plus the orchestrator) built in one checkout: gates broke
+  on each other's half-saved files and an agent ended on "waiting" (2026-12-22).
 - Briefs must point at the approved mockup as THE spec and the orchestrator
   must compare against it; summarizing it from memory built the wrong axis.
 - Accepting a design-system deviation from an agent without the user
