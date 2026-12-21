@@ -100,13 +100,14 @@ struct CodingBenchView: View {
       }
       Button("Cancel", role: .cancel) {}
     } message: { record in
+      // One interpolated literal: a `+` chain of this length exceeds the CI
+      // compiler's type-check time limit ("unable to type-check … in reasonable time").
+      let model = ModelCatalog.displayName(for: record.model)
+      let finished = when(record.finishedAt)
       Text(
-        "Removes \(record.passed)/\(record.total) · "
-          + ModelCatalog.displayName(for: record.model) + " · effort \(record.recordedEffort) · "
-          + when(record.finishedAt)
-          + " from the saved runs list and stops it feeding Δ comparisons. "
-          + "Its Harbor job folder and logs stay on disk; they remain reachable "
-          + "via Open jobs folder."
+        "Removes \(record.passed)/\(record.total) · \(model) · effort \(record.recordedEffort) · "
+          + "\(finished) from the saved runs list and stops it feeding Δ comparisons. "
+          + "Its Harbor job folder and logs stay on disk; they remain reachable via Open jobs folder."
       )
     }
   }
