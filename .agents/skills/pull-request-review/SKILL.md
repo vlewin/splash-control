@@ -90,7 +90,9 @@ review into the message, never end without the file written.
 Multi-reviewer (EGM) runs: one fresh reviewer per lens, same SHA, read-only,
 no `make` in a shared checkout. The orchestrator verifies each Blocker/Major
 against the code before relaying it and writes the merged report to
-`issues/reviews/<branch>-summary.md`.
+`issues/reviews/<branch>-summary.md`. Each finding in it gets an outcome (fixed in <sha> / rejected: <reason>);
+once every finding has one, report the outcomes in chat and delete that
+branch's review files — they are working notes, not an archive.
 
 Verdict first: ready / ready-with-nits / not-ready. Then per-group pass/fail
 with evidence (gate output, test name, screenshot, probe). File nits as
