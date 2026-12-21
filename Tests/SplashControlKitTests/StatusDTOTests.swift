@@ -291,6 +291,14 @@ func status181FixtureDecodes() throws {
   #expect(s.streamedTable?.fileCache == nil)
 }
 
+@Test("1.8.2 fixture decodes on the same schema-8 DTO")
+func status182FixtureDecodes() throws {
+  let s = try JSONDecoder().decode(StatusDTO.self, from: try fixture("status_schema8_1_8_2.json"))
+  #expect(s.ready == true)
+  #expect(s.gpuShare?.percent != nil)
+  #expect(s.strictThinking?.mode != nil)
+}
+
 @Test("1.7.7 fixture leaves the 1.8.1 keys nil")
 func status177FixtureHasNo181Keys() throws {
   let s = try JSONDecoder().decode(StatusDTO.self, from: try fixture("status_schema8_1_7_7.json"))
