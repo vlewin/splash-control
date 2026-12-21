@@ -127,32 +127,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The pickers scan the app's own environment, which a GUI launch
         // inherits from launchd — not the `HF_*` lines configured here.
         self.applyHubCacheRoot(cfg)
-        let spawnFlags = CacheSpawnFlags(cfg)
-        let spawnFlagsChanged = spawnFlags != self.lastRestartedCache
-        if cfg.model != self.lastModel || spawnFlagsChanged {
-          let modelChanged = cfg.model != self.lastModel
-          if modelChanged && self.config.deferRestart {
+        let modelChanged = cfg.model != self.lastModel
+        if modelChanged {
+          let spawnFlags = CacheSpawnFlags(cfg)
+          if self.config.deferRestart {
             // A Model pick in Settings is a *pending* change (docs/mockups/
             // restart-bar.html Rules): the restart bar is the only way to apply
-            // it. Record the new values so the pending diff and the next spawn
-            // compare against what is actually running, and skip the restart.
+            // it. Record the new model so the next pick compares against what is
+            // running, and skip the restart. Cache flags are deliberately NOT
+            // recorded: a pending cache change stays in the bar until a restart
+            // actually spawns it.
             self.config.deferRestart = false
             self.lastModel = cfg.model
-            self.lastRestartedCache = spawnFlags
           } else {
             self.lastModel = cfg.model
-            self.lastRestartedCache = spawnFlags
-            // A different model needs a fresh engine; a spawn-flag change
-            // needs a restart too: `splash serve` reads the cache flags only
-            // at spawn, so without it the next launch adopts the running
-            // server's argv and the setting is gone.
+            // A different model needs a fresh engine. A cache spawn-flag change
+            // on its own no longer restarts: it is a pending change in the
+            // restart bar, applied by the next restart or start.
             switch self.process.state {
             case .running, .starting:
-              if !modelChanged {
+              if spawnFlags != self.lastRestartedCache {
                 SplashLog.shared.log(
                   "cache_flags_change restart persistent=\(cfg.persistentCache) "
                     + "disk=\(cfg.maxCacheDisk ?? "auto") dir=\(cfg.cacheDir ?? "default")")
               }
+              // This spawn is the one that honours the flags: record them as
+              // running now.
+              self.lastRestartedCache = spawnFlags
               // `serving` so an intentional switch is logged as such;
               // `force: true` because this is the user's explicit choice.
               // A restart is async now (graceful SIGTERM first), so it
@@ -161,7 +162,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               Task { [weak self] in
                 await self?.process.hardRestart(serving: serving, force: true)
               }
-            default: break
+            default:
+              // Nothing is running to restart; the next spawn reads these flags.
+              self.lastRestartedCache = spawnFlags
             }
           }
         }
@@ -263,9 +266,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private var cancellables = Set<AnyCancellable>()
   private var lastModel: String = ""
-  /// Spawn-read cache fields as last seen by the sink. Seeded before the
-  /// sink subscribes and re-seeded by syncConfigFromAdoptedServer before it
-  /// publishes, so launch and adoption never read as a cache change.
+  /// Spawn-read cache flags as last *spawned*. Seeded before the sink
+  /// subscribes and re-seeded by syncConfigFromAdoptedServer before it
+  /// publishes, so launch and adoption never read as a cache change; updated
+  /// only when a restart or a start actually runs, so a cache edit stays
+  /// pending in the restart bar until something applies it.
   private var lastRestartedCache = CacheSpawnFlags(SplashConfig())
   /// True only for the instance that passed the single-instance check; gates
   /// every stats.json read and write.
