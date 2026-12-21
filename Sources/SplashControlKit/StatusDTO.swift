@@ -1,12 +1,13 @@
 import Foundation
 
-/// Codable mirror of `GET /status` as served by splash 1.2.0–1.8.1
+/// Codable mirror of `GET /status` as served by splash 1.2.0–1.9.0
 /// (`schema_version` 6 through 8; 1.6.0 raises it to 8).
 /// Optional everywhere the server may omit a key; consumers must tolerate nils.
 /// Keys this DTO does not model yet (`latency`, `frontend`, `response_store`,
 /// `image_cache`, `grammar_cache`, `tokenizer_cache`, `http`,
 /// `constraint_masks`, `loop`, `vision`, `input_modalities`, `chat_template`,
-/// `schema_version`, and the detail nested inside `streamed_table` and
+/// `schema_version`, `step_residual_ms` and `scheduler.prefill_unit_causes`
+/// (1.9.0+), and the detail nested inside `streamed_table` and
 /// `kv_spill`) are ignored by Codable — `frontend` deliberately, per
 /// ARCHITECTURE.md § 4.3, and `schema_version` because nothing here branches on
 /// it. `recent_requests` is absent from every release to date — keep it optional.
@@ -238,10 +239,12 @@ public struct StatusDTO: Codable, Equatable {
     }
 
     /// splash 1.8.1+: macOS file-cache counters for the table's spans. The key
-    /// is present but `null` when the table is read directly.
+    /// is present but `null` when the table is read directly. `cached` is a
+    /// bool upstream (`CachedSpansStats::cached`, runtime/model/WeightSource.hpp),
+    /// not a counter: decoding it as a number fails the whole `/status` payload.
     public struct FileCache: Codable, Equatable {
       public var bytes: UInt64?
-      public var cached: UInt64?
+      public var cached: Bool?
       public var samples: UInt64?
       public var drops: UInt64?
     }
