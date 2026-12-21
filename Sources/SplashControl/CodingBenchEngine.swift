@@ -189,12 +189,6 @@ final class CodingBenchEngine: ObservableObject {
     suite.tasks.isEmpty ? max(requested, 1) : suite.tasks.count
   }
 
-  /// Direct subfolders of `root` holding an `adapter_config.json` (a PEFT
-  /// LoRA folder), as absolute paths sorted by name; [] when root is missing.
-  nonisolated static func adapterFolders(in root: String = "~/lora") -> [String] {
-    LoRAAdapters.adapterFolders(in: root)
-  }
-
   nonisolated static func jobConfig(model: String, agent: String, suite: Suite) -> Data {
     let json: [String: Any] = [
       "agents": [

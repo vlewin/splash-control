@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Static catalog of the published harness-hub PEFT LoRA adapters, keyed by
@@ -133,24 +134,60 @@ enum LoRAAdapters {
     return modelRepo.hasPrefix(baseRepo) ? .matches(base: base) : .fineTune(base: base)
   }
 
-  /// True when the saved adapter folder differs from the one the running
-  /// server was started with — the caption must say a restart applies the
-  /// change (mockup state 6). `known` false (no command line yet) answers
-  /// false: never claim a restart from an empty argv. nil/blank means "none";
-  /// paths are tilde-expanded and standardized so "~/lora/x" equals
-  /// its expanded home path.
-  nonisolated static func restartNeeded(saved: String?, running: String?, known: Bool) -> Bool {
-    guard known else { return false }
-    return normalizedAdapterPath(saved) != normalizedAdapterPath(running)
+  /// Sentinel for the "Choose folder…" entry: picking it opens the folder
+  /// panel instead of becoming the selection.
+  nonisolated static let chooseSentinel = "__choose__"
+
+  /// Entries for the LoRA adapter popup: None, the served model's family's
+  /// installed adapters, the stored folder when it is not one of them (never
+  /// a blank menu), then Choose folder…. A stored folder equal to a listed
+  /// one by normalized path (e.g. "~/lora/x") replaces that entry's value
+  /// rather than appearing twice, so the selection still matches. `markMissing`
+  /// appends " (missing)" to a stored folder that is gone.
+  nonisolated static func menuOptions(
+    stored: String?, modelId: String, markMissing: Bool, root: String = "~/lora",
+    home: String = NSHomeDirectory()
+  ) -> [(label: String, value: String)] {
+    let storedPath = (stored ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let local = localAdapters(forModel: modelId, root: root)
+    var options: [(label: String, value: String)] = [("None", "")]
+    var storedIsLocal = false
+    for path in local {
+      let isStored =
+        !storedPath.isEmpty
+        && normalizedPath(path, home: home) == normalizedPath(storedPath, home: home)
+      if isStored { storedIsLocal = true }
+      options.append(
+        (label: (path as NSString).lastPathComponent, value: isStored ? storedPath : path))
+    }
+    if !storedPath.isEmpty, !storedIsLocal {
+      let exists = FileManager.default.fileExists(
+        atPath: normalizedPath(storedPath, home: home))
+      let name = (storedPath as NSString).lastPathComponent
+      options.append(
+        (label: name + (markMissing && !exists ? " (missing)" : ""), value: storedPath))
+    }
+    options.append((label: "Choose folder…", value: chooseSentinel))
+    return options
   }
 
-  /// nil/blank normalizes to nil ("none"); otherwise tilde-expanded and
-  /// standardized (standardizingPath leaves unreadable paths as they are).
-  private nonisolated static func normalizedAdapterPath(_ raw: String?) -> String? {
-    let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return nil }
-    let expanded = (trimmed as NSString).expandingTildeInPath
+  /// Tilde-expanded, standardized comparison form for a path.
+  /// `home` replaces "~" so tests never touch the real home folder.
+  private nonisolated static func normalizedPath(_ raw: String, home: String) -> String {
+    let expanded = raw == "~" || raw.hasPrefix("~/") ? home + raw.dropFirst() : raw
     return (expanded as NSString).standardizingPath
+  }
+
+  /// Folder picker for a PEFT LoRA adapter; nil when cancelled.
+  @MainActor static func chooseAdapterFolder() -> String? {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.allowsMultipleSelection = false
+    panel.message = "Choose a PEFT LoRA adapter folder"
+    panel.prompt = "Choose"
+    guard panel.runModal() == .OK, let url = panel.url else { return nil }
+    return url.path
   }
 
   /// Folders directly under `root` that hold an adapter_config.json, sorted.

@@ -375,14 +375,8 @@ struct SettingsView: View {
   }
 
   private func chooseLoRAAdapter() {
-    let panel = NSOpenPanel()
-    panel.canChooseFiles = false
-    panel.canChooseDirectories = true
-    panel.allowsMultipleSelection = false
-    panel.message = "Choose a PEFT LoRA adapter folder"
-    panel.prompt = "Choose"
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    setLoRAAdapter(url.path)
+    guard let path = LoRAAdapters.chooseAdapterFolder() else { return }
+    setLoRAAdapter(path)
   }
 
   private func chooseCacheDir() {
@@ -424,30 +418,6 @@ struct SettingsView: View {
     return nil
   }
 
-  /// Sentinel for the "Choose folder…" entry: picking it opens the folder
-  /// panel instead of becoming the selection.
-  private static let loraChooseSentinel = "__choose__"
-
-  /// The pop-up's entries: None, the served model's family's installed
-  /// adapters, the stored folder when it is not one of them (never a blank
-  /// menu), then Choose folder….
-  private var loraAdapterOptions: [(label: String, value: String)] {
-    let stored = (config.config.loraAdapter ?? "").trimmingCharacters(in: .whitespaces)
-    let local = LoRAAdapters.localAdapters(forModel: config.config.model)
-    var options: [(label: String, value: String)] = [("None", "")]
-    for path in local {
-      options.append((label: (path as NSString).lastPathComponent, value: path))
-    }
-    if !stored.isEmpty, !local.contains(stored) {
-      let exists = FileManager.default.fileExists(
-        atPath: (stored as NSString).expandingTildeInPath)
-      let name = (stored as NSString).lastPathComponent
-      options.append((label: name + (exists ? "" : " (missing)"), value: stored))
-    }
-    options.append((label: "Choose folder…", value: Self.loraChooseSentinel))
-    return options
-  }
-
   /// The pop-up plus the folder button beside it (docs/mockups/lora-adapters.html).
   private var loraAdapterControl: some View {
     HStack(spacing: 8) {
@@ -456,14 +426,15 @@ struct SettingsView: View {
           get: { (config.config.loraAdapter ?? "").trimmingCharacters(in: .whitespaces) },
           set: { value in
             // The sentinel only opens the panel; the selection stays where it was.
-            if value == Self.loraChooseSentinel {
+            if value == LoRAAdapters.chooseSentinel {
               chooseLoRAAdapter()
             } else {
               setLoRAAdapter(value.isEmpty ? nil : value)
             }
           }
         ),
-        options: loraAdapterOptions,
+        options: LoRAAdapters.menuOptions(
+          stored: config.config.loraAdapter, modelId: config.config.model, markMissing: true),
         width: .l
       )
       Button {

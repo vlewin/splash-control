@@ -297,31 +297,6 @@ private func trialRow(
   #expect(CodingBenchEngine.tail(dir.path, lines: 6) == [])
 }
 
-// MARK: - Adapter folders
-
-// The Adapter menu only offers folders that actually hold a PEFT adapter:
-// direct subfolders of the root containing adapter_config.json.
-@Test func adapterFoldersListsOnlyAdapterConfigFolders() throws {
-  let fm = FileManager.default
-  let root = fm.temporaryDirectory.appendingPathComponent("cb-lora-\(UUID().uuidString)")
-  try fm.createDirectory(at: root, withIntermediateDirectories: true)
-  let withAdapter = root.appendingPathComponent("adapter-a")
-  let withoutAdapter = root.appendingPathComponent("adapter-b")
-  try fm.createDirectory(at: withAdapter, withIntermediateDirectories: true)
-  try fm.createDirectory(at: withoutAdapter, withIntermediateDirectories: true)
-  try Data("{}".utf8).write(to: withAdapter.appendingPathComponent("adapter_config.json"))
-  // A plain file beside the folders is not a candidate.
-  try Data("x".utf8).write(to: root.appendingPathComponent("plain-file"))
-  #expect(CodingBenchEngine.adapterFolders(in: root.path) == [withAdapter.path])
-  try? fm.removeItem(at: root)
-}
-
-@Test func adapterFoldersMissingRootIsEmpty() {
-  let root = FileManager.default.temporaryDirectory
-    .appendingPathComponent("cb-lora-nope-\(UUID().uuidString)")
-  #expect(CodingBenchEngine.adapterFolders(in: root.path) == [])
-}
-
 // MARK: - Save decision (States 5–6)
 
 /// A temp root with a real job dir and a history-file URL inside it. The caller
@@ -505,7 +480,6 @@ private func recordsOnDisk(_ url: URL) throws -> [CodingBenchRecord] {
   #expect(engine.history.records.isEmpty)
   #expect(try recordsOnDisk(setup.url).isEmpty)
 }
-
 
 @Test func terminalBenchGetsLongerCapsThanLiveCodeBench() {
   let lcb = CodingBenchEngine.suite(for: "livecodebench/livecodebench")

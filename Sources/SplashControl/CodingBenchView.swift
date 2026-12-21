@@ -514,52 +514,20 @@ struct CodingBenchView: View {
     }
   }
 
-  /// Sentinel for the "Choose folder…" menu entry: selecting it opens the
-  /// folder panel instead of becoming the selection.
-  private static let adapterChooseSentinel = "__choose__"
-
-  /// Panel settings copied from SettingsView.chooseLoRAAdapter. The pick is
-  /// run-only: it never touches the stored config.
-  private func chooseAdapterFolder() {
-    let panel = NSOpenPanel()
-    panel.canChooseFiles = false
-    panel.canChooseDirectories = true
-    panel.allowsMultipleSelection = false
-    panel.message = "Choose a PEFT LoRA adapter folder"
-    panel.prompt = "Choose"
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    benchAdapter = url.path
-  }
-
-  /// None first, then the served model's family's installed adapters, the
-  /// picked folder when it is not one of them (never a blank menu), then
-  /// Choose folder…. Every entry carries a value, so the selection always
-  /// matches a tag.
-  private var adapterOptions: [(label: String, value: String)] {
-    var options: [(label: String, value: String)] = [("None", "")]
-    let folders = LoRAAdapters.localAdapters(forModel: config.config.model)
-    for folder in folders {
-      options.append((label: (folder as NSString).lastPathComponent, value: folder))
-    }
-    if !benchAdapter.isEmpty, !folders.contains(benchAdapter) {
-      options.append((label: (benchAdapter as NSString).lastPathComponent, value: benchAdapter))
-    }
-    options.append((label: "Choose folder…", value: Self.adapterChooseSentinel))
-    return options
-  }
-
+  /// The pick is run-only: it never touches the stored config.
   private var adapterMenu: some View {
     SelectField(
       selection: Binding(
         get: { benchAdapter },
         set: { value in
-          if value == Self.adapterChooseSentinel {
-            chooseAdapterFolder()
+          if value == LoRAAdapters.chooseSentinel {
+            if let path = LoRAAdapters.chooseAdapterFolder() { benchAdapter = path }
           } else {
             benchAdapter = value
           }
         }),
-      options: adapterOptions, width: .l)
+      options: LoRAAdapters.menuOptions(
+        stored: benchAdapter, modelId: config.config.model, markMissing: false), width: .l)
   }
 
   private var modelMenu: some View {

@@ -296,20 +296,6 @@ final class SplashProcess: ObservableObject {
     return Self.memoryFlags(running) == Self.memoryFlags(launchArgs)
   }
 
-  /// The `--lora` value the running server was started with, from its argv
-  /// (the same command line `runningMatchesSaved` reads). nil when nothing
-  /// has started, or when no `--lora` was passed — Settings compares this with
-  /// the saved adapter to say a restart is needed.
-  var runningLoRA: String? {
-    guard let running = launchedArgs ?? adoptedArgs else { return nil }
-    return Self.flagValue("--lora", in: running)
-  }
-
-  /// True once a launched or adopted command line is known. `runningLoRA` is
-  /// nil both when nothing has started and when no `--lora` was passed, so
-  /// callers that compare saved vs running need this to tell the two apart.
-  var runningArgsKnown: Bool { (launchedArgs ?? adoptedArgs) != nil }
-
   /// The value of one `--flag` in a command line: `--flag value` or
   /// `--flag=value`, later duplicates winning (argparse takes the last).
   nonisolated static func flagValue(_ name: String, in args: [String]) -> String? {
