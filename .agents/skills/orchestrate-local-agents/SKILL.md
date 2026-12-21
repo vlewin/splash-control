@@ -34,7 +34,15 @@ long threads, and repeat expensive checks. Design every task for that.
 7. Fixed lines: "Never end your turn while a command runs." "No commit, no
    push, no git writes." "Never stop the splash server or quit the tray app;
    `make reload-ui` is the only allowed restart; never start a benchmark."
-8. Report: 3–5 lines (what changed, gate output, open risk).
+8. Fixed line: "Save edits before running gates. If a make moves to the
+   background, report the current state — never end on 'waiting…'."
+9. Comparisons/detection: name the form both sides are compared in
+   (normalize `262144`≡`256K`, repeated flags = all values) and what is ignored.
+10. UI acceptance: per mockup row ✅/❌ plus measured spacing in pt vs the
+   before screenshot (±2 pt); states behind a click listed as "⚠ needs a click".
+11. Option lists/pickers: tests for nothing selected, selected-in-list,
+   selected-not-in-list.
+12. Report: 3–5 lines (what changed, gate output, open risk).
 
 ## 3. Who verifies what
 - Agent: builds, targeted tests (`make test-bench`), `make app`.
@@ -59,4 +67,10 @@ long threads, and repeat expensive checks. Design every task for that.
   must compare against it; summarizing it from memory built the wrong axis.
 - Accepting a design-system deviation from an agent without the user
   silently degraded the UI; such choices go to the user.
+- Read this skill before the first brief of a session: briefs that banned
+  `make reload-ui` left every UI report "⚠ unobserved" (2026-12-21).
+- A feature spanning views (e.g. "restart needed") gets one inventory and one
+  mechanism before any brief; per-row variants were built then thrown away.
+- Explain a displayed number only after reading the code that produces it.
+- Before appending to a file, read its end: tests appended inside a function broke `make verify`.
 - UI spikes use `make snap-view SNAP=<case>` (offscreen, exits); never a standalone app — one hung the shell. Crop with `make screenshot … CARD=<slug>`.
