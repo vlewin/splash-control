@@ -406,6 +406,11 @@ final class SplashProcess: ObservableObject {
 
   private var process: Process?
   private var config: SplashConfig
+  /// Tail of the restart queue. Restarts chain onto it instead of running on
+  /// top of a restart that is still mid-kill: the bench run's LoRA restore
+  /// (AppDelegate's phase sink) and a Coding-bench "Fresh server" click
+  /// overlapped, spawning two servers and wiping the cache under a starting one.
+  private var restartChain: Task<Void, Never>?
 
   init(config: SplashConfig) {
     self.config = config
@@ -1308,6 +1313,30 @@ final class SplashProcess: ObservableObject {
       }
       SplashLog.shared.log("hard_restart_model_change serving=\(serving) configured=\(configured)")
     }
+    await enqueueRestart(serving: serving, wipeCache: false)
+  }
+
+  /// Queues one restart behind every restart already in flight, and lets later
+  /// callers queue behind this one. The tail is assigned before the first
+  /// suspension, so no second call can slip between two queued restarts.
+  /// `wipeCache` rides in the same queued unit: a wipe running beside a restart
+  /// would delete the tier under the server that restart just spawned.
+  private func enqueueRestart(serving: String?, wipeCache: Bool) async {
+    let cacheDir = config.cacheDir
+    let previous = restartChain
+    let work = Task { @MainActor in
+      await previous?.value
+      if wipeCache {
+        await Task.detached { Self.wipeDiskCache(cacheDir: cacheDir) }.value
+      }
+      await self.performRestart(serving: serving)
+    }
+    restartChain = work
+    await work.value
+    if restartChain == work { restartChain = nil }
+  }
+
+  private func performRestart(serving: String?) async {
     state = .restarting
     startTimestamp = Date()
     readyTimestamp = nil
@@ -1385,9 +1414,7 @@ final class SplashProcess: ObservableObject {
       )
       return
     }
-    let cacheDir = config.cacheDir
-    await Task.detached { Self.wipeDiskCache(cacheDir: cacheDir) }.value
-    await hardRestart(serving: serving)
+    await enqueueRestart(serving: serving, wipeCache: true)
   }
 
   /// Reconcile against a fresh /health result.
