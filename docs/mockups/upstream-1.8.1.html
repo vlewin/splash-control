@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>splash 1.8.1 · Settings + telemetry mockup</title>
+<style>
+  :root {
+    --primary: #0A84FF; --secondary: #5E5CE6; --success: #30D158;
+    --warning: #FF9F0A; --danger: #FF453A;
+    --bg: #1c1c1e; --card: #2c2c2e; --tile: #3a3a3c;
+    --text: #f5f5f7; --text2: #98989d; --text3: #6c6c70;
+    --border: rgba(255,255,255,0.08); --hair: rgba(255,255,255,0.06);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 32px; width: 1080px; margin: 0 auto;
+  }
+  h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: var(--text2); margin-bottom: 24px; }
+  code { font-family: ui-monospace, "SF Mono", monospace; font-size: 11.5px; }
+
+  .concept, .recommend {
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 18px;
+  }
+  .concept { background: rgba(10,132,255,.08); border: 1px solid rgba(10,132,255,.35); }
+  .concept b { color: var(--primary); }
+  .concept ul { margin: 8px 0 0 16px; }
+  .concept li { margin-top: 4px; color: var(--text2); }
+  .concept li b { color: var(--text); }
+  .recommend { background: rgba(48,209,88,.07); border: 1px solid rgba(48,209,88,.3); margin-bottom: 32px; }
+  .recommend .kicker {
+    font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--success); margin-bottom: 6px;
+  }
+  .recommend p { color: var(--text2); }
+  .recommend b { color: var(--text); }
+
+  .section { margin-bottom: 44px; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+  .section-head h2 { font-size: 16px; }
+  .note { color: var(--text2); font-size: 12px; margin-bottom: 14px; max-width: 940px; }
+  .note b { color: var(--text); }
+  .tag {
+    font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    padding: 2px 8px; border-radius: 999px; text-transform: uppercase;
+  }
+  .tag.new { background: rgba(10,132,255,.15); color: var(--primary); }
+  .tag.same { background: rgba(255,255,255,.08); color: var(--text2); }
+
+  .window { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .titlebar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .titlebar .t { color: var(--text2); font-size: 12px; margin-left: 8px; }
+  .winbody { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+
+  .segmented {
+    align-self: center; display: flex; background: var(--tile);
+    border-radius: 8px; padding: 2px; width: 580px; margin: 4px 0 8px;
+  }
+  .seg { flex: 1; text-align: center; font-size: 11.5px; padding: 4px 0; border-radius: 6px; color: var(--text2); white-space: nowrap; }
+  .seg.on { background: rgba(255,255,255,.14); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+
+  .card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 12px; }
+  .card-title {
+    font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--text2);
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .divider { height: 1px; background: var(--hair); opacity: .6; }
+
+  .row { display: flex; align-items: center; gap: 12px; }
+  .row .grow { flex: 1; min-width: 0; }
+  .row-title { font-size: 13px; font-weight: 500; color: var(--text); }
+  .row-sub { font-size: 11px; color: var(--text3); margin-top: 2px; }
+  .row-sub.on { color: var(--text2); }
+  .row-sub.warn { color: var(--warning); }
+
+  .select {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(255,255,255,.05); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 12px; min-width: 140px;
+  }
+  .select .chev { color: var(--text3); font-size: 10px; }
+  .textfield {
+    background: rgba(255,255,255,.05); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 12px; color: var(--text);
+    font-family: ui-monospace, "SF Mono", monospace;
+  }
+  .textfield.placeholder { color: var(--text3); }
+  .stepper { display: flex; align-items: center; gap: 0; }
+  .stepper .textfield { width: 60px; text-align: right; border-radius: 6px 0 0 6px; }
+  .stepper .arrows {
+    display: flex; flex-direction: column; border: 1px solid var(--border);
+    border-left: none; border-radius: 0 6px 6px 0; overflow: hidden;
+  }
+  .stepper .arrows span {
+    font-size: 7px; line-height: 8px; padding: 1px 5px; color: var(--text2);
+    background: rgba(255,255,255,.05);
+  }
+  .unit { color: var(--text3); font-size: 11px; }
+
+  .newbox { border: 1.5px dashed rgba(10,132,255,.55); border-radius: 10px; padding: 10px; position: relative; }
+  .newbox > .badge {
+    position: absolute; top: -9px; right: 10px; background: var(--card);
+    font-size: 9px; font-weight: 700; letter-spacing: .08em; color: var(--primary);
+    padding: 0 6px; text-transform: uppercase;
+  }
+
+  /* Live header chips, mirrored from DashboardView.chip() */
+  .chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    font-size: 11px; font-weight: 500; padding: 3px 8px; border-radius: 999px;
+    white-space: nowrap;
+  }
+  .chip.green { background: rgba(48,209,88,.15); color: var(--success); }
+  .chip.blue { background: rgba(10,132,255,.15); color: var(--primary); }
+  .chip.orange { background: rgba(255,159,10,.15); color: var(--warning); }
+  .chip.grey { background: rgba(255,255,255,.10); color: var(--text2); }
+  .chip.cyan { background: rgba(100,210,255,.15); color: #64d2ff; }
+  .chip.purple { background: rgba(94,92,230,.18); color: #9d9bff; }
+
+  .hero { display: flex; flex-direction: column; gap: 6px; }
+  .hero .title { font-size: 15px; font-weight: 600; }
+
+  .states { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .state { display: flex; flex-direction: column; gap: 8px; }
+  .state h3 { font-size: 13px; font-weight: 600; }
+  .state .winbody { gap: 10px; }
+
+  .table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .table th {
+    text-align: left; font-size: 10px; font-weight: 700; letter-spacing: .04em;
+    color: var(--text2); text-transform: uppercase; padding: 6px 8px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .table td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.04); color: var(--text2); vertical-align: top; }
+  .table td:first-child { color: var(--text); font-family: ui-monospace, "SF Mono", monospace; font-size: 11px; }
+  .table tr:last-child td { border-bottom: none; }
+
+  .alts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .alt { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 14px; }
+  .alt h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+  .alt p { font-size: 12px; color: var(--text2); margin-bottom: 8px; }
+  .alt ul { margin-left: 16px; font-size: 12px; color: var(--text2); }
+  .alt li { margin-top: 3px; }
+  .alt .cost { margin-top: 8px; font-size: 11px; color: var(--text3); }
+  .alt .cost b { color: var(--warning); }
+  .footnote { color: var(--text3); font-size: 11px; margin-top: 10px; max-width: 940px; }
+</style>
+</head>
+<body>
+
+<h1>splash 1.8.1 · config + telemetry additions</h1>
+<div class="sub">Mockup for the 1.8.1 upstream check — GPU share, strict-thinking mode, LoRA adapter, recovering dot. Dark theme, tokens from DESIGN.md.</div>
+
+<div class="concept">
+  <b>Why each row exists (five whys, answered from repo facts)</b>
+  <ul>
+    <li><b>GPU share</b> → 1.8.1 lets the engine hold the GPU at 50–100 % to cut fan noise. The tray owns <code>splash serve</code>, so a pacing knob that lives only in the CLI is unreachable for tray-started servers.</li>
+    <li><b>Why show it</b> → a paced server decodes ~20 % slower on purpose. Without a visible share, that reads as an app or model fault. Existing config facts already ride header chips (<code>powerChip</code>, <code>thermalChip</code>, device chip) — same primitive, no new hierarchy.</li>
+    <li><b>Strict-thinking mode</b> → the current <code>Bool</code> cannot express <code>auto</code> (tool requests only — the mode upstream recommends for agents). Adoption reads <code>on("--strict-thinking")</code>, so an adopted server started with <code>auto</code> is re-emitted as <b>on</b> after a restart: silent intent change.</li>
+    <li><b>LoRA</b> → a PEFT adapter is a model-side input, not a memory tier; it belongs next to Model identity, which is where the model path itself is chosen.</li>
+    <li><b>Recovering</b> → 1.8.1 returns <code>503</code> from <code>/health</code> while engine recovery exceeds 30 s. The tray counts non-200 as down, so a <i>recovering</i> engine would paint the service dot red.</li>
+  </ul>
+</div>
+
+<div class="recommend">
+  <div class="kicker">Recommendation</div>
+  <p><b>Three Settings rows, one chip, one dot mapping, zero new cards.</b>
+  Strict Thinking becomes a 3-option select (Off / On / Auto) in the Model card; GPU Share is a 50–100 stepper in the Compute card under “Precision &amp; compute”; LoRA Adapter is a path field in the Model card after Strict Thinking.
+  The Live and Metrics headers gain <code>GPU 80%</code> only while the share is below 100 — a deliberate energy choice uses secondary ink, never warning.
+  <code>/health</code> 503 maps to <b>recovering</b> (orange), not down.
+  The remaining 1.8.1 keys are decoded into optional DTO fields and shown nowhere.</p>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>State A · Settings → Model</h2><span class="tag new">2 new rows</span></div>
+  <div class="note">Existing rows are untouched; the two dashed rows are new. Strict Thinking changes control type, not position — the old toggle sat between Reasoning Effort and Max Image Pixels, and the select stays there. All controls trailing-align to one column (<code>ControlWidth</code>).</div>
+
+  <div class="window">
+    <div class="titlebar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="t">Splash Control — Settings</span></div>
+    <div class="winbody">
+      <div class="segmented">
+        <div class="seg on">Model</div><div class="seg">Memory</div><div class="seg">Compute</div>
+        <div class="seg">Storage</div><div class="seg">Network</div><div class="seg">App</div><div class="seg">CLI</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Model identity &amp; input</div>
+        <div class="stack">
+
+          <div class="row">
+            <div class="grow">
+              <div class="row-title">Model ID</div>
+              <div class="row-sub">Local path or Hub repository</div>
+            </div>
+            <div class="textfield" style="width:320px">Qwen4-35B-A3B-MLX-4bit</div>
+          </div>
+
+          <div class="row">
+            <div class="grow">
+              <div class="row-title">Model Alias</div>
+              <div class="row-sub">Extra name clients can use instead of the model id · blank = none</div>
+            </div>
+            <div class="textfield placeholder" style="width:320px">default</div>
+          </div>
+
+          <div class="row">
+            <div class="grow">
+              <div class="row-title">Reasoning Effort</div>
+              <div class="row-sub">Default thinking depth for chat clients · blank = model template</div>
+            </div>
+            <div class="select" style="width:220px"><span>Model Template</span><span class="chev">▾</span></div>
+          </div>
+
+          <div class="newbox">
+            <div class="badge">new control</div>
+            <div class="row">
+              <div class="grow">
+                <div class="row-title">Strict Thinking</div>
+                <div class="row-sub">Auto · only requests that offer tools — <code>--strict-thinking auto</code> (splash 1.8.1+)</div>
+              </div>
+              <div class="select" style="width:220px"><span>Auto (Tool Requests)</span><span class="chev">▾</span></div>
+            </div>
+          </div>
+
+          <div class="newbox">
+            <div class="badge">new row</div>
+            <div class="row">
+              <div class="grow">
+                <div class="row-title">LoRA Adapter</div>
+                <div class="row-sub">Local PEFT adapter directory · blank = none — <code>--lora DIR</code> (splash 1.8.1+)</div>
+              </div>
+              <div class="textfield placeholder" style="width:320px">~/adapters/qwen4-style</div>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="grow">
+              <div class="row-title">Max Image Pixels</div>
+              <div class="row-sub">Maximum image resolution for vision models · blank = server default</div>
+            </div>
+            <div class="textfield placeholder" style="width:320px">Server default</div>
+          </div>
+
+          <div class="row">
+            <div class="grow">
+              <div class="row-title">Language Only</div>
+              <div class="row-sub">Skip vision weights to conserve memory (<code>--language-only</code>)</div>
+            </div>
+            <div class="select" style="width:80px; justify-content:flex-end"><span>Off</span></div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="footnote">Option labels, mirroring the Reasoning Effort row: <b>Off</b> (<code>off</code>) · <b>On</b> (<code>on</code>) · <b>Auto (Tool Requests)</b> (<code>auto</code>). Selecting Off still emits nothing on a binary older than 1.8.1; the row shows a “needs 1.8.1” note like the variant rows do. A stored <code>auto</code> on a pre-1.8.1 binary must be refused with the amber warning, because <code>--strict-thinking auto</code> is an exit-2 parse error there.</div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>State B · Settings → Compute</h2><span class="tag new">1 new row</span></div>
+  <div class="note">Placed at the end of “Precision &amp; compute”, after Disable Neural Engine: both are throughput/temperature trade-offs. The value is a whole percent, default 100 = no pauses, so a stored value of 100 passes no flag at all.</div>
+
+  <div class="window">
+    <div class="titlebar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="t">Splash Control — Settings</span></div>
+    <div class="winbody">
+      <div class="segmented">
+        <div class="seg">Model</div><div class="seg">Memory</div><div class="seg on">Compute</div>
+        <div class="seg">Storage</div><div class="seg">Network</div><div class="seg">App</div><div class="seg">CLI</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Precision &amp; compute</div>
+        <div class="stack">
+          <div class="row">
+            <div class="grow"><div class="row-title">Compute Mode</div><div class="row-sub">Balanced · auto activations and verification, compact cache</div></div>
+            <div class="select" style="width:140px"><span>Balanced</span><span class="chev">▾</span></div>
+          </div>
+          <div class="row">
+            <div class="grow"><div class="row-title">Activations</div><div class="row-sub">GPU activation precision · Server default chooses per model</div></div>
+            <div class="select" style="width:140px"><span>Default (Server)</span><span class="chev">▾</span></div>
+          </div>
+          <div class="row">
+            <div class="grow"><div class="row-title">Draft Verification</div><div class="row-sub">Auto — a learned budget, faster</div></div>
+            <div class="select" style="width:140px"><span>Auto (Default)</span><span class="chev">▾</span></div>
+          </div>
+          <div class="divider"></div>
+          <div class="row">
+            <div class="grow"><div class="row-title">Disable Neural Engine</div><div class="row-sub">GPU-only prefill FFN (<code>--disable-ane</code>)</div></div>
+            <div class="select" style="width:80px; justify-content:flex-end"><span>Off</span></div>
+          </div>
+
+          <div class="newbox">
+            <div class="badge">new row</div>
+            <div class="row">
+              <div class="grow">
+                <div class="row-title">GPU Share</div>
+                <div class="row-sub warn">80 · answers about 25 % slower, fans quieter — <code>--gpu-share 80</code> (splash 1.8.1+)</div>
+              </div>
+              <div class="stepper">
+                <div class="textfield">80</div>
+                <div class="arrows"><span>▲</span><span>▼</span></div>
+                <span class="unit" style="margin-left:6px">%</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="footnote">Range 50–100, step 5. Invalid input is clamped in the control, never passed through: an out-of-range value is an exit-2 startup failure upstream. The warning-tinted subtitle appears only below 100 (it states the real cost); 100 reads “<i>100 · full speed, no pauses</i>” in secondary ink. The row notes 1.8.1+ and stays disabled with the amber reason on an older binary.</div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>State C · Live / Metrics headers</h2><span class="tag new">1 new chip</span></div>
+  <div class="note">The chip is the only telemetry the paced setting needs. Hidden at 100 %, because “no restriction” is the absence of a setting, not a state worth a badge. Share and paused time both come from <code>gpu_share</code>; paused time lives in the tooltip so the header gains one badge, not two.</div>
+
+  <div class="states">
+    <div class="state">
+      <h3>Full speed — no chip</h3>
+      <div class="window"><div class="winbody">
+        <div class="hero">
+          <div class="title" style="display:flex;align-items:center;gap:6px">Qwen 3.6 35B A3B (12m) <span style="color:var(--text2);font-size:11px">▾</span></div>
+          <div class="chips">
+            <span class="chip green">Running</span>
+            <span class="chip blue">⏻ Auto</span>
+            <span class="chip orange">Warm</span>
+            <span class="chip cyan">Apple M5 Max</span>
+            <span class="chip grey">27 req</span>
+          </div>
+        </div>
+      </div></div>
+    </div>
+    <div class="state">
+      <h3>Paced — chip present</h3>
+      <div class="window"><div class="winbody">
+        <div class="hero">
+          <div class="title" style="display:flex;align-items:center;gap:6px">Qwen 3.6 35B A3B (12m) <span style="color:var(--text2);font-size:11px">▾</span></div>
+          <div class="chips">
+            <span class="chip green">Running</span>
+            <span class="chip blue">⏻ Auto</span>
+            <div class="newbox" style="padding:2px">
+              <div class="badge">new</div>
+              <span class="chip grey">GPU 80%</span>
+            </div>
+            <span class="chip orange">Warm</span>
+            <span class="chip cyan">Apple M5 Max</span>
+            <span class="chip grey">27 req</span>
+          </div>
+          <div class="row-sub" style="font-size:11px;color:var(--text3)">Tooltip: “GPU share 80 % · 4.2 s paused this run · <code>--gpu-share 80</code>”</div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+  <div class="footnote">Same chip in the Metrics header, where a paced throughput plot is read. Secondary ink on purpose: pacing is a chosen energy trade-off, and DESIGN.md reserves warning for capped budgets and pressure. No chart, no tile, no new card — the per-run paused time is a diagnostic, not a series.</div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>State D · tray dot while the engine recovers</h2><span class="tag same">no visual change</span></div>
+  <div class="note">1.8.1 answers <code>/health</code> with <b>503</b> while engine recovery exceeds 30 s. The mapping changes, not the drawing: the service dot stays <b>recovering</b> (orange) instead of falling to <b>down</b> (red). The window’s status chip already resolves to “Recovering” through <code>StatsModel.agentStatus</code>, so this fix keeps the two surfaces agreeing.</div>
+
+  <div class="window"><div class="winbody">
+    <div class="chips">
+      <span class="chip green">● Running · /status 200</span>
+      <span class="chip orange">● Recovering · /health 503, /status stale</span>
+      <span class="chip" style="background:rgba(255,69,58,.15);color:var(--danger)">● Down · no listener</span>
+    </div>
+    <div class="row-sub" style="font-size:11px;color:var(--text3)">Left and right are unchanged. The middle one is the new mapping — reachable only while the server is still listening.</div>
+  </div></div>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Decoded, never drawn</h2><span class="tag same">DTO only</span></div>
+  <div class="note">These 1.8.1 keys become optional <code>StatusDTO</code> fields so a 1.8.1 capture round-trips and the fixture diff stays empty; no view reads them. Adding a view for them is a separate decision with its own mockup.</div>
+  <table class="table">
+    <tr><th>Key</th><th>Shape</th><th>Why no UI yet</th></tr>
+    <tr><td>images.pixels_requested</td><td>number</td><td>Vision diagnostics; the tray shows no image metrics today.</td></tr>
+    <tr><td>strict_thinking.{requests, thinking_open_at_length}</td><td>counters</td><td>Only moves when strict thinking is on; the mode itself is the actionable fact and it has a Settings row.</td></tr>
+    <tr><td>streamed_table.{prefill,decode}.{read_stages, cached_stages, cached_read_rows}</td><td>counters</td><td>Streamed-expert internals, only on models that stream; the tray renders no streamed-table panel.</td></tr>
+    <tr><td>streamed_table.file_cache</td><td>nullable {bytes, cached, samples, drops}</td><td>Same panel; kept optional so null (file cache off) never fails decode.</td></tr>
+  </table>
+</div>
+
+<!-- ============================================================ -->
+<div class="section">
+  <div class="section-head"><h2>Alternatives</h2></div>
+  <div class="alts">
+    <div class="alt">
+      <h3>A · GPU share as a slider</h3>
+      <p>Percent slider with snap labels at 50 / 75 / 90 / 100 in the same row.</p>
+      <ul><li>Faster to sweep the whole range.</li><li>No exact value without a readout; a slider in a two-column prefs row is off-pattern.</li></ul>
+      <div class="cost"><b>Cost:</b> new control type in the prefs layout, plus design work. Rejected.</div>
+    </div>
+    <div class="alt">
+      <h3>B · Live pacing control (POST /v1/gpu-share)</h3>
+      <p>Chip becomes a menu that changes the share while the server runs.</p>
+      <ul><li>No restart needed; 1.8.1 supports it.</li><li>A live mutation from a passive chip is a new interaction class: needs confirmation, revert, and a rule for what the stored flag then means.</li></ul>
+      <div class="cost"><b>Cost:</b> one more endpoint path, one more state channel. Deferred, not rejected.</div>
+    </div>
+  </div>
+</div>
+
+<div class="footnote">Environment-agnostic by design: adapter path and model name are placeholders, no host or user paths. Tokens: card <code>--card</code> radius 12, tiles radius 8, chips radius 999, mono only for values and paths.</div>
+
+</body>
+</html>
