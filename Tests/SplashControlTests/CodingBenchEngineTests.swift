@@ -534,3 +534,14 @@ private func recordsOnDisk(_ url: URL) throws -> [CodingBenchRecord] {
   #expect(args[args.firstIndex(of: "--n-tasks")! + 1] == "3")
   #expect(!args.contains("-i"))
 }
+
+@Test func jobConfigPrefixesOpenCodeModelWithProvider() throws {
+  func name(_ agent: String) throws -> String? {
+    let data = CodingBenchEngine.jobConfig(
+      model: "org/m:q", agent: agent, suite: CodingBenchEngine.suite(for: "d"))
+    let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+    return (json?["agents"] as? [[String: Any]])?.first?["model_name"] as? String
+  }
+  #expect(try name("opencode-v2") == "splash/org/m:q")
+  #expect(try name("pi") == "org/m:q")
+}

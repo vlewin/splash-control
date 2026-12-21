@@ -199,7 +199,9 @@ final class CodingBenchEngine: ObservableObject {
     let json: [String: Any] = [
       "agents": [
         [
-          "name": agent, "model_name": model,
+          // OpenCode splits provider/model at the first "/" and sends only the
+          // model part; a "splash/" prefix keeps the full Hub id on the wire.
+          "name": agent, "model_name": agent.hasPrefix("opencode") ? "splash/\(model)" : model,
           "override_timeout_sec": suite.agentTimeout,
         ]
       ],
