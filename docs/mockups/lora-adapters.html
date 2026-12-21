@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LoRA adapters · mockup v2 on the form layout</title>
+<style>
+  :root {
+    --primary: #0A84FF; --success: #248A3D; --warning: #E8590C; --danger: #D70015;
+    --bg: #ffffff; --card: #f5f5f7; --tile: #ffffff;
+    --text: #1d1d1f; --text2: #6e6e73; --text3: #aeaeb2;
+    --border: rgba(0,0,0,0.10); --hair: rgba(0,0,0,0.07);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 32px; width: 944px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: var(--text2); margin-bottom: 28px; max-width: 880px; }
+  .section { margin-bottom: 44px; }
+  .section-head h2 { font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+  .note { color: var(--text2); font-size: 12px; margin-bottom: 12px; max-width: 880px; }
+  .note b { color: var(--text); }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; }
+  /* ---- window chrome: white macOS window ---- */
+  .window { background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; width: 880px; }
+  .winbody { padding: 18px; }
+  .card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 14px; }
+  .card:last-child { margin-bottom: 0; }
+  .card-title { font-size: 11px; font-weight: 700; letter-spacing: .07em; color: var(--text2);
+    text-transform: uppercase; margin-bottom: 12px; }
+  .chead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .chead .card-title { margin-bottom: 0; }
+  .chead + * { margin-top: 12px; }
+  .headnote { font-size: 12px; color: var(--text3); white-space: nowrap; }
+  .headnote b { color: var(--text); font-size: 13px; }
+  /* ---- the form-row pattern (form-layout.html v3) ---- */
+  .fitem { margin-bottom: 10px; }
+  .fitem:last-child { margin-bottom: 0; }
+  .fr { display: grid; grid-template-columns: 200px 1fr; gap: 12px; align-items: center;
+    min-height: 24px; }
+  .fr > * { display: flex; align-items: center; }
+  .fr .lb { font-size: 13px; font-weight: 600; color: var(--text); }
+  .cap { margin: 2px 0 0 212px;
+    font-size: 11px; line-height: 14px; color: #8e8e93; }
+  .cap + .cap { margin-top: 2px; }
+  .cap.warn { color: var(--warning); }
+  .cap.bad { color: var(--danger); }
+  .ctl-s { width: 80px; } .ctl-m { width: 140px; } .ctl-l { width: 220px; } .ctl-xl { width: 320px; }
+  .sel { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--tile); border: 1px solid var(--border); border-radius: 8px;
+    padding: 0 9px; font-size: 13px; color: var(--text); height: 24px; }
+  .sel > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sel .chev { color: var(--text2); flex: 0 0 auto; }
+  input.f { background: var(--tile); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-size: 13px; padding: 0 9px; height: 24px; }
+  input.f::placeholder { color: var(--text3); }
+  .dis { opacity: .45; }
+  .withbtn { display: flex; align-items: center; gap: 8px; width: 100%; }
+  .iconbtn { width: 24px; height: 24px; flex: 0 0 auto; display: inline-flex; align-items: center;
+    justify-content: center; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--tile); color: var(--text2); font-size: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--tile);
+    border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; height: 24px;
+    font-size: 13px; color: var(--text); }
+  .sw { position: relative; display: inline-block; width: 50px; height: 26px;
+    border-radius: 999px; background: #e3e3e8; vertical-align: middle; }
+  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .sw.on { background: var(--primary); }
+  .sw.on::after { left: 27px; }
+  .cnote { margin: 10px 0 0 212px; font-size: 12px; color: var(--text2); }
+  .btn.prominent { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+  .acts { justify-content: flex-end; margin-top: 12px; gap: 10px; }
+  .stepper { display: inline-flex; flex-direction: column; width: 15px; margin-left: 4px;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--tile);
+    font-size: 8px; line-height: 11px; color: var(--text2); text-align: center;
+    overflow: hidden; flex: 0 0 auto; }
+  /* open pop-up menu (absolutely positioned overlay, 220px = .ctl-l width) */
+  .fitem { position: relative; }
+  .menu { position: absolute; top: 26px; left: 212px; z-index: 5; width: 220px;
+    background: var(--tile); border: 1px solid var(--border);
+    border-radius: 8px; padding: 3px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+  .menu .mi { font-size: 12px; padding: 4px 8px; border-radius: 6px; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .menu .mi.on { background: var(--primary); color: #fff; }
+  /* proposed / new elements */
+  .new { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px;
+    font-size: 10px; font-weight: 700; line-height: 15px; letter-spacing: .02em;
+    background: rgba(10,132,255,.12); color: var(--primary); vertical-align: middle; }
+  .new.outline { outline: 1.5px dashed var(--primary); outline-offset: 3px; }
+  .sheet { background: var(--card); border: 1px solid var(--hair); border-radius: 12px;
+    padding: 14px 16px; width: 880px; }
+  .sheet-head { font-size: 13px; font-weight: 700; }
+  .sheet-cap { font-size: 12px; color: var(--text2); margin-top: 2px; max-width: 760px; }
+  table.cat { width: 100%; border-collapse: collapse; margin-top: 10px; table-layout: fixed; }
+  .cat th { text-align: left; font-size: 10px; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--text2); padding: 4px 8px;
+    border-bottom: 1px solid var(--hair); }
+  .cat td { font-size: 12px; padding: 3px 8px; white-space: nowrap; border-bottom: 1px solid var(--hair);
+    vertical-align: top; }
+  .cat tbody tr:last-child td { border-bottom: 0; }
+  .cat th:nth-child(1) { width: 150px; } .cat th:nth-child(3) { width: 80px; } .cat td:nth-child(2){overflow:hidden;text-overflow:ellipsis}
+  .cat .repo { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px;
+    color: var(--primary); overflow-wrap: anywhere; }
+  .badge { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 10px;
+    font-weight: 700; line-height: 16px; background: rgba(36,138,61,.12); color: var(--success); }
+  .copybtn { display: inline-block; padding: 0 8px; border: 1px solid var(--border);
+    border-radius: 6px; background: var(--tile); color: var(--text2); font-size: 11px;
+    line-height: 18px; }
+  .sheet-foot { margin-top: 10px; font-size: 11px; color: var(--text3); }
+  .sheet-foot a { color: var(--primary); text-decoration: none; }
+  .rules { background: rgba(10,132,255,.07); border: 1px solid rgba(10,132,255,.35);
+    border-radius: 12px; padding: 14px 16px; font-size: 13px; max-width: 880px; }
+  .rules b { color: var(--primary); }
+  .rules ul { margin: 8px 0 0 16px; } .rules li { margin-top: 4px; color: var(--text2); }
+  .rules li b { color: var(--text); }
+  .footnote { margin-top: 10px; font-size: 12px; color: var(--text2); max-width: 880px; }
+</style>
+</head>
+<body>
+<h1>LoRA adapters · v2 on the form layout (form-layout.html)</h1>
+<div class="sub">Proposed, not in the app. Every row is drawn on the form-layout v2 pattern: 200px label column,
+  12px gap, left-aligned controls, captions under the row at the control column, status joined inline into the one-line caption; only warning / error get their own line.
+  The LoRA setting is <b>per model</b>; the harness catalog is static and ships in the app — no network calls.
+  Settings windows show only the rows this change touches. <b>Proposed DESIGN.md additions:</b> the catalog sheet (new card-level shape: table of harness · repo · Installed badge / Copy command) and the green <i>Installed</i> badge; everything else uses existing tokens.</div>
+
+<div class="section">
+  <div class="section-head"><h2>State 1 · Settings → Model — Qwen4-35B-A3B UD, adapter selected</h2></div>
+  <div class="note">The folder field becomes a <b>pop-up</b> (qwen4-pi selected; menu drawn open below) with a row-attached
+    folder button. Caption explains the mechanism; the status line reports the adapter's base model and when it applies.
+    The catalog opens from the link in the control column under the caption (inside the card). Status joins the caption inline (DESIGN.md §2.6 one-line rule).</div>
+  <div class="note"><b>Before (shipped):</b></div><img src="shots/settings-Model.png" width="880" alt="Settings → Model (before)" style="border-radius:12px;border:1px solid var(--border);margin-bottom:12px"><div class="note"><b>After:</b></div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Model Identity &amp; Input</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Model ID</div>
+          <div><input class="f ctl-xl" value="unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M" readonly></div></div>
+        <div class="cap">Hub id passed to --model · resolved from the Hub cache</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">LoRA Adapter</div>
+          <div class="withbtn"><div class="sel ctl-l"><span>qwen4-pi</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <span class="iconbtn">🗀</span></div></div>
+        <div class="cap">Matches Qwen/Qwen4-35B-A3B · applied after Restart Server (⌘R) · <a href="#catalog-sheet">Harness adapters…</a></div>
+        <div class="menu" style="top:26px;position:relative;left:212px;top:4px;margin-bottom:4px">
+          <div class="mi">None</div>
+          <div class="mi on">qwen4-pi</div>
+          <div class="mi">qwen4-opencode</div>
+          <div class="mi">Choose folder…</div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="note"><b>Catalog sheet</b> — opens as a modal sheet from <i>Harness adapters…</i>; it never sits inside the Settings card, so it adds no height to the layout. Drawn open below.</div>
+  <div class="sheet" id="catalog-sheet" style="box-shadow:0 12px 40px rgba(0,0,0,.18);max-width:640px;width:640px">
+    <div class="sheet-head">Get adapters for Qwen4-35B-A3B</div>
+    <div class="sheet-cap">Published harness adapters for this family (static catalog, ships in the app; PEFT repos only, GGUF repos are skipped). <b>Installed</b> = ~/lora/&lt;name&gt; holds both files; otherwise Copy command copies the download — installs run in your terminal, never in the app.</div>
+    <table class="cat">
+      <thead><tr><th>Harness</th><th>Hugging Face repo</th><th>~/lora</th></tr></thead>
+      <tbody>
+        <tr><td>pi</td><td class="repo">harness-hub/Qwen4-35B-A3B-pi-adapted</td><td><span class="badge">Installed</span></td></tr>
+        <tr><td>pi · xhigh preview</td><td class="repo">harness-hub/Qwen4-35B-A3B-pi-adapted-xhigh-preview</td><td><span class="copybtn" title="hf download harness-hub/Qwen4-35B-A3B-pi-adapted-xhigh-preview adapter_config.json adapter_model.safetensors --local-dir ~/lora/qwen4-pi-xhigh">⧉ Copy</span></td></tr>
+        <tr><td>opencode · xhigh preview</td><td class="repo">harness-hub/Qwen4-35B-A3B-opencode-adapted-xhigh-preview</td><td><span class="badge">Installed</span></td></tr>
+        <tr><td>hermes · xhigh preview</td><td class="repo">harness-hub/Qwen4-35B-A3B-hermes-adapted-xhigh-preview</td><td><span class="copybtn" title="hf download harness-hub/Qwen4-35B-A3B-hermes-adapted-xhigh-preview adapter_config.json adapter_model.safetensors --local-dir ~/lora/qwen4-hermes">⧉ Copy</span></td></tr>
+        <tr><td>codex · xhigh preview</td><td class="repo">harness-hub/Qwen4-35B-A3B-codex-adapted-xhigh-preview</td><td><span class="copybtn" title="hf download harness-hub/Qwen4-35B-A3B-codex-adapted-xhigh-preview adapter_config.json adapter_model.safetensors --local-dir ~/lora/qwen4-codex">⧉ Copy</span></td></tr>
+        <tr><td>dsh · xhigh preview</td><td class="repo">harness-hub/Qwen4-35B-A3B-dsh-adapted-xhigh-preview</td><td><span class="copybtn" title="hf download harness-hub/Qwen4-35B-A3B-dsh-adapted-xhigh-preview adapter_config.json adapter_model.safetensors --local-dir ~/lora/qwen4-dsh">⧉ Copy</span></td></tr>
+        <tr><td>omp · xhigh preview</td><td class="repo">harness-hub/Qwen4-35B-A3B-omp-adapted-xhigh-preview</td><td><span class="copybtn" title="hf download harness-hub/Qwen4-35B-A3B-omp-adapted-xhigh-preview adapter_config.json adapter_model.safetensors --local-dir ~/lora/qwen4-omp">⧉ Copy</span></td></tr>
+        <tr><td>fast-agent ptc</td><td class="repo">harness-hub/Qwen4-35B-A3B-fast-agent-ptc-adapted</td><td><span class="copybtn" title="hf download harness-hub/Qwen4-35B-A3B-fast-agent-ptc-adapted adapter_config.json adapter_model.safetensors --local-dir ~/lora/qwen4-fast-agent-ptc">⧉ Copy</span></td></tr>
+      </tbody>
+    </table>
+    <div class="sheet-cap" style="margin-top:10px">8 published for Qwen4-35B-A3B. Other families: 5 for Qwen3.8-27B (pi, think-pi, opencode, hermes, super-adapter) · 7 for Inkling-2-Mini (pi, pi preview, opencode, hermes, codex, dsh, omp) ·
+      none for Qwen3.8-Flash-Next, Qwen3.6-35B-A3B or Muse-Glimmer.</div>
+    <div class="sheet-foot">Catalog: <a href="https://huggingface.co/harness-hub">huggingface.co/harness-hub</a> · a custom
+      PEFT folder (adapter_config.json + adapter_model.safetensors whose base_model_name_or_path matches this model) can still be
+      chosen via Choose folder…; GGUF-format LoRA repos are not supported.</div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>State 2 · Settings → Model — Swift fine-tune of Qwen4-35B-A3B</h2></div>
+  <div class="note">Same row, same options. The status line turns <b>warning</b>: the adapter was trained on the base model,
+    and this model is a fine-tune of it, so results may differ. Detection uses data the app already has: the model's <b>family</b> (from its model.json, as the model list uses today) is compared with the family of the adapter's <code>base_model_name_or_path</code>. Same family, different id → this fine-tune warning; different family → State 4's error. No family known → no line (the engine's own shape check at start is the backstop).</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Model Identity &amp; Input</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Model ID</div>
+          <div><input class="f ctl-xl" value="example/Swift-Qwen4-35B-A3B-GGUF:Q4_K_XL" readonly></div></div>
+        <div class="cap">Hub id passed to --model · resolved from the Hub cache</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">LoRA Adapter</div>
+          <div class="withbtn"><div class="sel ctl-l"><span>qwen4-pi</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <span class="iconbtn">🗀</span></div></div>
+        <div class="cap">Trained on Qwen/Qwen4-35B-A3B · applied after Restart Server (⌘R) · <a href="#catalog-sheet">Harness adapters…</a></div>
+        <div class="cap warn">⚠ Adapters were trained on the base model; on a fine-tune results may differ</div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>State 3 · Settings → Model — Qwen3.8 Flash, no catalog</h2></div>
+  <div class="note">No published harness adapters for this family: the pop-up holds only <b>None</b> and <b>Choose folder…</b>,
+    and no catalog link is drawn under the card.</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Model Identity &amp; Input</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Model ID</div>
+          <div><input class="f ctl-xl" value="ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0" readonly></div></div>
+        <div class="cap">Hub id passed to --model · resolved from the Hub cache</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">LoRA Adapter</div>
+          <div class="withbtn"><div class="sel ctl-l"><span>None</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <span class="iconbtn">🗀</span></div></div>
+        <div class="cap">Run with the model's own weights · no published harness adapters for this family</div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>State 4 · Settings → Model — hand-picked folder, base mismatch</h2></div>
+  <div class="note">A folder chosen via <b>Choose folder…</b> whose <code>adapter_config.json</code> declares a different base.
+    The status line takes the <b>error</b> color and says what Splash will do at start; the fix is None or a matching adapter.</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Model Identity &amp; Input</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Model ID</div>
+          <div><input class="f ctl-xl" value="unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M" readonly></div></div>
+        <div class="cap">Hub id passed to --model · resolved from the Hub cache</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">LoRA Adapter</div>
+          <div class="withbtn"><div class="sel ctl-l" title="~/lora/qwen38-27b"><span>~/lora/qwen38-27b</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <span class="iconbtn">🗀</span></div></div>
+        <div class="cap">Trained on Qwen/Qwen3.8-27B · <a href="#catalog-sheet">Harness adapters…</a></div>
+        <div class="cap bad">✕ Adapter base Qwen/Qwen3.8-27B does not match this model — splash refuses to start (adapter shape check)</div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>State 5 · Settings → Model — adapter folder missing</h2></div>
+  <div class="note">The saved adapter folder no longer exists (deleted, or never finished downloading). The pop-up keeps the entry, marked missing; the server starts without <code>--lora</code>. Existing source warnings keep their lines (example: the flag also set in Extra Serve Args).</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Model Identity &amp; Input</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">LoRA Adapter</div>
+          <div class="withbtn"><div class="sel ctl-l" title="qwen4-opencode (missing)"><span>qwen4-opencode (missing)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <span class="iconbtn">🗀</span></div></div>
+        <div class="cap">Saved: ~/lora/qwen4-opencode · <a href="#catalog-sheet">Harness adapters…</a></div>
+        <div class="cap bad">✕ Folder does not exist — not passed to the server</div>
+        <div class="cap warn">⚠ Also set in Extra Serve Args</div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>State 6 · Settings → Model — restart needed</h2></div>
+  <div class="note">The saved adapter differs from what the running server loaded. The status joins the caption inline; nothing changes until Restart Server.</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Model Identity &amp; Input</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">LoRA Adapter</div>
+          <div class="withbtn"><div class="sel ctl-l" title="qwen4-pi"><span>qwen4-pi</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <span class="iconbtn">🗀</span></div></div>
+        <div class="cap">Saved qwen4-pi · running: none · Restart Server (⌘R) to apply · <a href="#catalog-sheet">Harness adapters…</a></div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>State 7 · Statistics → Coding — run setup with the Adapter row</h2></div>
+  <div class="note">The Adapter row is <b>run-only</b>: it opens on None every time, never writes the per-model setting, is
+    applied by a fresh server restart before the run, and the server is restored afterwards. Picking an adapter forces
+    <b>Fresh server</b> on — <b>proposed change:</b> the switch is drawn locked (dimmed) while an adapter is selected; today the run silently bypasses it.</div>
+  <div class="note"><b>Before (shipped):</b></div><img src="shots/stats-Coding.png" width="880" alt="Statistics → Coding (before)" style="border-radius:12px;border:1px solid var(--border);margin-bottom:12px"><div class="note"><b>After:</b></div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Run Setup</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Model</div>
+          <div><div class="sel ctl-xl"><span>Qwen4 35B A3B GGUF · UD-Q4_K_M</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Model served for the run</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Dataset</div>
+          <div><div class="sel ctl-l"><span>Terminal-Bench quick (8)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Harbor dataset · quick pins 8 tasks</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Agent</div>
+          <div><div class="sel ctl-l"><span>pi</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Harness that drives the model</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Effort</div>
+          <div><div class="sel ctl-m"><span>high</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Reasoning effort sent per request</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Adapter</div>
+          <div><div class="sel ctl-l"><span>qwen4-pi</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">This run only · applied by a fresh server restart · server restored afterwards</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Fresh server</div>
+          <div><span class="sw on dis"></span></div></div>
+        <div class="cap">Restart and clear the prefix cache before the run</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Tasks per run</div>
+          <div><input class="f ctl-s dis" value="8" readonly><span class="stepper dis">▲<br>▼</span></div></div>
+        <div class="cap">Fixed by the quick suite</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Jobs folder</div>
+          <div><input class="f ctl-xl" value="~/Library/Application Support/SplashControl/harbor-jobs" readonly></div></div>
+        <div class="cap">Harbor writes each run here</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Estimate</div>
+          <div><span style="font-size:12px;color:var(--text2)">≈ 18 min 56 s · ~2637127 in / 177603 out tokens</span></div></div>
+        <div class="cap">From the last saved run of this setup</div>
+      </div>
+      <div class="cnote" style="margin-left:0">Docker running · Harbor 0.28.0 · Endpoint answers</div>
+      <div class="fr acts" style="display:flex"><span class="btn">🗀 Open jobs folder</span><span class="btn prominent">▶ Run 8 Tasks</span></div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>Cost / notes</h2></div>
+  <div class="rules"><b>What changes:</b>
+  <ul>
+    <li><b>One select replacing the folder field</b> (Settings → Model, per model; Statistics → Coding, run-only),
+      one status / warning / error line, one catalog sheet, one setup row.</li>
+    <li><b>Static catalog, manual upkeep.</b> The harness-hub list ships inside the app; no fetch, no refresh button.</li>
+    <li><b>The list filters ~/lora by base model.</b> Each folder's <code>adapter_config.json → base_model_name_or_path</code>
+      decides which models list it; Choose folder… still accepts any folder and shows the match / fine-tune / mismatch line.</li>
+    <li><b>No network calls.</b> The only outward element is the plain <code>huggingface.co/harness-hub</code> link;
+      installs run in the user's terminal via the copied <code>hf download</code> command. No new config field — the
+      per-model <code>loraAdapter</code> store is reused as-is.</li>
+  </ul></div>
+  <div class="footnote">Facts behind the copy: splash 1.8.1+ <code>--lora</code> applies a PEFT folder at runtime; GGUF-format
+    LoRA repos are not usable; <code>~/lora/qwen4-pi</code> and <code>~/lora/qwen4-opencode</code> are already downloaded
+    (both base Qwen/Qwen4-35B-A3B); harness-hub publishes 8 PEFT adapters for Qwen4-35B-A3B, 5 for Qwen3.8-27B and 7 for Inkling-2-Mini (verified against the Hub listing; GGUF repos excluded), and nothing for Qwen3.8-Flash-Next, Qwen3.6-35B-A3B or Muse-Glimmer.</div>
+</div>
+</body>
+</html>

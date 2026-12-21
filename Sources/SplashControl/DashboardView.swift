@@ -24,6 +24,47 @@ private func fmtTok(_ tokens: UInt64?) -> String {
   return "\(tokens)"
 }
 
+/// Token counts read as tokens, not bytes: "3.6M", "737K".
+func fmtTokenCount(_ tokens: Int) -> String {
+  if tokens >= 1_000_000 {
+    return String(format: "%.1fM", Double(tokens) / 1_000_000)
+  }
+  return String(format: "%.0fK", Double(tokens) / 1_000)
+}
+
+/// KV POOL's caption: the pool's fill against the KV capacity the plan
+/// budgeted (`memory_plan.budget.kv_capacity_tokens`, splash 1.8+), then what
+/// one request costs. At 85 % the pool starts evicting old prefixes, the one
+/// thing worth warning about here. A server without the capacity key keeps the
+/// old context-cap caption and never warns.
+func kvPoolCaption(
+  pool: Int?, capacity: Int?, ctxCap: Int?, ctxNative: Int?
+) -> (text: String, warning: Bool) {
+  func pct(of denominator: Int?) -> Double? {
+    guard let pool, let denominator, denominator > 0 else { return nil }
+    return Double(pool) / Double(denominator) * 100
+  }
+  let ctxText = ctxCap.map { String(format: "%.0fK", Double($0) / 1024) } ?? "?"
+  // The enforced cap is min(native, memory budget, --max-context), so the
+  // fallback says which ceiling bounds it instead of implying the model limit.
+  let window =
+    ctxNative.flatMap {
+      $0 > (ctxCap ?? 0) ? " of \(String(format: "%.0fK", Double($0) / 1024)) window" : nil
+    } ?? ""
+
+  if let capacity, let fill = pct(of: capacity) {
+    let warning = fill >= 85
+    let tail = warning ? "evicting soon" : "\(ctxText) per request"
+    return (
+      "\(String(format: "%.0f", fill))% of \(fmtTokenCount(capacity)) · \(tail)", warning
+    )
+  }
+  return (
+    "\(pct(of: ctxCap).map { String(format: "%.0f", $0) } ?? "-")% of ctx cap · \(ctxText)\(window)",
+    false
+  )
+}
+
 /// One formatter for the scrub readout and the window buttons. Local time, the
 /// same zone both log channels are pinned to, so a caret time can be matched
 /// against a log line by eye.
@@ -640,6 +681,9 @@ private struct Tile: View {
   let value: String
   var warning: Bool = false
   var caption: String? = nil
+  /// Orange caption instead of the tertiary grey: the figure under the value
+  /// is the warning, the value itself stays neutral like every other tile.
+  var captionWarning: Bool = false
   /// When set, a warning icon appears top-right of the title with this as tooltip.
   var alert: String? = nil
   var alertColor: Color = .orange
@@ -647,6 +691,11 @@ private struct Tile: View {
   /// (e.g. the SSD tier's cache reset). Rigid like the alert: it must never
   /// flex or the title's Spacer math shifts.
   var action: (() -> AnyView)? = nil
+
+  /// The caption's ink: tertiary grey, or orange when the figure below the
+  /// value is the warning. A Color pair, because `.tertiary` on a ShapeStyle
+  /// is the hierarchical level and the compiler cannot pick it here.
+  private var captionInk: Color { captionWarning ? .orange : Color(.tertiaryLabelColor) }
 
   var body: some View {
     // Exactly three rows on every tile; the caption row always exists
@@ -675,7 +724,7 @@ private struct Tile: View {
         .truncationMode(.tail)
       Text(caption ?? " ")
         .font(f(.caption2))
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(captionInk)
         .lineLimit(1)
         .truncationMode(.tail)
         .help(caption ?? "")
@@ -755,6 +804,32 @@ struct DashboardView: View {
     self.callers = callers
   }
 
+  /// Coding bench "Fresh server": wipe the SSD prefix cache, restart the
+  /// server, and wait for it to answer again before Harbor starts. True when
+  /// the server is running; false on the 600 s timeout or a refusal.
+  /// `adapter` replaces the everyday LoRA for this run only (nil = none);
+  /// the override lives on the process, and AppDelegate clears it and
+  /// restarts the server once the run ends.
+  @MainActor
+  private func prepareFreshServer(_ adapter: String?) async -> Bool {
+    let serving = stats.latest?.instance?.model
+    // resetDiskCache refuses (and restarts nothing) on a model mismatch; a run
+    // must not then proceed against the warm server as if it were fresh.
+    if let serving, serving != config.config.model { return false }
+    process.benchLoRAOverrideActive = true
+    process.benchLoRAOverride = adapter
+    await process.resetDiskCache(serving: serving)
+    for _ in 0..<600 {
+      // `.running` follows /health; the model may still be loading until ready.
+      if process.state == .running, stats.latest?.ready == true { return true }
+      try? await Task.sleep(for: .seconds(1))
+    }
+    // The run never started: hand the server back its normal config now.
+    process.benchLoRAOverrideActive = false
+    process.benchLoRAOverride = nil
+    return false
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       // Each branch builds its view only when selected, so the Logs tab's
@@ -762,7 +837,10 @@ struct DashboardView: View {
       switch navigation.selectedTab {
       case 0: live
       case 1: metrics
-      case 2: StatsView(stats: modelStats, bench: bench, config: config, coding: coding)
+      case 2:
+        StatsView(
+          stats: modelStats, bench: bench, config: config, coding: coding,
+          prepareFreshServer: prepareFreshServer)
       case 3: LogsView()
       case 4: SettingsView(config: config, process: process, stats: stats, onClose: nil)
       case 5: InfoView(config: config, process: process, stats: stats)
@@ -830,7 +908,7 @@ struct DashboardView: View {
           width: 600,
           titles: ["Live", "Metrics", "Statistics", "Logs", "Clients", "Settings", "Info"],
           values: [0, 1, 2, 3, 6, 4, 5], selection: $navigation.selectedTab,
-          scale: uiScale
+          scale: uiScale, bold: true
         )
         // The pill rides the zoom step like every other control. `scale:` is
         // passed explicitly rather than left to `.environment(\\.uiScale)`:
@@ -1220,30 +1298,7 @@ struct DashboardView: View {
   private func selectModel(_ id: String) {
     if id == config.config.model { return }
     let serving = stats.latest?.instance?.model
-    if StatsModel.modelMismatch(configured: id, serving: serving) != nil {
-      let alert = NSAlert()
-      alert.alertStyle = .warning
-      alert.messageText = "Switch to \(ModelCatalog.displayName(for: id))?"
-      alert.informativeText = """
-        A different model is serving on port \(config.config.port):
-          \(serving ?? "unknown")
-
-        Switching models will stop the running server and launch \(ModelCatalog.displayName(for: id)) on port \(config.config.port).
-        """
-      alert.addButton(withTitle: "Switch Model")
-      alert.addButton(withTitle: "Cancel")
-      guard alert.runModal() == .alertFirstButtonReturn else { return }
-    } else if stats.agentStatus == .decoding {
-      let alert = NSAlert()
-      alert.alertStyle = .warning
-      alert.messageText = "Switch to \(ModelCatalog.displayName(for: id))?"
-      alert.informativeText =
-        "Splash is currently decoding an inference request. Switching models will stop the server and discard active work."
-      alert.addButton(withTitle: "Switch Model")
-      alert.addButton(withTitle: "Cancel")
-      guard alert.runModal() == .alertFirstButtonReturn else { return }
-    }
-
+    guard confirmModelSwitch(to: id, config: config, stats: stats, serving: serving) else { return }
     config.setModel(id)
   }
 
@@ -1491,18 +1546,20 @@ struct DashboardView: View {
     }
   }
 
-  /// Names the batch's draft acceptance, because that is the only visible cause
-  /// of the per-batch rate spread. Without it a 9x swing between two adjacent
+  /// The hero number is the sustained rate, so the caption says which
+  /// evidence backs it: this step's draft acceptance — the only visible cause
+  /// of the per-batch rate spread (without it a 9x swing between two adjacent
   /// readings looks like a broken counter rather than speculative decoding
-  /// having a bad round. Kept short on purpose: the tile truncates, and a
-  /// clipped acceptance ratio tells you less than the batch rate does.
+  /// having a bad round) — or, failing that, the last batch rate. Kept short
+  /// on purpose: the tile truncates, and a clipped acceptance ratio tells you
+  /// less than the batch rate does.
   private var decodeCaption: String {
     guard let b = stats.latestDecodeBatch else { return "sustained \u{b7} no batch yet" }
     if let drafted = b.draftedTokens, drafted > 0 {
-      return "batch \u{b7} \(b.acceptedDraftTokens ?? 0)/\(drafted) drafted in"
+      return "sustained \u{b7} step \(b.acceptedDraftTokens ?? 0)/\(drafted) accepted"
     }
     if let rate = b.tokensPerSecond {
-      return String(format: "batch \u{b7} %.0f tok/s", rate)
+      return String(format: "sustained \u{b7} step %.0f tok/s", rate)
     }
     return "sustained \u{b7} no batch yet"
   }
@@ -1609,23 +1666,16 @@ struct DashboardView: View {
     // Four columns: the four groups (Cache, Engine, Host, Decode) form four
     // equal cards side-by-side in a balanced row, leaving no orphaned cards.
     let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
-    let pct = stats.kvPoolTokens.flatMap { t in
-      stats.contextCap.flatMap { c in c > 0 ? Double(t) / Double(c) * 100 : nil }
-    }
-    // The enforced cap is min(native, memory budget, --max-context), so say
-    // which it is instead of implying the cap is the model's hard limit.
-    let capLabel = {
-      let cap = stats.contextCap.map { String(format: "%.0fK", Double($0) / 1024) } ?? "?"
-      guard let native = stats.contextNative, native > (stats.contextCap ?? 0) else { return cap }
-      return "\(cap) of \(String(format: "%.0fK", Double(native) / 1024)) window"
-    }()
+    let kv = kvPoolCaption(
+      pool: stats.kvPoolTokens, capacity: stats.kvCapacityTokens,
+      ctxCap: stats.contextCap, ctxNative: stats.contextNative)
     return LazyVGrid(columns: cols, spacing: 14) {
       tileGroup("Cache & KV pool") {
         Tile(
           title: "KV pool",
           value: stats.kvPoolTokens.map { String(format: "%.1fK", Double($0) / 1000) } ?? "—",
-          warning: (pct ?? 0) >= 150,
-          caption: "\(pct.map { String(format: "%.0f", $0) } ?? "-")% of ctx cap · \(capLabel)")
+          caption: kv.text,
+          captionWarning: kv.warning)
         // KV CACHE was removed here. It was not a second fact but a
         // decomposition of MEMORY IN USE: fixed runtime 18.00 + KV 3.81
         // + state 10.19 = 32.00 GiB, exactly the card it duplicated.

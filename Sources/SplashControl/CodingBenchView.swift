@@ -8,6 +8,13 @@ struct CodingBenchView: View {
   @ObservedObject var config: ConfigStore
   @ObservedObject var engine: CodingBenchEngine
 
+  /// Wipes the SSD prefix cache and restarts the server before the run
+  /// (config.codingFreshStart), applying `adapter` as a temporary LoRA
+  /// override for this run only (nil = none). Returns false when the server
+  /// did not come back, in which case the run is abandoned. Injected from
+  /// DashboardView.
+  var prepareFreshServer: ((String?) async -> Bool)? = nil
+
   /// Record picked in the saved-runs list (State 7); nil renders the phase's
   /// own record. Cleared when a new run starts.
   @State private var selected: CodingBenchRecord?
@@ -18,6 +25,17 @@ struct CodingBenchView: View {
   /// True while the Copy path icon is showing its checkmark (mockup State 4).
   @State private var copiedPath = false
 
+  /// The Adapter row's pick for this run only: "" means None. Never persisted
+  /// and never read from the config — the run applies it as a temporary
+  /// server override, and the server returns to its normal setting afterwards.
+  @State private var benchAdapter: String = ""
+
+  /// True while the fresh-start server prepare runs after a Run click: the
+  /// Run button is disabled and shows a spinner, so repeat clicks cannot
+  /// stack server restarts. Cleared when the prepare returns, success or
+  /// failure.
+  @State private var isPreparing = false
+
   private var f: ScaledFont { ScaledFont(s: uiScale) }
 
   private var statusColWidth: CGFloat { 64 * uiScale }
@@ -26,6 +44,7 @@ struct CodingBenchView: View {
 
   private let datasetPresets: [(label: String, value: String)] = [
     ("Terminal-Bench 2.0", "terminal-bench@2.0"),
+    ("Terminal-Bench quick (8)", CodingBenchEngine.quickTerminalBench),
     ("LiveCodeBench", "livecodebench/livecodebench"),
   ]
   private let agentPresets: [(label: String, value: String)] = [
@@ -174,11 +193,36 @@ struct CodingBenchView: View {
   }
 
   private func startRun() {
+    // The fresh path restarts the server (~15 s) with no other feedback;
+    // this guard backs the disabled button up against repeat clicks.
+    guard !isPreparing else { return }
+    // A picked adapter only takes effect on a server restart, so it forces
+    // the fresh start regardless of the toggle — and so does a stored
+    // everyday adapter: a no-adapter run must drop it.
+    let storedAdapter = !(config.config.loraAdapter ?? "").isEmpty
+    guard config.config.codingFreshStart || !benchAdapter.isEmpty || storedAdapter else {
+      startEngineRun(freshStart: false)
+      return
+    }
+    let prepare = prepareFreshServer
+    isPreparing = true
+    Task { @MainActor in
+      defer { isPreparing = false }
+      if let prepare, !(await prepare(benchAdapter.isEmpty ? nil : benchAdapter)) { return }
+      startEngineRun(freshStart: true)
+    }
+  }
+
+  private func startEngineRun(freshStart: Bool) {
     engine.start(
       model: config.config.model, dataset: config.config.codingDataset,
       agent: config.config.codingAgent, jobsDir: config.config.codingJobsDir,
       port: config.config.port, apiKey: config.config.apiKey,
-      taskCount: config.config.codingTaskCount, effort: config.config.codingEffort)
+      taskCount: config.config.codingTaskCount, effort: config.config.codingEffort,
+      // The fresh path restarts under the run-only override (nil = none);
+      // a plain run keeps the server's everyday adapter.
+      lora: freshStart ? (benchAdapter.isEmpty ? nil : benchAdapter) : config.config.loraAdapter,
+      serverEffort: config.config.reasoningEffort, freshStart: freshStart)
   }
 
   private func openJobsFolder() {
@@ -279,26 +323,73 @@ struct CodingBenchView: View {
   }
 
   /// Pluralized Run label; follows the configured task count (mockup State 2).
+  /// Tasks the run schedules: a pinned suite overrides the configured count.
+  private var effectiveTaskCount: Int {
+    CodingBenchEngine.taskCount(
+      config.config.codingTaskCount,
+      suite: CodingBenchEngine.suite(for: config.config.codingDataset))
+  }
+
   private var runButtonLabel: String {
-    let n = max(config.config.codingTaskCount, 1)
+    let n = effectiveTaskCount
     return n == 1 ? "Run 1 Task" : "Run \(n) Tasks"
+  }
+
+  /// The prominent Run button (setup card and finished-results header). While
+  /// a fresh-start prepare is in flight it shows a spinner + "Restarting
+  /// server…" and is disabled, so repeat clicks cannot stack restarts.
+  private var runButton: some View {
+    Button {
+      startRun()
+    } label: {
+      if isPreparing {
+        HStack(spacing: 6) {
+          ProgressView()
+            .controlSize(.small)
+          Text("Restarting server…")
+        }
+      } else {
+        Label(runButtonLabel, systemImage: "play.fill")
+      }
+    }
+    .buttonStyle(.borderedProminent)
+    .tint(.blue)
+    .disabled(!engine.preflight.ready || isPreparing)
   }
 
   private var setupCard: some View {
     card {
-      VStack(alignment: .leading, spacing: 12) {
+      VStack(alignment: .leading, spacing: 10) {
         Text("RUN SETUP")
           .font(f(.caption2, .bold))
           .foregroundStyle(.secondary)
 
-        setupRow("Model") { modelMenu }
-        setupRow("Dataset") { datasetMenu }
-        setupRow("Agent") { agentMenu }
-        setupRow("Effort") { effortControl }
-        setupRow("Tasks per run") { taskCountControl }
-        setupRow("Jobs folder") { jobsField }
+        setupRow("Model", "Model served for the run") { modelMenu }
+        setupRow("Dataset", "Harbor dataset · quick pins 8 tasks") { datasetMenu }
+        setupRow("Agent", "Harness that drives the model") { agentMenu }
+        setupRow("Effort", "Reasoning effort sent per request") { effortControl }
+        // The adapter is the run's variable under test: it only loads at
+        // server start, so the fresh restart below is what applies it.
+        setupRow("Adapter", adapterCaption) { adapterMenu }
+        // A picked adapter only applies on a restart, so the run forces a
+        // fresh start: the switch is drawn locked ON (dimmed) while one is
+        // selected; None restores the stored setting (mockup State 7).
+        setupRow("Fresh server", "Restart and clear the prefix cache before the run") {
+          ZoomSwitch(
+            isOn: Binding(
+              get: { !benchAdapter.isEmpty || config.config.codingFreshStart },
+              set: { config.config.codingFreshStart = $0 }
+            )
+          )
+          .disabled(!benchAdapter.isEmpty)
+        }
+        setupRow(
+          "Tasks per run",
+          pinnedTaskSuite ? "Fixed by the quick suite" : "Tasks sampled from the dataset"
+        ) { taskCountControl }
+        setupRow("Jobs folder", "Harbor writes each run here") { jobsField }
         if let record = lastMatchingRecord, (record.medianTaskSeconds ?? 0) > 0 {
-          setupRow("Estimate") {
+          setupRow("Estimate", "From the last saved run of this setup") {
             Text(estimateText(record))
               .font(f(.caption))
               .foregroundStyle(.secondary)
@@ -317,30 +408,36 @@ struct CodingBenchView: View {
             Label("Open jobs folder", systemImage: "folder")
           }
           .buttonStyle(.bordered)
-          Button {
-            startRun()
-          } label: {
-            Label(runButtonLabel, systemImage: "play.fill")
-          }
-          .buttonStyle(.borderedProminent)
-          .tint(.blue)
-          .disabled(!engine.preflight.ready)
+          runButton
+        }
+        if isPreparing {
+          Text("Fresh server: clearing the prefix cache · the run starts when the server is ready")
+            .font(f(size: 11))
+            .foregroundStyle(.secondary)
         }
       }
     }
   }
 
+  /// A setup row on the shared two-column form row (DESIGN.md §2.6): label in
+  /// the label column, leading-aligned control, caption under the control.
   private func setupRow<Control: View>(
-    _ title: String, @ViewBuilder _ control: () -> Control
+    _ title: String, _ caption: String = "", @ViewBuilder control: @escaping () -> Control
   ) -> some View {
-    HStack(spacing: 12) {
-      Text(title)
-        .font(f(.subheadline, .medium))
-        .lineLimit(1)
-      Spacer(minLength: 16)
-      control()
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    FormRow(title: title, subtitle: caption) { control() }
+  }
+
+  /// True when the dataset pins its own task list (the quick suite): the
+  /// per-run count does not apply and the pinned list's length wins.
+  private var pinnedTaskSuite: Bool {
+    !CodingBenchEngine.suite(for: config.config.codingDataset).tasks.isEmpty
+  }
+
+  /// The Adapter row's caption: always present so the row never jumps (§2.6).
+  private var adapterCaption: String {
+    benchAdapter.isEmpty
+      ? "Run with the model's own weights"
+      : "This run only · the server returns to its normal setting afterwards."
   }
 
   /// Presets plus the stored value when it is not one of them.
@@ -362,10 +459,11 @@ struct CodingBenchView: View {
   }
 
   /// Shared by the number field and the stepper; a hand-typed 0 or negative
-  /// clamps to 1 so harbor never gets --n-tasks 0.
+  /// clamps to 1 so harbor never gets --n-tasks 0. Reads the effective count
+  /// so a pinned suite shows the 8 its own list pins, not the stored value.
   private var taskCountBinding: Binding<Int> {
     Binding(
-      get: { config.config.codingTaskCount }, set: { config.config.codingTaskCount = max($0, 1) })
+      get: { effectiveTaskCount }, set: { config.config.codingTaskCount = max($0, 1) })
   }
 
   /// Number field pinned to the .s token plus the native stepper beside it
@@ -378,6 +476,8 @@ struct CodingBenchView: View {
       Stepper("Tasks per run", value: taskCountBinding, in: 1...Int.max)
         .labelsHidden()
     }
+    // A pinned suite fixes its own task list; the count does not apply.
+    .disabled(pinnedTaskSuite)
   }
 
   private var agentMenu: some View {
@@ -387,7 +487,7 @@ struct CodingBenchView: View {
         set: { newAgent in
           config.config.codingAgent = newAgent
           // Keep the stored effort when the new agent accepts it, else its default;
-          // omitting agents (opencode-v2/custom) keep the stored value untouched.
+          // omitting agents (custom) keep the stored value untouched.
           if let resolved = CodingBenchEffort.resolve(config.config.codingEffort, for: newAgent) {
             config.config.codingEffort = resolved
           }
@@ -414,6 +514,54 @@ struct CodingBenchView: View {
     }
   }
 
+  /// Sentinel for the "Choose folder…" menu entry: selecting it opens the
+  /// folder panel instead of becoming the selection.
+  private static let adapterChooseSentinel = "__choose__"
+
+  /// Panel settings copied from SettingsView.chooseLoRAAdapter. The pick is
+  /// run-only: it never touches the stored config.
+  private func chooseAdapterFolder() {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.allowsMultipleSelection = false
+    panel.message = "Choose a PEFT LoRA adapter folder"
+    panel.prompt = "Choose"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    benchAdapter = url.path
+  }
+
+  /// None first, then the served model's family's installed adapters, the
+  /// picked folder when it is not one of them (never a blank menu), then
+  /// Choose folder…. Every entry carries a value, so the selection always
+  /// matches a tag.
+  private var adapterOptions: [(label: String, value: String)] {
+    var options: [(label: String, value: String)] = [("None", "")]
+    let folders = LoRAAdapters.localAdapters(forModel: config.config.model)
+    for folder in folders {
+      options.append((label: (folder as NSString).lastPathComponent, value: folder))
+    }
+    if !benchAdapter.isEmpty, !folders.contains(benchAdapter) {
+      options.append((label: (benchAdapter as NSString).lastPathComponent, value: benchAdapter))
+    }
+    options.append((label: "Choose folder…", value: Self.adapterChooseSentinel))
+    return options
+  }
+
+  private var adapterMenu: some View {
+    SelectField(
+      selection: Binding(
+        get: { benchAdapter },
+        set: { value in
+          if value == Self.adapterChooseSentinel {
+            chooseAdapterFolder()
+          } else {
+            benchAdapter = value
+          }
+        }),
+      options: adapterOptions, width: .l)
+  }
+
   private var modelMenu: some View {
     var models = ModelCatalog.sortedByDisplayName(ModelCatalog.selectable())
     // Union in the configured id (DESIGN.md § 2.11.4): never an empty menu.
@@ -427,16 +575,23 @@ struct CodingBenchView: View {
 
   private var jobsField: some View {
     TextField(
-      CodingBenchEngine.defaultJobsDir,
+      displayPath(CodingBenchEngine.defaultJobsDir),
       text: Binding(
-        get: { config.config.codingJobsDir }, set: { config.config.codingJobsDir = $0 })
+        get: { displayPath(config.config.codingJobsDir) },
+        set: { config.config.codingJobsDir = $0 })
     )
     .zoomField()
     .controlWidth(.xl, scale: uiScale)
   }
 
+  /// Home-abbreviated for display only; the stored value keeps its full form
+  /// and the engine expands "~" when the run starts.
+  private func displayPath(_ path: String) -> String {
+    path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+  }
+
   private func estimateText(_ record: CodingBenchRecord) -> String {
-    let n = max(config.config.codingTaskCount, 1)
+    let n = effectiveTaskCount
     let trials = max(record.trials.count, 1)
     let seconds = (record.medianTaskSeconds ?? 0) * Double(n)
     let inTokens = Int((Double(record.tokensIn) / Double(trials) * Double(n)).rounded())
@@ -700,7 +855,7 @@ struct CodingBenchView: View {
               .font(f(.title3, .semibold))
               .lineLimit(1)
             Text(
-              "\(record.dataset) · \(record.total) tasks · \(record.agent) · effort \(record.recordedEffort) · "
+              "\(record.dataset) · \(record.total) tasks · \(record.agent) · \(record.contextLabel) · "
                 + ModelCatalog.displayName(for: record.model)
             )
             .font(f(.caption))
@@ -748,14 +903,7 @@ struct CodingBenchView: View {
             .help(copiedPath ? "Copied" : "Copy the job folder path")
             .accessibilityLabel(copiedPath ? "Job folder path copied" : "Copy job folder path")
           }
-          Button {
-            startRun()
-          } label: {
-            Label(runButtonLabel, systemImage: "play.fill")
-          }
-          .buttonStyle(.borderedProminent)
-          .tint(.blue)
-          .disabled(!engine.preflight.ready)
+          runButton
         }
         if let reason = engine.preflight.blockedReason { warnBox(reason) }
         heroRow(record)

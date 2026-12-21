@@ -201,6 +201,10 @@ struct SplashConfig: Codable, Equatable {
   /// The Harbor `--effort` value for the coding benchmark; "none" passes no
   /// effort. Validated per agent at spawn, never coerced here.
   var codingEffort: String = "none"
+  /// Wipe the SSD prefix cache and restart the server before each run. A warm
+  /// prompt cache speeds later runs up, but KV computed without a LoRA adapter
+  /// is invalid with one, so runs that use an adapter want a cold start.
+  var codingFreshStart: Bool = true
   var codingJobsDir: String = ""
   /// Tasks per run, passed as `harbor run --n-tasks`. Minimum 1, no ceiling;
   /// a decoded 0 or negative clamps to 1.
@@ -426,7 +430,8 @@ struct SplashConfig: Codable, Equatable {
       disableAne, allowIdleSleep, autoPurgeOnPressure, gpuShare, strictThinking, pleFileCache,
       allowedHost, bindScope, bindHost,
       maxRequestSize, maxImagePixels, apiKey, extraArgs, envVars, splashPath,
-      codingDataset, codingAgent, codingEffort, codingJobsDir, codingTaskCount,
+      codingDataset, codingAgent, codingEffort, codingFreshStart, codingJobsDir,
+      codingTaskCount,
       servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdapterEnabled,
       loraAdapter,
       loopAdaptersByModel,
@@ -501,6 +506,8 @@ struct SplashConfig: Codable, Equatable {
     codingDataset = try c.decodeIfPresent(String.self, forKey: .codingDataset) ?? d.codingDataset
     codingAgent = try c.decodeIfPresent(String.self, forKey: .codingAgent) ?? d.codingAgent
     codingEffort = try c.decodeIfPresent(String.self, forKey: .codingEffort) ?? d.codingEffort
+    codingFreshStart =
+      try c.decodeIfPresent(Bool.self, forKey: .codingFreshStart) ?? d.codingFreshStart
     codingJobsDir = try c.decodeIfPresent(String.self, forKey: .codingJobsDir) ?? d.codingJobsDir
     codingTaskCount = max(
       try c.decodeIfPresent(Int.self, forKey: .codingTaskCount) ?? d.codingTaskCount, 1)
@@ -541,6 +548,12 @@ struct SplashConfig: Codable, Equatable {
 final class ConfigStore: ObservableObject {
   @Published var config: SplashConfig
 
+  /// One-shot flag consumed by the config sink in AppDelegate: the next model
+  /// change updates what the app believes is running without restarting the
+  /// server, so a Model pick in Settings stays a pending change the restart bar
+  /// applies. In-memory only — it is app state, never a saved setting.
+  var deferRestart = false
+
   /// Switches the serving model and its source directory as one change. A
   /// model served from local files keeps its directory; an installed one must
   /// not keep the directory of the model it replaced, or the server reads
@@ -569,8 +582,14 @@ final class ConfigStore: ObservableObject {
     return dir
   }
 
-  static func configURL() -> URL {
-    configDir().appendingPathComponent(fileName)
+  /// SPLASH_CONTROL_CONFIG redirects every read and write to that file
+  /// (tests, capture tooling); unset keeps the normal Application Support
+  /// path. `env` is a parameter so the resolution is assertable purely.
+  static func configURL(env: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+    if let override = env["SPLASH_CONTROL_CONFIG"], !override.isEmpty {
+      return URL(fileURLWithPath: override)
+    }
+    return configDir().appendingPathComponent(fileName)
   }
 
   /// Carry an existing `monitor-config.json` over to the new name, then drop the

@@ -76,7 +76,6 @@ struct MemoryBudgetBar<Rows: View>: View {
       detail: " · \(presetTitle()) · \(b.floorMeasured ? "measured" : "est.")"
     ) {
       VStack(alignment: .leading, spacing: 8) {
-        if process.runningMatchesSaved == false { pendingRestart }
         GeometryReader { geo in bar(b, gib, geo.size.width) }
           .frame(height: handleHeight)
         spillRow(b, gib, verdict)
@@ -125,21 +124,6 @@ struct MemoryBudgetBar<Rows: View>: View {
       floorMeasured: false,
       kvBytesPerToken: borrowed?.kvBytesPerToken
     )
-  }
-
-  /// Saved memory flags differ from the running server: numbers are not live yet.
-  private var pendingRestart: some View {
-    HStack(spacing: 8) {
-      Image(systemName: "arrow.clockwise.circle").foregroundStyle(.orange)
-      Text("Saved \(presetTitle()) differs from the running server · restart to apply")
-        .foregroundStyle(.secondary)
-      Spacer()
-      Button("Restart Server") {
-        NotificationCenter.default.post(name: .restartServerRequest, object: nil)
-      }
-      .controlSize(.small)
-    }
-    .font(f(size: 11))
   }
 
   func presetTitle() -> String {

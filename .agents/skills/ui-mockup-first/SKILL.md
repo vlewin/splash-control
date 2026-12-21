@@ -17,6 +17,16 @@ swap, a spacing tweak, a one-line label. Say in the report that the
 mockup loop was skipped. Everything with a real design choice goes through
 the loop, even if the user frames it as small — framing is not evidence.
 
+## Small changes: inline preview
+
+A change confined to one row, tile, caption, bar state or button behaviour
+does not need a mockup file: render an inline HTML preview in chat (before/
+after, or each state side by side, in the user's current appearance, with
+explicit text colors) and wait for approval. New screens, new shapes and
+pattern changes still get the full loop and a file in `docs/mockups/`. When
+an approved inline preview contradicts a mockup file or DESIGN.md, update
+those to match before building.
+
 ## Process
 
 ### 1. Ground in reality
@@ -47,13 +57,24 @@ Ask what the UI must do that it cannot do today. Each answer becomes a
 requirement the mockup must visibly satisfy (visible attribution, cheapest
 iteration, explicit cost).
 
+### 4b. Inventory before drawing
+
+For a pattern change, `rg` every instance in the code and map each to a
+DESIGN.md shape (§ 2.6 Row shapes). Every distinct shape found — including
+the awkward ones (status lines, switch + options, text areas, summaries,
+dividers) — is drawn in the mockup. A shape the mockup does not draw is not
+approved and must not be improvised in code. Build view by view; never load
+or show a half-converted view; screenshot every converted view against the
+mockup before reporting.
+
 ### 5. Build the mockup artifact
 
 One self-contained HTML file per feature: `docs/mockups/<feature>.html`.
 Requirements:
 
 - Project tokens from DESIGN.md (colors, radii, typography, layout, control
-  widths § 2.15: draw inputs at their `.ctl.s/.m/.l/.xl` token width 1:1), dark theme.
+  widths § 2.15: draw inputs at their `.ctl.s/.m/.l/.xl` token width 1:1),
+  in the appearance the user runs the app in (light or dark).
 - Every state that matters: setup, running, reading results, iterating.
 - New elements marked with dashed outlines and a "new" tag; existing
   elements untouched so the diff between now and proposed is visible.
@@ -118,7 +139,28 @@ implementation plan references the approved mockup path, and every UI
 commit traces to it. Committing mockups follows the repo rule: stage and
 show the diff, commit only on explicit user approval.
 
+## Fidelity contract
+
+- Mockups follow DESIGN.md: tokens, the § 2.6 row pattern, § 2.15 control
+  widths, accent/button rules. Anything DESIGN.md does not state is either a
+  proposed DESIGN.md change declared in the mockup header, or a defect.
+- Mockups mimic the shipped app: same appearance as the app (light/dark as
+  the user runs it), 880 pt window, real card chrome, macOS-style
+  pop-ups/switches/segmented controls, real text and values (sanitize
+  IPs/hostnames/home paths).
+- Every changed view shows BEFORE beside AFTER: a real `make screenshot`
+  capture, kept out of git — `docs/mockups/shots/` is local-only.
+- The independent review compares every AFTER card to its screenshot (rows,
+  labels, values, control kind) before the user sees it.
+- Implementation matches the approved mockup pixel-close: after building,
+  capture the same view and compare side by side with the mockup card;
+  spacing, alignment, sizes, colours and text must match. Unavoidable
+  SwiftUI deviations are listed in the report; material deviations go back
+  to review.
+
 ## Handoff to implementation
+
+Implementation is bound by the Fidelity contract above: the built view must match the approved mockup pixel-close.
 
 When approved: the implementation plan lists, per mockup screen, the
 SwiftUI files it touches and the gate that verifies it (`make verify`,

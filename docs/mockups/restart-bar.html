@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Form row layout · mockup v3</title>
+<style>
+  :root {
+    --primary: #0A84FF; --success: #248A3D; --warning: #E8590C; --danger: #D70015;
+    --bg: #ffffff; --card: #f5f5f7; --tile: #ffffff;
+    --text: #1d1d1f; --text2: #6e6e73; --text3: #aeaeb2;
+    --border: rgba(0,0,0,0.10); --hair: rgba(0,0,0,0.07);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 32px; width: 944px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: var(--text2); margin-bottom: 28px; max-width: 880px; }
+  .section { margin-bottom: 44px; }
+  .section-head h2 { font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+  .stage-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--text2); margin: 12px 0 6px; }
+  .shot { border: 1px solid var(--border); border-radius: 10px; display: block; width: 880px; }
+  /* ---- window chrome: white macOS window ---- */
+  .window { background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; width: 880px; }
+  .winbody { padding: 18px; }
+  .card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 14px; }
+  .card:last-child { margin-bottom: 0; }
+  .card-title { font-size: 11px; font-weight: 700; letter-spacing: .07em; color: var(--text2);
+    text-transform: uppercase; margin-bottom: 12px; }
+  .chead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .chead .card-title { margin-bottom: 0; }
+  .chead + * { margin-top: 12px; }
+  .headnote { font-size: 12px; color: var(--text3); white-space: nowrap; }
+  .headnote b { color: var(--text); font-size: 13px; }
+  /* hairline divider between card sections */
+  .hr { border-top: 1px solid var(--hair); margin: 14px 0; }
+  /* ---- the new form-row pattern ---- */
+  .fitem { margin-bottom: 10px; }                   /* row gap 10px */
+  .fitem:last-child { margin-bottom: 0; }
+  .fr { display: grid; grid-template-columns: 200px 1fr; gap: 12px; align-items: center;
+    min-height: 24px; }                            /* control line 24px */
+  .fr > * { display: flex; align-items: center; }  /* cells centre their content */
+  .fr .lb { font-size: 13px; font-weight: 600; color: var(--text); }  /* wraps, no ellipsis */
+  .cap { margin: 2px 0 0 212px;                     /* caption margin-top 2px, own line,
+                                                       starts at the control column */
+    font-size: 11px; line-height: 14px; color: #8e8e93; }
+  .cap + .cap { margin-top: 2px; }
+  .fitem:not(:has(.cap))::after { content: ""; display: block; height: 14px; margin-top: 2px; }
+  .cap.warn { color: var(--warning); }
+  .cap.bad { color: var(--danger); }
+  /* Control widths — DESIGN.md § 2.15 tokens, drawn 1:1 */
+  .ctl-s { width: 80px; } .ctl-m { width: 140px; } .ctl-l { width: 220px; } .ctl-xl { width: 320px; }
+  /* macOS pop-up button: rounded, stacked up/down chevron, vertically centred */
+  .sel { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--tile); border: 1px solid var(--border); border-radius: 8px;
+    padding: 0 9px; font-size: 13px; color: var(--text); height: 24px; }
+  .sel > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sel .chev { color: var(--text2); flex: 0 0 auto; }
+  input.f { background: var(--tile); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-size: 13px; padding: 0 9px; height: 24px; }
+  input.f.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  input.f::placeholder { color: var(--text3); }
+  textarea.f { display: block; background: rgba(0,0,0,.05); border: none; border-radius: 8px;
+    color: var(--text); font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 10px 12px; width: 100%; resize: none; }  /* spans the control column only */
+  textarea.f::placeholder { color: var(--text3); }
+  .tarea { margin: 6px 0 0 212px; }
+  .dis { opacity: .45; }
+  /* control + row-attached button (folder picker, copy, dice) 8px right */
+  .withbtn { display: flex; align-items: center; gap: 8px; width: 100%; }
+  .iconbtn { width: 24px; height: 24px; flex: 0 0 auto; display: inline-flex; align-items: center;
+    justify-content: center; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--tile); color: var(--text2); font-size: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--tile);
+    border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; height: 24px;
+    font-size: 13px; color: var(--text); }
+  .btn.blue { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .ctl-end { justify-content: flex-end; width: 100%; }
+  /* Switch — OFF gray, ON accent blue, 50×26 */
+  .sw { position: relative; display: inline-block; width: 50px; height: 26px;
+    border-radius: 999px; background: #e3e3e8; vertical-align: middle; }
+  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .sw.on { background: var(--primary); }
+  .sw.on::after { left: 27px; }
+  /* Segmented control; .eq gives equal-width segments */
+  .seg { display: inline-flex; background: #e9e9ee; border-radius: 8px; padding: 2px; gap: 2px; }
+  .seg span { white-space: nowrap; padding: 0 14px; line-height: 20px; border-radius: 6px; font-size: 13px; color: var(--text); }
+  .seg.eq { width: auto; }
+  .seg.eq span { flex: 1 1 0; text-align: center; padding: 0 14px; }
+  .seg .sel-on { background: var(--primary); color: #fff; font-weight: 600; }
+  /* Section title row inside a card (Launch Command + its action) */
+  .titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  /* Card-level notes align to the control column */
+  .cnote { margin: 10px 0 0 212px; font-size: 12px; color: var(--text2); }
+  .mline { font-size: 13px; margin: 2px 0; }
+  .mline.dim { color: #8e8e93; margin-bottom: 12px; }
+  /* Memory budget bar segments */
+  .rb { display: flex; height: 34px; border-radius: 7px; overflow: hidden; margin-bottom: 6px;
+    position: relative; }
+  .rb span { display: flex; align-items: center; justify-content: center;
+    font-size: 11px; color: var(--text); white-space: nowrap; }
+  .rb .m { background: rgba(0,0,0,.14); }
+  .rb .k { background: rgba(10,132,255,.28); }
+  .rb .ku { background: rgba(10,132,255,.75); }
+  .rb .f { background: rgba(36,138,61,.22); }
+  .rb .c { background: rgba(36,138,61,.35);
+    background-image: repeating-linear-gradient(45deg, rgba(0,0,0,.12) 0 4px, transparent 4px 8px); }
+  .rb .mark { position: absolute; top: -3px; bottom: -3px; width: 6px; margin-left: -3px;
+    border: 2px solid var(--primary); border-radius: 999px; background: #fff; }
+  .rbscale { position: relative; height: 14px; margin: 0 0 10px; font-size: 10.5px; color: var(--text3); }
+  .rbscale span { position: absolute; transform: translateX(-50%); }
+  .legend { display: flex; gap: 14px; font-size: 10.5px; color: var(--text2); margin-bottom: 12px; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px;
+    vertical-align: middle; }
+  /* Preset cards — 3-column grid */
+  .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .preset { background: #ebebee; border: 1px solid transparent; border-radius: 12px;
+    padding: 10px 14px; }
+  .preset.on { background: #eaf2fe; border: 1.5px solid var(--primary); }
+  .preset.off { opacity: .55; }
+  .preset .row1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .preset .row1 b { font-size: 13px; }
+  .preset .active { font-size: 10px; font-weight: 700; color: var(--primary);
+    background: rgba(10,132,255,.12); border-radius: 999px; padding: 2px 8px; }
+  .preset .est { font-size: 10px; color: var(--text3); }
+  .preset .spec { font: 12px ui-monospace, Menlo, monospace; color: var(--text2); margin-top: 6px; }
+  .preset .gain { color: var(--success); font-size: 12px; margin-top: 4px; }
+  .preset .cost { color: var(--warning); font-size: 12px; margin-top: 2px; }
+  .preset .fit { color: var(--text2); font-size: 12px; margin-top: 4px; }
+  /* Saved runs table */
+  .sv { display: grid; grid-template-columns: 92px 1fr 48px 84px 84px auto; gap: 12px;
+    align-items: center; font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    color: var(--text); padding: 5px 0; }
+  .sv.hd { font: 11px/1.5 -apple-system, "SF Pro Text", sans-serif; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--text3); }
+  .sv .end { display: flex; gap: 12px; justify-content: flex-end; }
+  .sv a { color: var(--primary); text-decoration: none; }
+  .sv a.del { color: var(--text2); }
+  .verdict { background: rgba(0,0,0,.04); border-radius: 8px; padding: 8px 10px;
+    display: inline-block; font-size: 12px; color: var(--text2); }
+  .verdict b { color: var(--success); }
+  /* Rules box */
+  .rules { background: rgba(10,132,255,.07); border: 1px solid rgba(10,132,255,.35);
+    border-radius: 12px; padding: 14px 16px; font-size: 13px; max-width: 880px; }
+  .rules b { color: var(--primary); }
+  .rules ul { margin: 8px 0 0 16px; } .rules li { margin-top: 4px; color: var(--text2); }
+  .rules li b { color: var(--text); }
+  .footnote { margin-top: 10px; font-size: 12px; color: var(--text2); }
+  /* proposed new row — dashed outline + "new" tag */
+  .newrow { position: relative; border: 1.5px dashed var(--primary); border-radius: 10px;
+    padding: 10px 12px; margin: -2px -4px; }
+  .newtag { position: absolute; top: -8px; right: 10px; font-size: 10px; font-weight: 700;
+    color: var(--primary); background: #fff; border: 1px dashed var(--primary);
+    border-radius: 999px; padding: 1px 7px; line-height: 1.3; }
+  /* two small side-by-side state cards (Listen on variants) */
+  .cardrow { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; width: 880px; }
+  .cardrow .card { margin-bottom: 0; padding: 12px 14px; }
+  .cap.tight { margin: 2px 0 0 0; }
+</style>
+<style>
+.tabs{display:flex;justify-content:center;margin:6px 0 10px}.tabs span{padding:4px 16px;font-weight:600;font-size:13px;border-radius:999px}.tabs .on{background:rgba(0,0,0,.08)}
+.subs{display:flex;justify-content:center;gap:0;margin-bottom:10px}.subs span{padding:3px 18px;font-size:12px;background:rgba(0,0,0,.05)}.subs .on{background:var(--primary);color:#fff;border-radius:6px}
+.rbar{position:sticky;top:0;display:flex;align-items:center;gap:10px;background:#FFF4E5;border:1px solid rgba(232,89,12,.35);border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:13px}
+.rbar .msg{flex:1}.rbar b{color:var(--warning)}.rbar .d{color:var(--text2);font-size:11px;margin-left:6px}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--warning);margin-left:6px;vertical-align:middle}
+.was{color:var(--warning)}
+</style></head>
+<body>
+<h1>Restart bar · pending server changes · v1</h1>
+<div class="sub">Proposed, not in the app. One sticky bar at the top of Settings (every sub-tab) whenever the saved settings would launch splash with different flags than the running server. Replaces the per-row LoRA “restart needed” caption and the Memory bar's pending-restart line.</div>
+<div class="section"><div class="section-head"><h2>State 1 · Settings → Memory, two changes pending</h2></div>
+<div class="note">Changed rows get a small orange dot after the label; their caption starts with what the server is <i>running</i> (status first, DESIGN.md §2.6). The bar lists the changed settings by label, across all sub-tabs.</div>
+<div class="window"><div class="winbody">
+<div class="tabs"><span>Live</span><span>Metrics</span><span>Statistics</span><span>Logs</span><span>Clients</span><span class="on">Settings</span><span>Info</span></div>
+<div class="subs"><span>Model</span><span class="on">Memory</span><span>Compute</span><span>Storage</span><span>Network</span><span>App</span><span>CLI</span></div>
+<div class="rbar"><span style="color:var(--warning)">⚠</span><div class="msg"><b>2 changes need a restart</b> — Context Window, KV Cache Precision</div><span class="btn">Discard</span><span class="btn blue">↻ Restart Server</span></div><div class="card"><div class="card-title">Memory Budget</div><div class="fitem"><div class="fr"><div class="lb">Context Window<span class="dot" title="Changed — restart to apply"></span></div><div><div class="sel ctl-l"><span>128K</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div><div class="cap"><span class="was">Running: 256K</span> · fits in RAM · Window: 131072 tokens</div></div><div class="fitem"><div class="fr"><div class="lb">Concurrent Requests</div><div><div class="sel ctl-l"><span>2 lanes</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div><div class="cap">up to 3.1 GiB if 2 × 256K run at once · Parallel engine lanes (--max-concurrent-requests) · default 4</div></div><div class="fitem"><div class="fr"><div class="lb">KV Cache Precision<span class="dot" title="Changed — restart to apply"></span></div><div><div class="sel ctl-l"><span>INT8 (8-bit)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div><div class="cap"><span class="was">Running: NVFP4</span> · 6.4 KB/token · INT8 halves RAM usage · BF16 keeps full precision</div></div></div></div></div>
+<div class="note"><b>Discard</b> sets every server setting back to what the running server was launched with (<code>configDescribingServer</code> on its argv) — the bar disappears. <b>Restart Server</b> (⌘R) restarts with the saved settings; while a request is decoding it first asks <i>“Restart now? Splash is currently decoding an inference request. Restarting stops the server and discards active work.”</i> [Restart] [Cancel]. While restarting both buttons are hidden; the bar shows a spinner and “Restarting… loading &lt;model&gt;”.</div></div>
+<div class="section"><div class="section-head"><h2>State 2 · nothing pending</h2></div>
+<div class="note">No bar, no dots, no “Running:” prefix — the layout is identical to today.</div>
+<div class="window"><div class="winbody">
+<div class="tabs"><span>Live</span><span>Metrics</span><span>Statistics</span><span>Logs</span><span>Clients</span><span class="on">Settings</span><span>Info</span></div>
+<div class="subs"><span>Model</span><span class="on">Memory</span><span>Compute</span><span>Storage</span><span>Network</span><span>App</span><span>CLI</span></div>
+<div class="card"><div class="card-title">Memory Budget</div><div class="fitem"><div class="fr"><div class="lb">Context Window</div><div><div class="sel ctl-l"><span>256K</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div><div class="cap">fits in RAM · Window: 262144 tokens</div></div><div class="fitem"><div class="fr"><div class="lb">Concurrent Requests</div><div><div class="sel ctl-l"><span>2 lanes</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div><div class="cap">up to 3.1 GiB if 2 × 256K run at once · Parallel engine lanes (--max-concurrent-requests) · default 4</div></div><div class="fitem"><div class="fr"><div class="lb">KV Cache Precision</div><div><div class="sel ctl-l"><span>NVFP4 (4-bit, Qwen4)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div><div class="cap">6.4 KB/token · INT8 halves RAM usage · BF16 keeps full precision</div></div></div></div></div></div>
+<div class="section"><div class="section-head"><h2>Rules</h2></div><div class="note">
+• Counted: only settings that become <code>splash serve</code> flags. App preferences (tray, zoom, auto-start, dashboard) apply immediately and never show the bar.<br>
+• No bar when the running command line is unknown (e.g. a server the app adopted without argv) — nothing reliable to compare or discard to.<br>
+• Server stopped: no bar (the next Start uses the saved settings).<br>
+• A Model pick in Settings is a pending change (“Model”); Discard restores the running model and its profile. Tray and Live still switch immediately.<br>• While restarting, Discard and Restart Server are hidden: only the spinner and “Restarting… loading &lt;model&gt;”.</div></div>
+</body></html>

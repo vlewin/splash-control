@@ -22,7 +22,7 @@ import Testing
     CodingBenchEffort.options(for: "pi")
       == ["off", "minimal", "low", "medium", "high", "xhigh", "max"])
   // Unknown/custom agents take no --effort.
-  #expect(CodingBenchEffort.options(for: "opencode-v2") == nil)
+  #expect(CodingBenchEffort.options(for: "opencode-v2") == ["low", "medium", "high"])
   #expect(CodingBenchEffort.options(for: "custom-agent") == nil)
 }
 
@@ -32,7 +32,7 @@ import Testing
   #expect(CodingBenchEffort.defaultOption(for: "codex") == "none")
   #expect(CodingBenchEffort.defaultOption(for: "mini-swe-agent") == "none")
   #expect(CodingBenchEffort.defaultOption(for: "pi") == "off")
-  #expect(CodingBenchEffort.defaultOption(for: "opencode-v2") == nil)
+  #expect(CodingBenchEffort.defaultOption(for: "opencode-v2") == "low")
 }
 
 @Test func codingBenchEffortResolveKeepsValidAndCoercesInvalid() {
@@ -44,13 +44,12 @@ import Testing
   #expect(CodingBenchEffort.resolve("none", for: "pi") == "off")
   #expect(CodingBenchEffort.resolve("bogus", for: "codex") == "none")
   // Omitted agents always resolve to nil.
-  #expect(CodingBenchEffort.resolve("medium", for: "opencode-v2") == nil)
   #expect(CodingBenchEffort.resolve("medium", for: "custom-agent") == nil)
 }
 
 @Test func codingBenchEffortArgumentsEmitsOrOmits() {
   #expect(CodingBenchEffort.arguments("high", for: "pi") == ["--effort", "high"])
   #expect(CodingBenchEffort.arguments("none", for: "claude-code") == ["--effort", "low"])
-  #expect(CodingBenchEffort.arguments("low", for: "opencode-v2") == [])
+  #expect(CodingBenchEffort.arguments("high", for: "opencode-v2") == ["--effort", "high"])
   #expect(CodingBenchEffort.arguments("low", for: "custom-agent") == [])
 }

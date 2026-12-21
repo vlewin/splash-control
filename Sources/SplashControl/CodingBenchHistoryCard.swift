@@ -1,12 +1,17 @@
 import SwiftUI
 
 /// Saved-runs list of the Coding sub-tab (mockup State 7): newest first,
-/// capped at 5 rows plus "… N more". A row click — or its View link — selects
+/// every record in a vertical scroll view sized to five rows (the header
+/// stays fixed above it). A row click — or its View link — selects
 /// that record and re-renders the header and table above; selection never
 /// reorders the list. Shown only when no run is in flight and the history is
 /// non-empty (the caller decides that).
 struct CodingBenchHistoryCard: View {
   @Environment(\.uiScale) private var uiScale
+
+  /// Measured from the first row so the viewport tracks uiScale and the
+  /// font's real line height; 0 until the first layout pass.
+  @State private var rowHeight: CGFloat = 0
 
   /// Oldest first, exactly as the engine stores it; the card reverses.
   let records: [CodingBenchRecord]
@@ -17,15 +22,25 @@ struct CodingBenchHistoryCard: View {
   private var f: ScaledFont { ScaledFont(s: uiScale) }
 
   private var whenColWidth: CGFloat { 104 * uiScale }
+  private var agentColWidth: CGFloat { 84 * uiScale }
   private var numColWidth: CGFloat { 84 * uiScale }
   // 56 → 84 pt (mockup State 7): the action column gains the Delete link and
   // the Model column absorbs the delta.
   private var actionColWidth: CGFloat { 84 * uiScale }
 
-  private static let rowCap = 5
+  /// The scroll viewport fits this many rows; beyond that the list scrolls.
+  private static let viewportRows = 5
+  private static let rowSpacing: CGFloat = 8
 
   private var newestFirst: [CodingBenchRecord] { records.reversed() }
-  private var visible: [CodingBenchRecord] { Array(newestFirst.prefix(Self.rowCap)) }
+
+  /// Exactly as tall as the rows shown (never more than `viewportRows`),
+  /// measured from the first row; 0 until it is measured.
+  private var viewportHeight: CGFloat {
+    guard rowHeight > 0 else { return 0 }
+    let shown = min(newestFirst.count, Self.viewportRows)
+    return CGFloat(shown) * rowHeight + CGFloat(shown - 1) * Self.rowSpacing
+  }
 
   var body: some View {
     card {
@@ -34,14 +49,19 @@ struct CodingBenchHistoryCard: View {
           .font(f(.caption2, .bold))
           .foregroundStyle(.secondary)
         header
-        ForEach(Array(visible.enumerated()), id: \.offset) { _, record in
-          row(record)
+        ScrollView {
+          VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            ForEach(Array(newestFirst.enumerated()), id: \.offset) { offset, record in
+              row(record)
+                .onGeometryChange(for: CGFloat.self) {
+                  $0.size.height
+                } action: { height in
+                  if offset == 0 { rowHeight = height }
+                }
+            }
+          }
         }
-        if newestFirst.count > visible.count {
-          Text("… \(newestFirst.count - visible.count) more")
-            .font(f(.caption))
-            .foregroundStyle(.tertiary)
-        }
+        .frame(height: viewportHeight)
       }
     }
   }
@@ -49,6 +69,7 @@ struct CodingBenchHistoryCard: View {
   private var header: some View {
     HStack(spacing: 12) {
       Text("WHEN").frame(width: whenColWidth, alignment: .leading)
+      Text("AGENT").frame(width: agentColWidth, alignment: .leading)
       Text("MODEL").frame(maxWidth: .infinity, alignment: .leading)
       Text("PASSED").frame(width: numColWidth, alignment: .trailing)
       Text("MEDIAN").frame(width: numColWidth, alignment: .trailing)
@@ -75,7 +96,11 @@ struct CodingBenchHistoryCard: View {
           )
           .lineLimit(1)
           .frame(width: whenColWidth, alignment: .leading)
-        Text("\(ModelCatalog.displayName(for: record.model)) · effort \(record.recordedEffort)")
+        Text(record.agent)
+          .font(f(size: 11))
+          .lineLimit(1)
+          .frame(width: agentColWidth, alignment: .leading)
+        Text("\(ModelCatalog.displayName(for: record.model)) · \(record.contextLabel)")
           .font(f(size: 11))
           .lineLimit(1)
           .truncationMode(.middle)

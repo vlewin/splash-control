@@ -149,15 +149,63 @@ final class CodingBenchEngine: ObservableObject {
   /// Job config written per run: Harbor exposes no CLI flag for a flat
   /// timeout override, so the agent and verifier caps live here. The CLI
   /// fills base-url, key name, format, and reasoning effort on this agent.
-  nonisolated static func jobConfig(model: String, agent: String) -> Data {
+  /// Dataset value of the pinned Terminal-Bench subset (`quickTasks`).
+  nonisolated static let quickTerminalBench = "terminal-bench@2.0:quick"
+  /// Easy/medium Terminal-Bench 2.0 tasks whose own agent cap is <= 900 s,
+  /// one per category where possible, none needing a model download or a VM.
+  /// Pinned so every run (base vs. adapter) scores the same tasks.
+  nonisolated static let quickTasks = [
+    "fix-git", "prove-plus-comm", "overfull-hbox", "cobol-modernization",
+    "openssl-selfsigned-cert", "nginx-request-logging", "polyglot-c-py", "regex-log",
+  ]
+
+  /// What one dataset value runs: the Harbor dataset, an optional pinned
+  /// task list, and per-trial caps sized to that benchmark.
+  struct Suite: Equatable {
+    let dataset: String
+    let tasks: [String]
+    let agentTimeout: Int
+    let verifierTimeout: Int
+  }
+
+  /// Terminal-Bench trials run multi-step agent work in containers (900 s is
+  /// the cap most of its easy/medium tasks declare); the 300/120 s defaults
+  /// fit LiveCodeBench's single-answer tasks and would fail them on time.
+  nonisolated static func suite(for value: String) -> Suite {
+    if value == quickTerminalBench {
+      return Suite(
+        dataset: "terminal-bench@2.0", tasks: quickTasks, agentTimeout: 900, verifierTimeout: 600)
+    }
+    if value.hasPrefix("terminal-bench") {
+      return Suite(dataset: value, tasks: [], agentTimeout: 900, verifierTimeout: 600)
+    }
+    return Suite(
+      dataset: value, tasks: [], agentTimeout: agentTimeoutSeconds,
+      verifierTimeout: verifierTimeoutSeconds)
+  }
+
+  /// Tasks a run schedules: the pinned list when the suite has one.
+  nonisolated static func taskCount(_ requested: Int, suite: Suite) -> Int {
+    suite.tasks.isEmpty ? max(requested, 1) : suite.tasks.count
+  }
+
+  /// Direct subfolders of `root` holding an `adapter_config.json` (a PEFT
+  /// LoRA folder), as absolute paths sorted by name; [] when root is missing.
+  nonisolated static func adapterFolders(in root: String = "~/lora") -> [String] {
+    LoRAAdapters.adapterFolders(in: root)
+  }
+
+  nonisolated static func jobConfig(model: String, agent: String, suite: Suite) -> Data {
     let json: [String: Any] = [
       "agents": [
         [
-          "name": agent, "model_name": model,
-          "override_timeout_sec": agentTimeoutSeconds,
+          // OpenCode splits provider/model at the first "/" and sends only the
+          // model part; a "splash/" prefix keeps the full Hub id on the wire.
+          "name": agent, "model_name": agent.hasPrefix("opencode") ? "splash/\(model)" : model,
+          "override_timeout_sec": suite.agentTimeout,
         ]
       ],
-      "verifier": ["override_timeout_sec": verifierTimeoutSeconds],
+      "verifier": ["override_timeout_sec": suite.verifierTimeout],
     ]
     return (try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]))
       ?? Data("{}".utf8)
@@ -169,12 +217,15 @@ final class CodingBenchEngine: ObservableObject {
   ) -> [String] {
     let trimmed = jobsDir.trimmingCharacters(in: .whitespaces)
     let resolved = trimmed.isEmpty ? defaultJobsDir : (trimmed as NSString).expandingTildeInPath
+    let suite = suite(for: dataset)
     var args = [
-      "run", "-d", dataset, "-c", configPath, "-n", "1", "--n-tasks", String(max(taskCount, 1)),
+      "run", "-d", suite.dataset, "-c", configPath, "-n", "1",
+      "--n-tasks", String(Self.taskCount(taskCount, suite: suite)),
       "-o", resolved, "--job-name", jobName,
     ]
+    for task in suite.tasks { args += ["-i", task] }
     // Reasoning effort is per-agent: agents without a Harbor menu
-    // (opencode-v2, custom) omit --effort entirely.
+    // (custom) omit --effort entirely.
     args += CodingBenchEffort.arguments(effort, for: agent)
     // The model client's home decides the address: terminus-2 calls the
     // endpoint from Harbor's host process, where host.docker.internal does
@@ -303,7 +354,8 @@ final class CodingBenchEngine: ObservableObject {
 
   func start(
     model: String, dataset: String, agent: String, jobsDir: String, port: Int, apiKey: String?,
-    taskCount: Int = CodingBenchEngine.defaultTaskCount, effort: String = "none"
+    taskCount: Int = CodingBenchEngine.defaultTaskCount, effort: String = "none",
+    lora: String? = nil, serverEffort: String? = nil, freshStart: Bool = false
   ) {
     guard phase != .running else { return }
     let jobName = Self.jobName(for: Date())
@@ -318,7 +370,8 @@ final class CodingBenchEngine: ObservableObject {
     let configURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("splash-control-harbor-\(UUID().uuidString).json")
     do {
-      try Self.jobConfig(model: model, agent: agent).write(to: configURL, options: .atomic)
+      try Self.jobConfig(model: model, agent: agent, suite: Self.suite(for: dataset))
+        .write(to: configURL, options: .atomic)
     } catch {
       phase = .failed("Harbor config could not be written: \(error.localizedDescription)")
       return
@@ -352,7 +405,7 @@ final class CodingBenchEngine: ObservableObject {
     // Harbor's own stdout/stderr go to /dev/null, so the tray log carries the
     // pointers: the job directory holds job.log and the per-trial results.
     SplashLog.shared.log(
-      "coding_run_start job=\(jobName) tasks=\(max(taskCount, 1)) jobsDir=\(resolvedJobsDir) port=\(port)"
+      "coding_run_start job=\(jobName) tasks=\(Self.taskCount(taskCount, suite: Self.suite(for: dataset))) jobsDir=\(resolvedJobsDir) port=\(port)"
     )
 
     pollTask = Task { [weak self] in
@@ -361,10 +414,19 @@ final class CodingBenchEngine: ObservableObject {
         .appendingPathComponent(jobName)
         .appendingPathComponent("result.json")
       let jobDir = resultURL.deletingLastPathComponent().path
+      // The server-side context a run cannot be compared without.
+      func stamped(_ record: CodingBenchRecord) -> CodingBenchRecord {
+        var record = record
+        record.lora = lora.flatMap { $0.isEmpty ? nil : $0 }
+        record.serverEffort = serverEffort
+        record.freshStart = freshStart
+        return record
+      }
       func currentRecord() -> CodingBenchRecord? {
         guard let data = try? Data(contentsOf: resultURL) else { return nil }
         return CodingBenchParser.parse(
-          data, model: model, dataset: dataset, agent: agent, jobDir: jobDir, effort: recordEffort)
+          data, model: model, dataset: dataset, agent: agent, jobDir: jobDir, effort: recordEffort
+        ).map(stamped)
       }
       var previousTrials: [CodingBenchTrial] = []
       // One tray-log line per trial close, so the trail survives a closed
@@ -391,9 +453,9 @@ final class CodingBenchEngine: ObservableObject {
         // Job result unreadable or not finished yet: rows from the trial
         // directories, the in-flight trial included.
         if let liveRecord = CodingBenchParser.parseLive(
-          jobDir, total: max(taskCount, 1), model: model, dataset: dataset, agent: agent,
-          effort: recordEffort
-        ) {
+          jobDir, total: Self.taskCount(taskCount, suite: Self.suite(for: dataset)), model: model,
+          dataset: dataset, agent: agent, effort: recordEffort
+        ).map(stamped) {
           logClosures(liveRecord.trials)
           self.live = liveRecord
         }

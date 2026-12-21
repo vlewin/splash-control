@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Form row layout · mockup v3</title>
+<style>
+  :root {
+    --primary: #0A84FF; --success: #248A3D; --warning: #E8590C; --danger: #D70015;
+    --bg: #ffffff; --card: #f5f5f7; --tile: #ffffff;
+    --text: #1d1d1f; --text2: #6e6e73; --text3: #aeaeb2;
+    --border: rgba(0,0,0,0.10); --hair: rgba(0,0,0,0.07);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 32px; width: 944px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: var(--text2); margin-bottom: 28px; max-width: 880px; }
+  .section { margin-bottom: 44px; }
+  .section-head h2 { font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+  .stage-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--text2); margin: 12px 0 6px; }
+  .shot { border: 1px solid var(--border); border-radius: 10px; display: block; width: 880px; }
+  /* ---- window chrome: white macOS window ---- */
+  .window { background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; width: 880px; }
+  .winbody { padding: 18px; }
+  .card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 14px; }
+  .card:last-child { margin-bottom: 0; }
+  .card-title { font-size: 11px; font-weight: 700; letter-spacing: .07em; color: var(--text2);
+    text-transform: uppercase; margin-bottom: 12px; }
+  .chead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .chead .card-title { margin-bottom: 0; }
+  .chead + * { margin-top: 12px; }
+  .headnote { font-size: 12px; color: var(--text3); white-space: nowrap; }
+  .headnote b { color: var(--text); font-size: 13px; }
+  /* hairline divider between card sections */
+  .hr { border-top: 1px solid var(--hair); margin: 14px 0; }
+  /* ---- the new form-row pattern ---- */
+  .fitem { margin-bottom: 10px; }                   /* row gap 10px */
+  .fitem:last-child { margin-bottom: 0; }
+  .fr { display: grid; grid-template-columns: 200px 1fr; gap: 12px; align-items: center;
+    min-height: 24px; }                            /* control line 24px */
+  .fr > * { display: flex; align-items: center; }  /* cells centre their content */
+  .fr .lb { font-size: 13px; font-weight: 600; color: var(--text); }  /* wraps, no ellipsis */
+  .cap { margin: 2px 0 0 212px;                     /* caption margin-top 2px, own line,
+                                                       starts at the control column */
+    font-size: 11px; line-height: 14px; color: #8e8e93; }
+  .cap + .cap { margin-top: 2px; }
+  .fitem:not(:has(.cap))::after { content: ""; display: block; height: 14px; margin-top: 2px; }
+  .cap.warn { color: var(--warning); }
+  .cap.bad { color: var(--danger); }
+  /* Control widths — DESIGN.md § 2.15 tokens, drawn 1:1 */
+  .ctl-s { width: 80px; } .ctl-m { width: 140px; } .ctl-l { width: 220px; } .ctl-xl { width: 320px; }
+  /* macOS pop-up button: rounded, stacked up/down chevron, vertically centred */
+  .sel { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--tile); border: 1px solid var(--border); border-radius: 8px;
+    padding: 0 9px; font-size: 13px; color: var(--text); height: 24px; }
+  .sel > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sel .chev { color: var(--text2); flex: 0 0 auto; }
+  input.f { background: var(--tile); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-size: 13px; padding: 0 9px; height: 24px; }
+  input.f.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  input.f::placeholder { color: var(--text3); }
+  textarea.f { display: block; background: rgba(0,0,0,.05); border: none; border-radius: 8px;
+    color: var(--text); font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 10px 12px; width: 100%; resize: none; }  /* spans the control column only */
+  textarea.f::placeholder { color: var(--text3); }
+  .tarea { margin: 6px 0 0 212px; }
+  .dis { opacity: .45; }
+  /* control + row-attached button (folder picker, copy, dice) 8px right */
+  .withbtn { display: flex; align-items: center; gap: 8px; width: 100%; }
+  .iconbtn { width: 24px; height: 24px; flex: 0 0 auto; display: inline-flex; align-items: center;
+    justify-content: center; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--tile); color: var(--text2); font-size: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--tile);
+    border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; height: 24px;
+    font-size: 13px; color: var(--text); }
+  .btn.blue { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .ctl-end { justify-content: flex-end; width: 100%; }
+  /* Switch — OFF gray, ON accent blue, 50×26 */
+  .sw { position: relative; display: inline-block; width: 50px; height: 26px;
+    border-radius: 999px; background: #e3e3e8; vertical-align: middle; }
+  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .sw.on { background: var(--primary); }
+  .sw.on::after { left: 27px; }
+  /* Segmented control; .eq gives equal-width segments */
+  .seg { display: inline-flex; background: #e9e9ee; border-radius: 8px; padding: 2px; gap: 2px; }
+  .seg span { white-space: nowrap; padding: 0 14px; line-height: 20px; border-radius: 6px; font-size: 13px; color: var(--text); }
+  .seg.eq { width: auto; }
+  .seg.eq span { flex: 1 1 0; text-align: center; padding: 0 14px; }
+  .seg .sel-on { background: var(--primary); color: #fff; font-weight: 600; }
+  /* Section title row inside a card (Launch Command + its action) */
+  .titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  /* Card-level notes align to the control column */
+  .cnote { margin: 10px 0 0 212px; font-size: 12px; color: var(--text2); }
+  .mline { font-size: 13px; margin: 2px 0; }
+  .mline.dim { color: #8e8e93; margin-bottom: 12px; }
+  /* Memory budget bar segments */
+  .rb { display: flex; height: 34px; border-radius: 7px; overflow: hidden; margin-bottom: 6px;
+    position: relative; }
+  .rb span { display: flex; align-items: center; justify-content: center;
+    font-size: 11px; color: var(--text); white-space: nowrap; }
+  .rb .m { background: rgba(0,0,0,.14); }
+  .rb .k { background: rgba(10,132,255,.28); }
+  .rb .ku { background: rgba(10,132,255,.75); }
+  .rb .f { background: rgba(36,138,61,.22); }
+  .rb .c { background: rgba(36,138,61,.35);
+    background-image: repeating-linear-gradient(45deg, rgba(0,0,0,.12) 0 4px, transparent 4px 8px); }
+  .rb .mark { position: absolute; top: -3px; bottom: -3px; width: 6px; margin-left: -3px;
+    border: 2px solid var(--primary); border-radius: 999px; background: #fff; }
+  .rbscale { position: relative; height: 14px; margin: 0 0 10px; font-size: 10.5px; color: var(--text3); }
+  .rbscale span { position: absolute; transform: translateX(-50%); }
+  .legend { display: flex; gap: 14px; font-size: 10.5px; color: var(--text2); margin-bottom: 12px; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px;
+    vertical-align: middle; }
+  /* Preset cards — 3-column grid */
+  .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .preset { background: #ebebee; border: 1px solid transparent; border-radius: 12px;
+    padding: 10px 14px; }
+  .preset.on { background: #eaf2fe; border: 1.5px solid var(--primary); }
+  .preset.off { opacity: .55; }
+  .preset .row1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .preset .row1 b { font-size: 13px; }
+  .preset .active { font-size: 10px; font-weight: 700; color: var(--primary);
+    background: rgba(10,132,255,.12); border-radius: 999px; padding: 2px 8px; }
+  .preset .est { font-size: 10px; color: var(--text3); }
+  .preset .spec { font: 12px ui-monospace, Menlo, monospace; color: var(--text2); margin-top: 6px; }
+  .preset .gain { color: var(--success); font-size: 12px; margin-top: 4px; }
+  .preset .cost { color: var(--warning); font-size: 12px; margin-top: 2px; }
+  .preset .fit { color: var(--text2); font-size: 12px; margin-top: 4px; }
+  /* Saved runs table */
+  .sv { display: grid; grid-template-columns: 92px 1fr 48px 84px 84px auto; gap: 12px;
+    align-items: center; font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    color: var(--text); padding: 5px 0; }
+  .sv.hd { font: 11px/1.5 -apple-system, "SF Pro Text", sans-serif; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--text3); }
+  .sv .end { display: flex; gap: 12px; justify-content: flex-end; }
+  .sv a { color: var(--primary); text-decoration: none; }
+  .sv a.del { color: var(--text2); }
+  .verdict { background: rgba(0,0,0,.04); border-radius: 8px; padding: 8px 10px;
+    display: inline-block; font-size: 12px; color: var(--text2); }
+  .verdict b { color: var(--success); }
+  /* Rules box */
+  .rules { background: rgba(10,132,255,.07); border: 1px solid rgba(10,132,255,.35);
+    border-radius: 12px; padding: 14px 16px; font-size: 13px; max-width: 880px; }
+  .rules b { color: var(--primary); }
+  .rules ul { margin: 8px 0 0 16px; } .rules li { margin-top: 4px; color: var(--text2); }
+  .rules li b { color: var(--text); }
+  .footnote { margin-top: 10px; font-size: 12px; color: var(--text2); }
+  /* proposed new row — dashed outline + "new" tag */
+  .newrow { position: relative; border: 1.5px dashed var(--primary); border-radius: 10px;
+    padding: 10px 12px; margin: -2px -4px; }
+  .newtag { position: absolute; top: -8px; right: 10px; font-size: 10px; font-weight: 700;
+    color: var(--primary); background: #fff; border: 1px dashed var(--primary);
+    border-radius: 999px; padding: 1px 7px; line-height: 1.3; }
+  /* two small side-by-side state cards (Listen on variants) */
+  .cardrow { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; width: 880px; }
+  .cardrow .card { margin-bottom: 0; padding: 12px 14px; }
+  .cap.tight { margin: 2px 0 0 0; }
+</style>
+</head>
+<body>
+<h1>Form row layout · the new app-wide row pattern · v3</h1>
+<div class="sub">The new row pattern drawn against the shipped screens; it proposes a DESIGN.md §2.6/§2.15 change: controls move from trailing to left-aligned at the control column.
+  Each section pairs the shipped screen (before) with the same rows on the new pattern (after).</div>
+
+<div class="section">
+  <div class="section-head"><h2>Settings → Model</h2></div>
+  <div class="stage-label">Before — shipped screen</div>
+  <img class="shot" src="shots/settings-Model.png" alt="Settings → Model (before)">
+  <div class="stage-label">After — new pattern</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="chead"><div class="card-title">Model Presets</div>
+      <div class="headnote"><b>Qwen4-35B-A3B</b> · UD-Q4_K_M</div></div>
+      <div class="pgrid">
+        <div class="preset on">
+          <div class="row1"><b>⚡ Max Speed</b><span class="active">✓ ACTIVE</span></div>
+          <div class="spec">experts auto · loop adapter off</div>
+          <div class="gain">+ fastest decode</div>
+          <div class="cost">− most RAM</div>
+          <div class="fit">needs ≥ 32 GiB · budget 48 GiB</div>
+        </div>
+        <div class="preset">
+          <div class="row1"><b>🍃 Low Memory</b><span class="est">est.</span></div>
+          <div class="spec">--expert-memory 16G · loop off</div>
+          <div class="gain">+ frees ~8 GiB</div>
+          <div class="cost">– slower decode (SSD reads)</div>
+          <div class="fit">needs ≥ 24 GiB · budget 48 GiB</div>
+        </div>
+        <div class="preset off">
+          <div class="row1"><b>✨ Max Quality</b></div>
+          <div class="spec">Not available for this model</div>
+          <div class="gain">–</div>
+          <div class="cost">–</div>
+          <div class="fit">Set a loop adapter folder below first</div>
+        </div>
+      </div>
+      <div class="cnote">Max Speed with 2 × 256K: <b style="color:var(--success)">fits in RAM</b> ·
+        <span style="color:var(--primary)">Memory →</span></div>
+      <div class="cnote" style="margin-top:4px;color:var(--text3)">Writes this model's profile · lanes, window and RAM
+        stay global · applied after Restart Server (⌘R).</div>
+    </div>
+    <div class="card"><div class="card-title">Model Identity &amp; Input</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Model</div>
+          <div><div class="sel ctl-xl"><span>Qwen4 35B A3B GGUF · UD-Q4_K_M</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Running · switching restarts the server with that model's own settings</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Model Alias</div>
+          <div><input class="f ctl-xl" value="default"></div></div>
+        <div class="cap">Extra name clients can use instead of the model id · blank = none</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Announce Alias</div>
+          <div><span class="sw on"></span></div></div>
+        <div class="cap">Report the alias first in /v1/models and replies (--announce-served-name)</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Reasoning Effort</div>
+          <div><div class="sel ctl-l"><span>Model Template</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Default thinking depth for chat clients · blank = model template</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Strict Thinking</div>
+          <div><div class="sel ctl-m"><span>Off</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Off · a stop token may end a reply inside thinking</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">LoRA Adapter</div>
+          <div style="display:flex;gap:8px;align-items:center"><div class="sel ctl-l"><span>None</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span class="iconbtn">📁</span></div></div>
+        <div class="cap">Run with the model's own weights · <a href="lora-adapters.html">Harness adapters…</a></div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Max Image Pixels</div>
+          <div><input class="f ctl-xl dis" placeholder="Server default" readonly></div></div>
+        <div class="cap">Maximum image resolution for vision models · blank = server default</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Language Only</div>
+          <div><span class="sw"></span></div></div>
+        <div class="cap">Skip vision weights to conserve memory (--language-only)</div>
+      </div>
+    </div>
+    <div class="card"><div class="card-title">Model Memory (Weights &amp; Streaming)</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Weights Format</div>
+          <div><div class="sel ctl-l"><span>Original (Default)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Original preserves checkpoint precision · Auto quantizes BF16/F16 to Q8_0</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Expert RAM</div>
+          <div><input class="f ctl-s dis" placeholder="Auto" readonly></div></div>
+        <div class="cap">Auto — engine decides from the memory budget</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">PLE RAM</div>
+          <div><input class="f ctl-s dis" placeholder="Auto" readonly></div></div>
+        <div class="cap">Auto — engine decides from the memory budget</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Sparse KV RAM</div>
+          <div><input class="f ctl-s dis" placeholder="Auto" readonly></div></div>
+        <div class="cap">Auto — engine decides from the memory budget</div>
+      </div>
+    </div>
+  </div></div>
+</div>
+<div class="note"><b>Model row — the two other states</b> (replaces the free-text Model ID field; same <code>setModel</code> underneath: saves this model's profile, loads the new one's, server restarts).</div>
+<div class="cardrow">
+  <div class="card"><div class="card-title">Model Identity &amp; Input · menu open (example list = installed models)</div>
+    <div class="fitem"><div class="fr"><div class="lb">Model</div>
+      <div style="display:block"><div class="sel ctl-xl"><span>Qwen4 35B A3B GGUF · UD-Q4_K_M</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div style="width:320px;margin-top:4px;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:4px;font-size:13px">
+          <div style="padding:3px 8px;background:var(--primary);color:#fff;border-radius:5px">✓ Qwen4 35B A3B GGUF · UD-Q4_K_M</div>
+          <div style="padding:3px 8px">Qwen3.8 27B · 4bit</div>
+          <div style="padding:3px 8px">Qwen3.8 Flash Next GSQ RCO GGUF · Q2_0</div>
+          <div style="padding:3px 8px">Inkling 2 Mini · 8bit</div>
+          <div style="border-top:1px solid var(--border);margin:4px 0"></div>
+          <div style="padding:3px 8px">Other Hub id…</div>
+        </div></div></div></div>
+  </div>
+  <div class="card"><div class="card-title">Model Identity &amp; Input · Other Hub id…</div>
+    <div class="fitem"><div class="fr"><div class="lb">Model</div>
+      <div><div class="sel ctl-xl"><span>Other Hub id…</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+      <div style="margin:8px 0 0 212px"><input class="f ctl-xl mono" value="org/Some-Model-GGUF:Q4_K_M"></div>
+      <div class="cap tight" style="margin-left:212px">Hub id passed to --model · Return to switch · downloads on first start</div>
+    </div>
+  </div>
+</div>
+<div class="note">While a request is in flight, choosing a model asks first: <i>“Switch to …? Splash is currently decoding an inference request. Switching models will stop the server and discard active work.”</i> — the same alert as the tray and Live.</div>
+</div>
+<div class="section">
+  <div class="section-head"><h2>Settings → Memory</h2></div>
+  <div class="stage-label">Before — shipped screen</div>
+  <img class="shot" src="shots/settings-Memory.png" alt="Settings → Memory (before)">
+  <div class="stage-label">After — new pattern</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="chead"><div class="card-title">Memory Budget</div>
+      <div class="headnote"><b>Qwen4-35B-A3B</b> · Max Speed · measured</div></div>
+      <div class="rb">
+        <span class="m" style="width:44%">model 25.1</span>
+        <span class="ku" style="width:5%"></span>
+        <span class="k" style="width:30%">KV 22.9 · worst 3.1</span>
+        <span class="f" style="width:11%"></span>
+        <span class="c" style="width:10%">GPU limit</span>
+        <span class="mark" style="left:79%"></span>
+      </div>
+      <div class="rbscale">
+        <span style="left:51%">32</span><span style="left:58%">28</span><span style="left:65%">24</span>
+        <span style="left:72%">20</span><span style="left:79%">16</span>
+      </div>
+      <div class="legend">
+        <span><i style="background:rgba(0,0,0,.14)"></i>model 25.1</span>
+        <span><i style="background:rgba(10,132,255,.75)"></i>KV in use now 3.1</span>
+        <span><i style="background:rgba(10,132,255,.55)"></i>KV worst case 3.1</span>
+        <span><i style="background:rgba(10,132,255,.28)"></i>KV room 19.8</span>
+        <span><i style="background:rgba(36,138,61,.35)"></i>free for macOS 16</span>
+        <span><i style="background:rgba(36,138,61,.35);background-image:repeating-linear-gradient(45deg,rgba(0,0,0,.2) 0 2px,transparent 2px 4px)"></i>GPU limit 12.2</span>
+      </div>
+      <div class="mline"><b>Max Memory 48 GiB · keep free 16 GiB</b></div>
+      <div class="mline dim">KV room 3841K tokens · 1920K per lane</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Context Window</div>
+          <div><div class="sel ctl-l"><span>256K</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Window: 262144 tokens</div>
+        <div class="cap">fits in RAM</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Concurrent Requests</div>
+          <div><div class="sel ctl-l"><span>2 lanes</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Parallel engine lanes (--max-concurrent-requests) · default 4</div>
+        <div class="cap">up to 3.1 GiB if 2 × 256K run at once</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">KV Cache Precision</div>
+          <div><div class="sel ctl-l"><span>NVFP4 (4-bit, Qwen4)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">INT8 halves RAM usage · BF16 keeps full precision · NVFP4 is Qwen4-only</div>
+        <div class="cap">6.4 KB/token</div>
+      </div>
+      <div class="cnote"><span class="verdict">Verdict: <b>fits in RAM · 19.8 GiB KV to spare · 16 GiB free for macOS</b></span></div>
+    </div>
+    <div class="card"><div class="card-title">Memory Options</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Recurrent State Format</div>
+          <div><div class="sel ctl-l"><span>FP32 (Default)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">FP32 default · BF16 halves running-request state RAM</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Idle Release</div>
+          <div><div class="sel ctl-s"><span>15m</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Server: 15m</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Free Memory Under Pressure</div>
+          <div><span class="sw on"></span></div></div>
+        <div class="cap">Releases the weights on critical macOS memory pressure (or a warning lasting 60 s) when no request runs · next request reloads them</div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>Settings → Compute</h2></div>
+  <div class="stage-label">Before — shipped screen</div>
+  <img class="shot" src="shots/settings-Compute.png" alt="Settings → Compute (before)">
+  <div class="stage-label">After — new pattern</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Precision &amp; Compute</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Compute Mode</div>
+          <div><div class="sel ctl-l"><span>Balanced</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Balanced · auto activations and verification, compact cache</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Activations</div>
+          <div><div class="sel ctl-l"><span>Default (Server)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">GPU activation precision · Server default chooses per model</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Draft Verification</div>
+          <div><div class="sel ctl-l"><span>Auto (Default)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Auto — a learned budget, faster</div>
+      </div>
+      <div class="hr"></div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">GPU Share</div>
+          <div><div class="sel ctl-l"><span>100 % (No Pacing)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">100 % · no pacing — the engine may use the whole GPU</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Disable Neural Engine</div>
+          <div><span class="sw"></span></div></div>
+        <div class="cap">GPU-only prefill FFN (--disable-ane)</div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>Settings → Storage</h2></div>
+  <div class="stage-label">Before — shipped screen</div>
+  <img class="shot" src="shots/settings-Storage.png" alt="Settings → Storage (before)">
+  <div class="stage-label">After — new pattern</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">SSD Prefix Cache</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Disk Cache Tier</div>
+          <div><div class="sel ctl-l"><span>Auto (Default)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Auto ≈ 20 GiB now · a quarter of free space, up to 32 GiB</div>
+        <div class="cap">20.5 GiB · no KV spill at 2 × 256K, the cache only keeps prefixes ·
+          <span style="color:var(--primary)">Memory →</span></div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Persist Cache Across Restarts</div>
+          <div><span class="sw on"></span></div></div>
+        <div class="cap">Retains conversation prompt prefix cache on SSD across restarts</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Persistent Cache Folder (--cache-dir)</div>
+          <div class="withbtn"><input class="f ctl-l dis" placeholder="Default" readonly>
+            <span class="iconbtn">🗀</span></div></div>
+        <div class="cap">Restart-surviving prompt cache · blank = ~/Library/Caches/Splash/prefix-cache</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Cached States</div>
+          <div><div class="sel ctl-l"><span>INT8 (Compact, Default)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">INT8 default · Exact preserves full recurrent state on reuse</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">PLE File Cache</div>
+          <div><span class="sw"></span></div></div>
+        <div class="cap">Off · streamed PLE rows read uncached</div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>Settings → Network</h2></div>
+  <div class="stage-label">Before — shipped screen</div>
+  <img class="shot" src="shots/settings-Network.png" alt="Settings → Network (before)">
+  <div class="stage-label">After — new pattern</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Network &amp; API Access</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">API Endpoint</div>
+          <div class="withbtn"><input class="f ctl-xl dis mono" value="http://192.168.1.20:9000/v1" readonly>
+            <span class="iconbtn">⧉</span></div></div>
+        <div class="cap">Reachable from your LAN · base URL for clients on other devices</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Port</div>
+          <div><input class="f ctl-s" value="9000"></div></div>
+        <div class="cap">Active on port 9000</div>
+      </div>
+      <div class="hr"></div>
+      <div class="fitem newrow"><span class="newtag">new</span>
+        <div class="fr"><div class="lb">Listen on</div>
+          <div><div class="seg eq" style="width:auto"><span>This Mac only</span><span>LAN IP</span><span class="sel-on">All interfaces</span><span>Custom…</span></div></div></div>
+        <div class="cap">Reachable from your LAN at 192.168.1.20:9000</div>
+        <div class="cap warn">⚠ No API key — every device on the LAN can call this server</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">API Key</div>
+          <div class="withbtn"><input class="f ctl-l dis" placeholder="Optional">
+            <span class="iconbtn">⧉</span></div></div>
+        <div class="cap">Bearer token for client authentication · blank = none</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Allowed Hosts</div></div>
+        <div class="tarea" style="margin-top:-22px"><textarea class="f" rows="3">localhost host.docker.internal mac.local</textarea></div>
+        <div class="cap">Extra Host names a client may use · blank = none</div>
+      </div>
+      <div class="hr"></div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Max Request Size</div>
+          <div><input class="f ctl-m dis" placeholder="128M (Default)"></div></div>
+        <div class="cap">Largest accepted HTTP request body · blank = 128M</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Disable Web UI</div>
+          <div><span class="sw"></span></div></div>
+        <div class="cap">Disable the browser chat interface (--no-webui)</div>
+      </div>
+    </div>
+  </div></div>
+  <div class="note">Design note: "Listen on" replaces the Expose on Network switch + bind scope; same settings underneath (This Mac only = expose off).</div>
+<div class="stage-label">After — the two other states of the same row</div>
+  <div class="cardrow">
+    <div class="card"><div class="card-title">Network &amp; API Access</div>
+      <div class="fitem newrow"><span class="newtag">new</span>
+        <div class="fr"><div class="lb">Listen on</div>
+          <div><div class="seg eq" style="width:auto"><span class="sel-on">This Mac only</span><span>LAN IP</span><span>All interfaces</span><span>Custom…</span></div></div></div>
+        <div class="cap">Only apps on this Mac can connect · 127.0.0.1:9000</div>
+      </div>
+    </div>
+    <div class="card"><div class="card-title">Network &amp; API Access</div>
+      <div class="fitem newrow"><span class="newtag">new</span>
+        <div class="fr"><div class="lb">Listen on</div>
+          <div><div class="seg eq" style="width:auto"><span>This Mac only</span><span>LAN IP</span><span>All interfaces</span><span class="sel-on">Custom…</span></div></div></div>
+        <div class="cap">Bind to a specific address</div>
+        <div style="margin:8px 0 0 212px"><input class="f ctl-xl mono" value="10.0.0.5"></div>
+        <div class="cap tight" style="margin-left:212px">Custom bind address · used instead of the LAN IP</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>Settings → App</h2></div>
+  <div class="stage-label">Before — shipped screen</div>
+  <img class="shot" src="shots/settings-App.png" alt="Settings → App (before)">
+  <div class="stage-label">After — new pattern</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Application &amp; Lifecycle</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Launch at login</div>
+          <div><span class="sw"></span></div></div>
+        <div class="cap">Open SplashControl automatically when you log in</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Start server on launch</div>
+          <div><span class="sw on"></span></div></div>
+        <div class="cap">Run splash serve automatically when SplashControl starts</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Stop server on quit</div>
+          <div><span class="sw on"></span></div></div>
+        <div class="cap">Terminate splash server when SplashControl exits</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Allow Idle Sleep</div>
+          <div><span class="sw on"></span></div></div>
+        <div class="cap">Let the Mac sleep while requests run (--allow-idle-sleep)</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Menu bar token rate</div>
+          <div><span class="sw on"></span></div></div>
+        <div class="cap">Show decode tokens/sec beside the tray icon</div>
+      </div>
+      <div class="hr"></div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Poll Interval</div>
+          <div><div class="seg"><span class="sel-on">1 s</span><span>2 s</span><span>5 s</span></div></div></div>
+        <div class="cap">GET /status query cadence</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Chart Window</div>
+          <div><div class="seg"><span class="sel-on">15 min</span><span>30 min</span><span>1 h</span></div></div></div>
+        <div class="cap">Rolling time window for telemetry charts</div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>Settings → CLI</h2></div>
+  <div class="stage-label">Before — shipped screen</div>
+  <img class="shot" src="shots/settings-CLI.png" alt="Settings → CLI (before)">
+  <div class="stage-label">After — new pattern</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Binary &amp; Launch Command</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Splash Binary</div>
+          <div><input class="f ctl-xl dis" value="/opt/homebrew/bin/splash" readonly></div></div>
+        <div class="cap">Executable path for splash serve · blank = /opt/homebrew/bin/splash</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Extra Serve Args</div></div>
+        <div class="cap">Only flags with no control above · appended verbatim</div>
+        <div class="tarea"><textarea class="f" rows="3">--allowed-origin app://obsidian.md</textarea></div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Environment Variables</div></div>
+        <div class="cap">One KEY=VALUE per line · passed to splash serve only</div>
+        <div class="tarea"><textarea class="f" rows="2" placeholder="HF_HUB_CACHE=/Volumes/Models/huggingface/hub"></textarea></div>
+        <div class="cap">Applies on the next Start Server · HF_HUB_CACHE wins over HF_HOME's hub folder</div>
+      </div>
+      <div class="hr"></div>
+      <div class="titlerow"><div class="card-title" style="margin:0">Launch Command</div>
+        <span class="btn">⧉ Copy Command</span></div>
+      <div class="tarea" style="margin-top:8px"><textarea class="f" rows="4">splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M --port 9000 --host 0.0.0.0 --max-memory 48G --max-context 256K --kv-format nvfp4 --max-concurrent-requests 2 --allowed-host localhost --allowed-host host.docker.internal --allowed-host mac.local --persistent-cache --idle-release 15m --allow-idle-sleep --served-model-name default --announce-served-name --allowed-origin app://obsidian.md</textarea></div>
+    </div>
+  </div></div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>Statistics → Coding</h2></div>
+  <div class="stage-label">Before — shipped screen</div>
+  <img class="shot" src="shots/stats-Coding.png" alt="Statistics → Coding (before)">
+  <div class="stage-label">After — new pattern</div>
+  <div class="window"><div class="winbody">
+    <div class="card">
+      <div style="font-size:17px;font-weight:700">Coding Benchmark <span style="float:right;font-size:11px;color:var(--text2);background:rgba(0,0,0,.05);border-radius:999px;padding:3px 10px">Last: 4/8 · 2026-12-21 10:10:44</span></div>
+      <div style="font-size:12px;color:var(--text2);margin-top:2px">Pass/fail on agentic tasks, through Harbor against the local endpoint.</div>
+    </div>
+    <div class="card"><div class="card-title">Run Setup</div>
+      <div class="cnote" style="margin:0 0 12px">Captions proposed (new)</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Model</div>
+          <div style="display:block"><div class="sel ctl-xl"><span>Qwen4 35B A3B GGUF · UD-Q4_K_M</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">The model under test</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Dataset</div>
+          <div><div class="sel ctl-l"><span>Terminal-Bench quick (8)</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Task suite · quick runs 8 tasks</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Agent</div>
+          <div><div class="sel ctl-m"><span>pi</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Harness that drives the model</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Effort</div>
+          <div><div class="sel ctl-m"><span>high</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">Thinking depth for this run</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Adapter</div>
+          <div><div class="sel ctl-m"><span>None</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4.2 5 1.6 8 4.2M2 5.8 5 8.4 8 5.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+        <div class="cap">This run only · server restored afterwards</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Fresh server</div>
+          <div><span class="sw on"></span></div></div>
+        <div class="cap">Restart and clear the prefix cache before the run</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Tasks per run</div>
+          <div class="withbtn"><input class="f ctl-s dis" value="8" readonly><span class="iconbtn dis">⇅</span></div></div>
+        <div class="cap">Fixed by the quick suite</div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Jobs folder</div>
+          <div><input class="f ctl-xl" value="~/Library/Application Support/SplashControl/harbor-jobs"></div></div>
+        <div class="cap">Where Harbor writes each run's logs and results</div>
+      </div>
+      <div class="cnote" style="margin-top:14px">Estimate ≈ 18 min 56 s · ~2637127 in / 177603 out tokens</div>
+      <div class="cnote" style="margin-top:2px">Docker running · Harbor 0.28.0 · Endpoint 127.0.0.1:9000 answers ·
+        <span style="color:var(--warning)">API key unset</span></div>
+      <div class="cnote" style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end">
+        <span class="btn">🗀 Open jobs folder</span><span class="btn blue">▶ Run 8 Tasks</span></div>
+    </div>
+    <div class="card"><div class="card-title">Saved Runs (3)</div>
+      <div class="sv hd"><span>When</span><span>Model</span><span>Passed</span><span>Median</span><span>Wall</span><span></span></div>
+      <div class="sv"><span>Dec 21 10:10</span><span>Qwen4 35B A3B GGUF · UD-Q4_K_M · effort high · fresh</span><span>4/8</span><span>2 min 22 s</span><span>34 min 8 s</span><span class="end"><a>View</a><a class="del">Delete</a></span></div>
+      <div class="sv"><span>Dec 18 12:52</span><span>Qwen3.8 Flash Next GSQ RCO GGUF · Q2_0 · effort none</span><span>9/10</span><span>1 min 56 s</span><span>24 min 22 s</span><span class="end"><a>View</a><a class="del">Delete</a></span></div>
+      <div class="sv"><span>Dec 17 22:06</span><span>Qwen4 35B A3B GGUF · UD-Q4_K_M · effort none</span><span>7/10</span><span>2 min 27 s</span><span>27 min 18 s</span><span class="end"><a>View</a><a class="del">Delete</a></span></div>
+    </div>
+  </div></div>
+</div>
+<div class="section">
+  <div class="section-head"><h2>Info</h2></div>
+  <div class="stage-label">Before — shipped screen</div>
+  <img class="shot" src="shots/info.png" alt="Info (before)">
+  <div class="stage-label">After — new pattern</div>
+  <div class="window"><div class="winbody">
+    <div class="card"><div class="card-title">Updates</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Splash Control <span style="font-size:11px;font-weight:600;color:var(--success);background:rgba(36,138,61,.14);border-radius:999px;padding:2px 8px;margin-left:6px">Latest</span></div>
+          <div class="ctl-end"><span class="btn">↻ Check for Updates</span></div></div>
+        <div class="cap">v1.34.0 is the latest release</div>
+      </div>
+    </div>
+    <div class="card"><div class="card-title">Runtime Environment</div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Inference engine</div><div style="font-size:13px;color:var(--text)">Splash 1.9.0</div></div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Engine support</div><div style="font-size:13px;color:var(--text)">splash 1.2.0 – 1.9.0</div></div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">API endpoint</div><div style="font-size:13px;color:var(--text)">http://192.168.1.20:9000/v1</div></div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Models</div><div style="font-size:13px;color:var(--text)">7 installed</div></div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Thermal state</div><div style="font-size:13px;color:var(--text)">Nominal</div></div>
+      </div>
+      <div class="fitem">
+        <div class="fr"><div class="lb">Config</div>
+          <div class="ctl-end"><input class="f ctl-xl dis" value="~/Library/Application Support/SplashControl/splash-control-config.json" readonly>
+            <span class="btn">🗀 Reveal in Finder</span></div></div>
+      </div>
+    </div>
+  </div></div>
+</div>
+<div class="section">
+  <div class="section-head"><h2>Rules</h2></div>
+  <div class="rules"><b>The pattern:</b>
+  <ul>
+    <li><b>Two-column grid:</b> fixed 200px label column, 12px gap, then the control column. Controls are
+      LEFT-aligned at the start of the control column; widths use the § 2.15 tokens .s 80 / .m 140 / .l 220 / .xl 320 px.</li>
+    <li><b>Label:</b> 13px semibold, primary ink; the label column may wrap to a second line (no ellipsis).</li>
+    <li><b>Captions</b> are ONE line UNDER the row, starting at the control column; 11px secondary,
+      wraps to the card edge. Status comes FIRST, joined to the explanation with " · "
+      (e.g. "Off · a stop token may end a reply inside thinking"). Only warning / error
+      (orange ⚠ / red) get their own line, below the caption.</li>
+    <li><b>Uniform rhythm:</b> control line 24px; caption margin-top 2px; row gap 10px; a row without a caption
+      keeps its caption slot (empty 14px) so pitch is uniform.</li>
+    <li><b>Buttons:</b> row-attached buttons (folder picker, copy, dice) sit 8px right of their control; card
+      actions (Run 8 Tasks, Open jobs folder, Copy Command, Check for Updates, Reveal in Finder, links) are
+      trailing-aligned in the card's last row or title row.</li>
+    <li><b>Segmented controls and switches</b> sit in the control column. Text areas span the control column only,
+      block display, to the card edge.</li>
+    <li><b>Card-level notes</b> (Network warning, Max Speed fits line) align to the control column.</li>
+  </ul></div>
+  <div class="footnote">Live, Metrics, Logs, Clients, Benchmark, Model History keep their layout.</div>
+</div>
+</body>
+</html>

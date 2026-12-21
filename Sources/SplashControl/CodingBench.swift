@@ -39,8 +39,23 @@ struct CodingBenchRecord: Codable, Equatable {
   /// Effort the run was recorded with. Optional so history files written
   /// before it existed still decode.
   var effort: String? = nil
+  /// LoRA adapter folder and server default effort active during the run.
+  /// Optional so older history files still decode; nil = none / model default.
+  var lora: String? = nil
+  var serverEffort: String? = nil
+  /// True when the run started against a freshly wiped server. Optional so
+  /// older history files still decode; nil = unknown.
+  var freshStart: Bool? = nil
 
   var recordedEffort: String { effort ?? "none" }
+
+  /// "effort X", the server default when the agent sends none, plus the adapter.
+  var contextLabel: String {
+    let shown = recordedEffort == "omitted" ? "server \(serverEffort ?? "default")" : recordedEffort
+    let adapter = lora.map { " · LoRA \(($0 as NSString).lastPathComponent)" } ?? ""
+    let fresh = freshStart == true ? " · fresh" : ""
+    return "effort \(shown)\(adapter)\(fresh)"
+  }
 }
 
 enum CodingBenchParser {

@@ -115,6 +115,9 @@ Record corrections here as one-line rules ("Always use X for Y"), not vague advi
     load a rebuilt UI use **Restart Splash Control** (Developer Tools): it sets
     `keepServerOnQuit`, so the app pid changes but the splash pid does not. If the
     running copy predates that item, announce a restart and choose **Keep Running**.
+  - Never start a UI pattern change without an inventory of every instance mapped to DESIGN.md § 2.6 shapes, all drawn in the approved mockup; never show a half-converted view.
+  - Never end a delegated task on "waiting for build/test": report the current state; save edits before running gates.
+  - Always test pickers/option lists in three states (none, selected-in-list, selected-not-in-list) — `where x != selected` dropped the selection twice.
   - Always `git fetch` and merge `origin/main` into the PR branch immediately before creating a PR, and report the behind/ahead count so the base is checkable, not assumed.
 - *Rotation*: ≤ 10 entries; fold durable rules into their section; periodically delete lines whose removal causes no mistake.
 - *Size budget*: ≤ ~320 lines / ≤ 20 KB (2026 guidance; Codex truncates at 32 KiB). New detail goes to a reference doc.
@@ -214,6 +217,12 @@ Window-targeted; inspect the PNG. A capture settles **appearance** only
 (layout, clipping, spacing); prove **state** (field text, config file, key
 routing) through System Events against the live bundle. No pixel parsing or
 coordinate clicks — see [DESIGN.md](DESIGN.md) § 4.
+
+`SUB=`/`STATE=` navigation runs `make ax-check` first (0 ok · 2 Accessibility
+denied · 3 app not running) and exits 4 on a failed navigation, so a denied
+grant never captures the wrong tab. `STATE=lora-menu|model-menu|lora-catalog`
+opens the named state by element name/role only, captures the menu/sheet's own
+window, then presses Escape; the catalog sheet's Close button is the fallback.
 
 ### Layout safety rules
 

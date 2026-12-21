@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Network exposure toggle · mockup v2</title>
+<style>
+  :root {
+    --primary: #0A84FF; --secondary: #5E5CE6; --success: #30D158;
+    --warning: #FF9F0A; --danger: #FF453A;
+    --bg: #1c1c1e; --card: #2c2c2e; --tile: #3a3a3c;
+    --text: #f5f5f7; --text2: #98989d; --text3: #6c6c70;
+    --border: rgba(255,255,255,0.08); --hair: rgba(255,255,255,0.06);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text);
+    font: 13px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 32px; width: 1080px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+  .sub { color: var(--text2); margin-bottom: 24px; }
+  code { font-family: ui-monospace, "SF Mono", monospace; font-size: 11.5px; }
+  .concept { background: rgba(10,132,255,.08); border: 1px solid rgba(10,132,255,.35);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; font-size: 13px; }
+  .concept b { color: var(--primary); }
+  .concept ul { margin: 8px 0 0 16px; } .concept li { margin-top: 4px; color: var(--text2); }
+  .concept li b { color: var(--text); }
+  .recommend { background: rgba(48,209,88,.07); border: 1px solid rgba(48,209,88,.3);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 28px; font-size: 13px; }
+  .recommend .kicker { font-size: 10px; font-weight: 700; letter-spacing: .08em;
+    color: var(--success); text-transform: uppercase; margin-bottom: 6px; }
+  .recommend p { color: var(--text2); } .recommend b { color: var(--text); }
+  .section { margin-bottom: 40px; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+  .section-head h2 { font-size: 16px; }
+  .note { color: var(--text2); font-size: 12px; margin-bottom: 14px; max-width: 920px; }
+  .note b { color: var(--text); }
+  .tag { font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 2px 8px;
+    border-radius: 999px; text-transform: uppercase; }
+  .tag.new { background: rgba(10,132,255,.15); color: var(--primary); }
+  .tag.warn { background: rgba(255,159,10,.15); color: var(--warning); }
+  .tag.same { background: rgba(255,255,255,.08); color: var(--text2); }
+  .window { background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; }
+  .titlebar { display: flex; align-items: center; gap: 8px; padding: 10px 16px;
+    border-bottom: 1px solid var(--border); }
+  .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .titlebar .t { color: var(--text2); font-size: 12px; margin-left: 8px; }
+  .tabs { display: flex; gap: 4px; padding: 10px 16px 0; }
+  .tab { font-size: 11.5px; color: var(--text2); padding: 5px 10px; border-radius: 6px 6px 0 0; }
+  .tab.on { background: var(--card); color: var(--text); box-shadow: inset 0 1px 0 var(--hair); }
+  .winbody { background: var(--card); padding: 16px; border-top: 1px solid var(--hair); }
+  .card { background: rgba(255,255,255,.03); border: 1px solid var(--hair);
+    border-radius: 12px; padding: 12px 14px; }
+  .card-title { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--text2);
+    text-transform: uppercase; margin-bottom: 10px; }
+  .row { display: grid; grid-template-columns: 130px 1fr; gap: 12px; align-items: center;
+    padding: 6px 0; }
+  .row .lb { font-weight: 500; font-size: 12.5px; }
+  .row .lb small { display: block; font-weight: 400; color: var(--text2); font-size: 11px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.04);
+    border: 1px solid var(--hair); border-radius: 8px; padding: 3px 8px; }
+  .pill .mono { font-family: ui-monospace, "SF Mono", monospace; font-size: 12px;
+    color: var(--primary); }
+  .pill button { border: 0; background: none; color: var(--text2); font-size: 11px; cursor: pointer; }
+  .pill button.done { color: var(--success); }
+  input.f { background: var(--tile); border: 1px solid var(--hair); border-radius: 8px;
+    color: var(--text); font-size: 12px; padding: 4px 8px; }
+  input.f:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+  textarea.f { width: 100%; height: 46px; background: var(--tile); border: 1px solid var(--hair);
+    border-radius: 8px; color: var(--text2); font-size: 11px; padding: 6px 8px; resize: none; }
+  .combo { display: inline-flex; align-items: center; gap: 6px; width: 220px;
+    background: var(--tile); border: 1px solid var(--hair); border-radius: 8px; padding: 0 8px; }
+  .combo input { flex: 1; min-width: 0; background: none; border: 0; outline: 0;
+    color: var(--text); font-size: 12px; padding: 5px 0; }
+  .combo button { border: 0; background: none; color: var(--text2); cursor: pointer; font-size: 13px; }
+  .divider { border-top: 1px solid var(--hair); margin: 10px 0; }
+  .togglerow { display: flex; align-items: center; gap: 10px; }
+  .sw { position: relative; width: 38px; height: 22px; margin-left: auto; flex: 0 0 38px; }
+  .sw input { opacity: 0; width: 0; height: 0; }
+  .track { position: absolute; inset: 0; border-radius: 999px; background: rgba(120,120,128,.32);
+    cursor: pointer; transition: .15s; }
+  .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+    border-radius: 50%; background: #fff; transition: .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+  .sw input:checked + .track { background: var(--success); }
+  .sw input:checked + .track::after { left: 18px; }
+  .sw input:disabled + .track { opacity: .4; cursor: not-allowed; }
+  .newbox { border: 1.5px dashed rgba(10,132,255,.55); border-radius: 10px; padding: 10px 12px;
+    position: relative; margin-top: 10px; }
+  .newbox > .badge { position: absolute; top: -9px; left: 10px; background: var(--bg);
+    padding: 0 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    color: var(--primary); text-transform: uppercase; }
+  .cond { margin-top: 10px; display: none; flex-direction: column; gap: 8px; }
+  .cond.on { display: flex; }
+  .seg3 { display: flex; width: fit-content; background: var(--tile); border-radius: 8px; padding: 2px; }
+  .seg3 button { border: 0; background: none; color: var(--text2); font-size: 11.5px;
+    padding: 4px 12px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  .seg3 button.sel { background: rgba(255,255,255,.14); color: var(--text); }
+  .verdict { background: rgba(255,255,255,.03); border: 1px solid var(--hair); border-radius: 8px;
+    padding: 8px 10px; font-size: 12px; }
+  .verdict.warn b { color: var(--warning); }
+  .verdict.bad b { color: var(--danger); }
+  .cost { color: var(--text3); font-size: 11px; }
+  .cost b { color: var(--warning); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  .alts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .alt { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 14px; }
+  .alt h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; display: flex; gap: 8px;
+    align-items: center; }
+  .alt p { font-size: 12px; color: var(--text2); margin-bottom: 8px; }
+  .alt ul { margin-left: 16px; font-size: 12px; color: var(--text2); }
+  .alt li { margin-top: 3px; }
+  .alt .pick { margin-top: 8px; font-size: 11px; color: var(--text3); }
+  .alt .pick b { color: var(--success); }
+  .footnote { color: var(--text3); font-size: 11px; margin-top: 10px; max-width: 940px; }
+</style>
+</head>
+<body>
+<h1>Network exposure · Settings → Network</h1>
+<div class="sub">v2 mockup — proposed, not in the app. Dark theme, DESIGN.md v1.3.0 tokens; new elements dashed + badged; existing rows untouched. Placeholder address is generic: the resolved value is this Mac's own LAN address.</div>
+
+<div class="concept"><b>Why-chain (need):</b>
+<ul>
+<li><b>1.</b> Expose the server on the LAN? → another device must call the model endpoint.</li>
+<li><b>2.</b> Not by hand-editing config? → the app rewrites <code>splash-control-config.json</code> atomically (Config.swift:582); hand edits get clobbered and there is no UI.</li>
+<li><b>3.</b> Why no UI today? → trust model is single-user loopback: the endpoint row and the client hardcode <code>127.0.0.1</code> (SettingsView.swift:1029, SplashClient.swift:29); bind host is not a config field.</li>
+<li><b>4.</b> Why does exposure feel risky? → a LAN client is an unauthenticated caller. <code>apiKey</code> already travels as <code>SPLASH_API_KEY</code> (SplashProcess.swift:530), so the key is the whole barrier between “exposed” and “open”.</li>
+<li><b>5. Root job:</b> delegate serving to other devices <b>safely</b>, without hand-editing config.</li>
+</ul>
+<b>Primitive:</b> reachability scope — bind host (loopback · LAN IP · all IPv4 · custom) as a property of the
+existing endpoint identity (port + allowedHost + apiKey). The toggle is “scope ≠ loopback”; nothing new is invented.</div>
+
+<div class="recommend"><div class="kicker">Recommendation</div>
+<p><b>Toggle + 3-way bind picker, with the toggle locked until an API key exists.</b> Warning-only was the
+first draft; it ships the dangerous state (a LAN-reachable server with no auth) and asks the user to fix it
+afterwards. Locking costs one disabled control and one inline reason, and makes the unsafe combination
+unrepresentable. The picker defaults to <b>this Mac's LAN IP</b> (narrowest bind that works), not 0.0.0.0.
+Incremental: two config fields (<code>exposeOnNetwork</code>, <code>bindScope</code>), one serve-arg branch,
+one UI block. No rewrite.</p></div>
+
+<div class="grid2">
+<div class="section">
+  <div class="section-head"><h2>Today (off)</h2></div>
+  <div class="note">Loopback only. Reachability from another machine: <b>connection refused</b> (measured). The endpoint row is the app's own URL and stays loopback when off.</div>
+  <div class="window">
+    <div class="titlebar"><span class="dot" style="background:#FF5F57"></span><span class="dot" style="background:#FEBC2E"></span><span class="dot" style="background:#28C840"></span><span class="t">Splash Control · Settings</span></div>
+    <div class="tabs"><span class="tab">Model</span><span class="tab">Memory</span><span class="tab">Compute</span><span class="tab">Storage</span><span class="tab on">Network</span><span class="tab">App</span><span class="tab">CLI</span></div>
+    <div class="winbody">
+      <div class="card"><div class="card-title">Network &amp; API access</div>
+        <div class="row"><div class="lb">API Endpoint<small>This Mac only</small></div>
+          <div><span class="pill"><span class="mono">http://127.0.0.1:9000/v1</span><button>Copy</button></span></div></div>
+        <div class="row"><div class="lb">Port<small>HTTP port splash listens on</small></div>
+          <div><input class="f" style="width:80px" value="9000"></div></div>
+        <div class="row"><div class="lb">Max Request Size<small>Largest accepted HTTP request body</small></div>
+          <div><input class="f" style="width:80px" placeholder="128M"></div></div>
+        <div class="row"><div class="lb">API Key<small>Bearer token · blank = none</small></div>
+          <div><span class="combo"><input placeholder="Optional"><button title="Generate API key">&#9861;</button></span></div></div>
+        <div class="row"><div class="lb">Allowed Hosts<small>Extra Host header names</small></div>
+          <div><textarea class="f">localhost</textarea></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>Proposed (interactive)</h2><span class="tag new">new</span></div>
+  <div class="note">Type a key to unlock the toggle; the endpoint row follows the bind. States shown: locked (no key), exposed on the LAN IP, and the fallback when the saved address is gone.</div>
+  <div class="window">
+    <div class="titlebar"><span class="dot" style="background:#FF5F57"></span><span class="dot" style="background:#FEBC2E"></span><span class="dot" style="background:#28C840"></span><span class="t">Splash Control · Settings</span></div>
+    <div class="tabs"><span class="tab">Model</span><span class="tab">Memory</span><span class="tab">Compute</span><span class="tab">Storage</span><span class="tab on">Network</span><span class="tab">App</span><span class="tab">CLI</span></div>
+    <div class="winbody">
+      <div class="card"><div class="card-title">Network &amp; API access</div>
+        <div class="row"><div class="lb">API Endpoint<small id="epsub">This Mac only</small></div>
+          <div><span class="pill"><span class="mono" id="ep">http://127.0.0.1:9000/v1</span><button onclick="cp(this)">Copy</button></span></div></div>
+        <div class="row"><div class="lb">Port<small>HTTP port splash listens on</small></div>
+          <div><input class="f" style="width:80px" value="9000"></div></div>
+        <div class="row"><div class="lb">Max Request Size<small>Largest accepted HTTP request body</small></div>
+          <div><input class="f" style="width:80px" placeholder="128M"></div></div>
+        <div class="row"><div class="lb">API Key<small>Bearer token · required to expose</small></div>
+          <div><span class="combo"><input id="key" placeholder="Required when exposed" oninput="sync()"><button title="Generate API key">&#9861;</button></span></div></div>
+        <div class="row"><div class="lb">Allowed Hosts<small>Extra Host header names</small></div>
+          <div><textarea class="f">localhost 10.0.0.5</textarea></div></div>
+        <div class="divider"></div>
+        <div class="newbox"><span class="badge">new</span>
+          <div class="togglerow"><div class="lb">Expose on network<small id="exsub">Other devices on your LAN can reach this server</small></div>
+            <span class="sw"><input type="checkbox" id="ex" onchange="sync()"><span class="track" onclick="document.getElementById('ex').click()"></span></span></div>
+          <div class="verdict warn" id="lock" style="margin-top:10px">
+            <b>Locked</b> — set an API key above. An exposed server without one answers any device on the LAN, with no way to tell callers apart.</div>
+          <div class="cond" id="cond">
+            <div class="seg3" id="seg">
+              <button class="sel" data-b="lan">This Mac&rsquo;s LAN IP</button>
+              <button data-b="all">All interfaces (IPv4)</button>
+              <button data-b="custom">Custom&hellip;</button>
+            </div>
+            <input class="f" id="cus" style="width:220px; display:none" placeholder="A second address on this Mac">
+            <div class="cost" id="scopeNote">Binds <code>--host 10.0.0.5</code>: one interface, reachable from your LAN only. The address is looked up when the server starts, never typed by hand.</div>
+            <div><span class="pill"><span class="mono" id="lan">http://10.0.0.5:9000/v1</span><button onclick="cp(this)">Copy</button></span>
+              <span class="cost">· takes effect on the next server start</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>State C · the saved address is gone</h2><span class="tag warn">must not crash-loop</span></div>
+  <div class="note">A LAN address is a lease, not a constant. If the resolved address is no longer on any interface, binding it is an exit-2 startup failure — the tray would restart the server into the same failure forever. The feature falls back to loopback and says so; the stored choice survives, so the next start with a valid address exposes again.</div>
+  <div class="window">
+    <div class="winbody">
+      <div class="card"><div class="card-title">Network &amp; API access</div>
+        <div class="newbox"><span class="badge">new</span>
+          <div class="togglerow"><div class="lb">Expose on network<small>On · saved address missing</small></div>
+            <span class="sw"><input type="checkbox" checked disabled><span class="track"></span></span></div>
+          <div class="verdict bad" style="margin-top:10px">
+            <b>Not exposed</b> — the saved LAN address is no longer on this Mac (network changed).
+            Running on <code>127.0.0.1</code> instead. Pick a current address to expose again.</div>
+          <div class="cost">The stored scope is kept, so a network that hands the same address back restores exposure without a second edit.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-head"><h2>Decisions the mockup answers</h2></div>
+  <div class="alts">
+    <div class="alt">
+      <h3>1 · No key while exposed</h3>
+      <p><b>Lock the toggle</b> until a key exists — shown above. The unsafe combination cannot be saved, so nothing on the LAN is ever anonymous by accident.</p>
+      <ul><li>One disabled control, one inline reason.</li><li>No second confirmation dialog to click through.</li></ul>
+      <div class="pick"><b>Recommended.</b> Warn-only is the fallback if a key-free trusted-LAN setup must stay possible.</div>
+    </div>
+    <div class="alt">
+      <h3>2 · Default bind scope</h3>
+      <p><b>This Mac's LAN IP</b>, discovered at launch. All-interfaces (<code>0.0.0.0</code>) is a pick, not the default: it also listens on VPN, Docker and any other interface.</p>
+      <ul><li>IPv4 only — the flag cannot bind IPv6.</li><li>Custom covers a second NIC or a fixed address on purpose.</li></ul>
+      <div class="pick"><b>Recommended.</b> LAN-IP default costs one <code>getifaddrs</code> lookup.</div>
+    </div>
+    <div class="alt">
+      <h3>3 · Allowed Hosts</h3>
+      <p><b>No auto-add, no question.</b> <code>--host</code> help: clients may use "an IP address, localhost or a name given with <code>--allowed-host</code>" — an IP Host header is accepted already. The field stays for <i>names</i> only.</p>
+      <ul><li>Adding the IP to the list would duplicate a rule the server already has.</li><li>Names (<code>mymac.local</code>) still need a manual entry, as today.</li></ul>
+      <div class="pick"><b>Settled by upstream help text,</b> not by preference.</div>
+    </div>
+    <div class="alt">
+      <h3>4 · Endpoint row</h3>
+      <p><b>It follows the bind.</b> Off → <code>127.0.0.1</code> labelled “This Mac only”. On → the LAN URL, which is what a client on another device must copy.</p>
+      <ul><li>One endpoint, one answer.</li><li>The local app client keeps using loopback internally regardless.</li></ul>
+      <div class="pick"><b>Recommended.</b> A second pill inside the toggle was the earlier draft; it gave one endpoint two URLs.</div>
+    </div>
+  </div>
+</div>
+
+<div class="footnote">Cost of the whole feature: <code>exposeOnNetwork: Bool</code> + <code>bindScope: String</code> (lan | all | custom) + optional <code>bindHost</code>, one <code>--host</code> branch in <code>buildLaunchArgs</code>, one restart hint, one Settings block, and the missing-address fallback. No new SPM dependency, no new tab. Repro of today's failure: a listener bound to <code>127.0.0.1</code> refuses off-box connections regardless of firewall.</div>
+
+<script>
+function sync() {
+  var key = document.getElementById("key").value.trim();
+  var unlocked = key.length > 0;
+  var ex = document.getElementById("ex");
+  ex.disabled = !unlocked;
+  if (!unlocked) ex.checked = false;
+  document.getElementById("lock").style.display = unlocked ? "none" : "";
+  document.getElementById("exsub").textContent = unlocked
+    ? "Other devices on your LAN can reach this server"
+    : "Set an API key first";
+  document.getElementById("cond").classList.toggle("on", unlocked && ex.checked);
+  var on = unlocked && ex.checked;
+  var host = on ? lanHost() : "127.0.0.1";
+  document.getElementById("ep").textContent = "http://" + host + ":9000/v1";
+  document.getElementById("epsub").textContent = on ? "Reachable from your LAN" : "This Mac only";
+}
+var bind = "lan";
+function lanHost() {
+  return bind === "custom"
+    ? (document.getElementById("cus").value.trim() || "10.0.0.5")
+    : "10.0.0.5";
+}
+function lan() {
+  document.getElementById("lan").textContent = "http://" + lanHost() + ":9000/v1";
+  document.getElementById("scopeNote").innerHTML = bind === "all"
+    ? "Binds <code>--host 0.0.0.0</code>: every IPv4 interface, including VPN and Docker bridges."
+    : bind === "custom"
+      ? "Binds <code>--host</code> to the address you type: use it for a second NIC or a fixed address."
+      : "Binds <code>--host 10.0.0.5</code>: one interface, reachable from your LAN only. The address is looked up when the server starts, never typed by hand.";
+  sync();
+}
+document.getElementById("seg").addEventListener("click", function (e) {
+  var b = e.target.closest("button"); if (!b) return;
+  bind = b.dataset.b;
+  Array.prototype.forEach.call(e.currentTarget.children, function (x) { x.classList.toggle("sel", x === b); });
+  document.getElementById("cus").style.display = bind === "custom" ? "" : "none";
+  lan();
+});
+document.getElementById("cus").addEventListener("input", lan);
+function cp(btn) {
+  navigator.clipboard.writeText(document.getElementById("ep").textContent);
+  btn.textContent = "Copied"; btn.classList.add("done");
+  setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1500);
+}
+sync();
+</script>
+</body>
+</html>

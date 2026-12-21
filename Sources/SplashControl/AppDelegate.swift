@@ -76,6 +76,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     process = SplashProcess(config: config.config)
     bench = BenchmarkEngine(config: config, process: process, stats: stats, history: modelStats)
 
+    // The bench Adapter pick is a temporary server override (run-only). Once
+    // a run leaves .running — finished, failed or cancelled — drop it and
+    // restart the server back to its everyday config.
+    codingBench.$phase
+      .receive(on: RunLoop.main)
+      .sink { [weak self] phase in
+        guard let self, let process = self.process else { return }
+        if case .running = phase { return }
+        // A quitting app (stopForQuit sets .idle) must not start a restart it
+        // cannot finish: the server keeps the override until the next restart.
+        guard process.benchLoRAOverrideActive, !self.terminating else { return }
+        process.benchLoRAOverrideActive = false
+        process.benchLoRAOverride = nil
+        SplashLog.shared.log("bench_lora_restore")
+        let serving = self.stats.latest?.instance?.model
+        Task { await process.hardRestart(serving: serving, force: true) }
+      }
+      .store(in: &cancellables)
+
     tray = TrayController(
       process: process,
       stats: stats,
@@ -108,32 +127,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The pickers scan the app's own environment, which a GUI launch
         // inherits from launchd — not the `HF_*` lines configured here.
         self.applyHubCacheRoot(cfg)
-        let spawnFlags = CacheSpawnFlags(cfg)
-        let spawnFlagsChanged = spawnFlags != self.lastRestartedCache
-        if cfg.model != self.lastModel || spawnFlagsChanged {
-          let modelChanged = cfg.model != self.lastModel
-          self.lastModel = cfg.model
-          self.lastRestartedCache = spawnFlags
-          // A different model needs a fresh engine; a spawn-flag change
-          // needs a restart too: `splash serve` reads the cache flags only
-          // at spawn, so without it the next launch adopts the running
-          // server's argv and the setting is gone.
-          switch self.process.state {
-          case .running, .starting:
-            if !modelChanged {
-              SplashLog.shared.log(
-                "cache_flags_change restart persistent=\(cfg.persistentCache) "
-                  + "disk=\(cfg.maxCacheDisk ?? "auto") dir=\(cfg.cacheDir ?? "default")")
+        let modelChanged = cfg.model != self.lastModel
+        if modelChanged {
+          let spawnFlags = CacheSpawnFlags(cfg)
+          if self.config.deferRestart {
+            // A Model pick in Settings is a *pending* change (docs/mockups/
+            // restart-bar.html Rules): the restart bar is the only way to apply
+            // it. Record the new model so the next pick compares against what is
+            // running, and skip the restart. Cache flags are deliberately NOT
+            // recorded: a pending cache change stays in the bar until a restart
+            // actually spawns it.
+            self.config.deferRestart = false
+            self.lastModel = cfg.model
+          } else {
+            self.lastModel = cfg.model
+            // A different model needs a fresh engine. A cache spawn-flag change
+            // on its own no longer restarts: it is a pending change in the
+            // restart bar, applied by the next restart or start.
+            switch self.process.state {
+            case .running, .starting:
+              if spawnFlags != self.lastRestartedCache {
+                SplashLog.shared.log(
+                  "cache_flags_change restart persistent=\(cfg.persistentCache) "
+                    + "disk=\(cfg.maxCacheDisk ?? "auto") dir=\(cfg.cacheDir ?? "default")")
+              }
+              // This spawn is the one that honours the flags: record them as
+              // running now.
+              self.lastRestartedCache = spawnFlags
+              // `serving` so an intentional switch is logged as such;
+              // `force: true` because this is the user's explicit choice.
+              // A restart is async now (graceful SIGTERM first), so it
+              // cannot run inside this synchronous Combine sink.
+              let serving = self.stats.latest?.instance?.model
+              Task { [weak self] in
+                await self?.process.hardRestart(serving: serving, force: true)
+              }
+            default:
+              // Nothing is running to restart; the next spawn reads these flags.
+              self.lastRestartedCache = spawnFlags
             }
-            // `serving` so an intentional switch is logged as such;
-            // `force: true` because this is the user's explicit choice.
-            // A restart is async now (graceful SIGTERM first), so it
-            // cannot run inside this synchronous Combine sink.
-            let serving = self.stats.latest?.instance?.model
-            Task { [weak self] in
-              await self?.process.hardRestart(serving: serving, force: true)
-            }
-          default: break
           }
         }
         self.applyLoginItem(cfg.startOnLogin)
@@ -234,15 +266,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private var cancellables = Set<AnyCancellable>()
   private var lastModel: String = ""
-  /// Spawn-read cache fields as last seen by the sink. Seeded before the
-  /// sink subscribes and re-seeded by syncConfigFromAdoptedServer before it
-  /// publishes, so launch and adoption never read as a cache change.
+  /// Spawn-read cache flags as last *spawned*. Seeded before the sink
+  /// subscribes and re-seeded by syncConfigFromAdoptedServer before it
+  /// publishes, so launch and adoption never read as a cache change; updated
+  /// only when a restart or a start actually runs, so a cache edit stays
+  /// pending in the restart bar until something applies it.
   private var lastRestartedCache = CacheSpawnFlags(SplashConfig())
   /// True only for the instance that passed the single-instance check; gates
   /// every stats.json read and write.
   private var ownsHistory = false
   /// User chose "Keep Running" in the quit confirm; set only per quit.
   private var keepServerOnQuit = false
+  /// Set once applicationShouldTerminate runs; gates the bench LoRA restore.
+  private var terminating = false
 
   func applicationWillTerminate(_ notification: Notification) {
     pollTask?.cancel()
@@ -261,6 +297,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// `SPLASH_SKIP_QUIT_CONFIRM -bool true`. Server stopping is independent.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     pollTask?.cancel()
+    terminating = true
+    // An update relaunch is a UI restart: keep the server and never ask. The
+    // swap helper gives up after 30 s, so a pending dialog aborted the update.
+    if case .readyToRestart = UpdateManager.shared.state { keepServerOnQuit = true }
     let stoppingBench = codingBench.hasActiveRun
     if let process {
       if config.config.stopOnQuit, !keepServerOnQuit, !Self.skipQuitConfirmation, serverLive {

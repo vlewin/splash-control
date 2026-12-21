@@ -5,7 +5,44 @@ DEST="${1:-/tmp/splash_dashboard.png}"
 TAB="${2:-}"    # optional: 1/live, 2/metrics, 3/stats, 4/logs, 5/clients, 6/settings, 7/info
 SUB="${3:-}"    # optional sub-tab title, e.g. Benchmark (Statistics) or Memory (Settings) — persisted @AppStorage
 CARD="${4:-}"   # optional: crop to one Settings card() by slug, e.g. memory-concurrency
+STATE="${5:-}"  # optional named UI state: lora-menu, model-menu, lora-catalog
 FRAMES=/tmp/splash-card-frames.json
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# SUB/STATE navigation drives the app through System Events: prove the
+# permission first so a denied grant fails here instead of capturing the
+# wrong tab (ax-check: 0 ok · 2 denied · 3 app not running).
+if [ -n "$SUB" ] || [ -n "$STATE" ]; then
+    "$DIR/ax-check.sh" || exit $?
+fi
+
+# With SUB/STATE given, a failed System Events navigation is an error, never
+# a silent capture of whatever tab happens to be open.
+strict_nav=0
+if [ -n "$SUB" ] || [ -n "$STATE" ]; then
+    strict_nav=1
+fi
+nav_strict() {
+    if [ "$strict_nav" = 1 ]; then
+        echo "screenshot: navigation failed (System Events error) — Accessibility or window layout changed" >&2
+        exit 4
+    fi
+}
+
+# Window ids owned by the app, one per line: a menu or sheet opens as its own
+# window, so STATE captures diff this list before/after.
+app_window_ids() {
+    swift -e '
+import CoreGraphics
+if let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+    for w in list {
+        let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+        let wid = w[kCGWindowNumber as String] as? Int ?? 0
+        if owner.contains("Splash") && wid > 0 { print(wid) }
+    }
+}
+'
+}
 if [ -n "$SUB" ]; then
     # @AppStorage stores the title-case raw values ("Memory", "CLI", "Model History").
     SUB="$(printf '%s' "$SUB" | awk '{
@@ -26,8 +63,6 @@ if [ -n "$CARD" ]; then
     defaults write com.vlewin.splash-control card_frames_debug -bool true
     rm -f "$FRAMES"
 fi
-
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Normal launches must open on Live: drop the hook keys whatever the capture does.
 trap 'defaults delete com.vlewin.splash-control dashboard_tab 2>/dev/null || true
@@ -59,7 +94,7 @@ if [ -n "$TAB" ]; then
     defaults write com.vlewin.splash-control dashboard_tab -int "$TAB_VAL"
     if "$DIR/reload-ui.sh" >/dev/null 2>&1; then
         # Fresh instance, no window yet: open the dashboard, nothing else.
-        osascript << 'APPLESCRIPT' >/dev/null 2>&1 || true
+        osascript << 'APPLESCRIPT' >/dev/null 2>&1 || nav_strict
 tell application "System Events"
     if exists (process "SplashControl") then
         tell process "SplashControl"
@@ -76,8 +111,9 @@ APPLESCRIPT
         # reload-ui failed (Accessibility?): fall back to the toolbar click.
         echo "screenshot: reload-ui failed; falling back to toolbar click" >&2
         defaults delete com.vlewin.splash-control dashboard_tab 2>/dev/null || true
-        # Accessibility may be denied; the capture still works on the current tab.
-        osascript << APPLESCRIPT >/dev/null 2>&1 || true
+        # Under SUB/STATE the grant is proven (ax-check above); a failed
+        # navigation must not degrade into a capture of the wrong tab.
+        osascript << APPLESCRIPT >/dev/null 2>&1 || nav_strict
 tell application "System Events"
     if exists (process "SplashControl") then
         tell process "SplashControl"
@@ -92,6 +128,8 @@ tell application "System Events"
                         click radio button $TAB_IDX of radio group 1 of group 1 of toolbar 1
                     else if exists (radio button $TAB_IDX of radio group 1 of group 1) then
                         click radio button $TAB_IDX of radio group 1 of group 1
+                    else
+                        error "toolbar radio button $TAB_IDX not found"
                     end if
                 end tell
             end if
@@ -106,6 +144,123 @@ APPLESCRIPT
     # 1.5 s also lets the async preflight probe (~1 s) paint green instead of
     # capturing the coding setup card with every indicator still red.
     sleep 1.5
+fi
+
+# 1b. Named UI states (STATE=): open by element name/role only, never
+# coordinates. A menu or sheet renders in its own window, so capture that new
+# window (diffed from the list before opening), then Escape back out. Escape
+# closes the menus; the catalog sheet has no cancel action, so the name-based
+# Close button is the fallback.
+if [ -n "$STATE" ]; then
+    before=$(app_window_ids)
+    case "$STATE" in
+        lora-menu|model-menu)
+            if [ "$STATE" = model-menu ]; then
+                STATE_LABEL="Model"
+            else
+                STATE_LABEL="LoRA Adapter"
+            fi
+            osascript << APPLESCRIPT >/dev/null 2>&1 || { echo "screenshot: STATE '$STATE' — the '$STATE_LABEL' pop-up was not found (System Events)" >&2; exit 4; }
+on flatten(el, lst)
+    tell application "System Events"
+        repeat with c in (UI elements of el)
+            set end of lst to c
+            set lst to my flatten(c, lst)
+        end repeat
+    end tell
+    return lst
+end flatten
+
+tell application "System Events"
+    tell process "SplashControl"
+        set frontmost to true
+        if not (exists window "Splash") then error "no Splash window"
+        set flat to my flatten(window "Splash", {})
+        set labelIdx to 0
+        repeat with i from 1 to count of flat
+            set e to item i of flat
+            set v to ""
+            try
+                set v to (value of e) as text
+            end try
+            if (role of e is "AXStaticText") and (v is "$STATE_LABEL") then
+                set labelIdx to i
+                exit repeat
+            end if
+        end repeat
+        if labelIdx is 0 then error "label '$STATE_LABEL' not found"
+        -- First pop-up/menu button in document order after the label is the row's SelectField.
+        repeat with i from (labelIdx + 1) to (count of flat)
+            set e to item i of flat
+            if role of e is "AXMenuButton" or role of e is "AXPopUpButton" then
+                click e
+                return
+            end if
+        end repeat
+        error "no pop-up button after '$STATE_LABEL'"
+    end tell
+end tell
+APPLESCRIPT
+            ;;
+        lora-catalog)
+            osascript << 'APPLESCRIPT' >/dev/null 2>&1 || { echo "screenshot: STATE 'lora-catalog' — the 'Harness adapters…' link was not found (System Events)" >&2; exit 4; }
+on flatten(el, lst)
+    tell application "System Events"
+        repeat with c in (UI elements of el)
+            set end of lst to c
+            set lst to my flatten(c, lst)
+        end repeat
+    end tell
+    return lst
+end flatten
+
+tell application "System Events"
+    tell process "SplashControl"
+        set frontmost to true
+        if not (exists window "Splash") then error "no Splash window"
+        set flat to my flatten(window "Splash", {})
+        repeat with e in flat
+            set d to ""
+            try
+                set d to (description of e) as text
+            end try
+            if (role of e is "AXLink") and (d contains "Harness adapters") then
+                click e
+                return
+            end if
+        end repeat
+        error "'Harness adapters…' link not found"
+    end tell
+end tell
+APPLESCRIPT
+            # The link is a SwiftUI markdown link: its AXLink exposes no
+            # Accessibility action, so the click may silently do nothing.
+            sleep 0.6
+            sheet_open=$(osascript -e 'tell application "System Events" to tell process "SplashControl" to return (exists sheet 1 of window "Splash") as text' || true)
+            if [ "$sheet_open" != true ]; then
+                echo "screenshot: STATE 'lora-catalog' — clicked the 'Harness adapters…' link but the sheet did not open (the link exposes no Accessibility action)" >&2
+                exit 4
+            fi
+            ;;
+        *)
+            echo "screenshot: unknown STATE '$STATE' (lora-menu, model-menu, lora-catalog)" >&2
+            exit 4
+            ;;
+    esac
+    sleep 0.6
+    after=$(app_window_ids)
+    NEW=$(comm -13 <(printf '%s\n' "$before" | sort) <(printf '%s\n' "$after" | sort) | head -1)
+    if [ -z "$NEW" ]; then
+        echo "screenshot: STATE '$STATE' opened no new window" >&2
+        exit 4
+    fi
+    screencapture -l "$NEW" -o "$DEST"
+    osascript -e 'tell application "System Events" to key code 53' >/dev/null 2>&1 || true
+    osascript -e 'tell application "System Events" to tell process "SplashControl"' \
+        -e 'if exists (sheet 1 of window "Splash") then click button "Close" of sheet 1 of window "Splash"' \
+        -e 'end tell' >/dev/null 2>&1 || true
+    echo "Captured Splash $STATE (window ID $NEW) to $DEST"
+    exit 0
 fi
 
 # 2. Get Window ID

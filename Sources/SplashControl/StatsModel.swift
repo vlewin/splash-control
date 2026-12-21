@@ -728,6 +728,10 @@ final class StatsModel: ObservableObject {
   /// The limit the server enforces — the denominator for the KV-pool gauge.
   var contextCap: Int? { latest?.maximumContextTokens }
 
+  /// Tokens the KV pool can hold at the planned budget (splash 1.8+). The
+  /// pool's own ceiling: `contextCap` bounds what one request may hold.
+  var kvCapacityTokens: Int? { latest?.memoryPlan?.budget?.kvCapacityTokens }
+
   /// True when splash 1.2.0+ has paged the model weights out and is holding
   /// only the small always-resident buffers.
   ///

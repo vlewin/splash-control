@@ -168,21 +168,68 @@ and the switcher:
   18×18 pt bounding frame.
 - **Ephemeral feedback**: On clipboard copy, swap the icon to a green `checkmark`
   for 1.5 s before reverting to `doc.on.doc`.
+- **Prominent (accent-filled) buttons**: label and icon are **white**, never
+  `.primary` — black on the accent fill fails contrast. `ZoomButtonStyle(prominent:)`
+  sets it; a label must not override `foregroundStyle`.
 
 ### 2.6 Form row rhythm & validation states
 
-Settings views follow standard macOS preference layout:
-- **Two-column row rhythm**: Left column holds bold title + caption description.
-  Right column holds right-aligned controls (stepper, text field, toggle).
+Form cards follow the approved two-column row pattern (drawn in
+`docs/mockups/form-layout.html`):
+- **Fixed 200 pt label column + 12 pt gap**: the label is 13 pt semibold
+  `text-primary` and wraps to a second line — never truncated.
+- **Controls are leading-aligned** at the control-column start, each at its
+  § 2.15 width token. Nothing sits beside or below a control right-aligned.
+- **Caption on its own line under the row**, starting at the control column,
+  11 pt `text-secondary`. Prefer ONE line: the status (e.g. "fits in RAM",
+  "6.4 KB/token") joins the explanation inline with " · ", status first
+  (`fits in RAM · Window: 262144 tokens`). Write captions short enough to fit
+  one line; wrapping to the card edge is the fallback, never a second stacked
+  line. Only a warning (orange ⚠) / error (red) gets its own line under it.
+- **Rhythm**: 24 pt control line, caption 2 pt below it, 10 pt between rows.
+  No empty caption slot: a row without a caption is label + control only.
+  Every settings row has a caption that does not appear or disappear with the
+  value (e.g. Adapter None → "Run with the model's own weights"), so rows never
+  jump. Hairline dividers group rows.
+- **Buttons**: row-attached buttons (folder picker, copy, generate) sit 8 pt
+  right of their control; card actions (Run, Open folder, Copy Command,
+  Check for Updates, Reveal in Finder) are trailing-aligned in the card's
+  title row or last row.
+- **Multiline text areas** span the control column only, to the card edge.
+- **Segmented controls** sit in the control column, width = content (all
+  segments equal to the widest), labels never wrap, maximum = the control
+  column; if they would not fit, use a pop-up select instead.
+- **Row shapes** — every form row is exactly one of these; a new shape
+  needs a mockup + DESIGN.md entry + lint before code:
+
+  | # | Shape | Layout |
+  |---|---|---|
+  | 1 | Plain | label · control · one-line caption |
+  | 2 | Status | as 1; status joins the caption inline, first (`fits in RAM · …`) |
+  | 3 | Warning / error | as 1; ⚠ / ✕ line under the caption |
+  | 4 | Choice | one segmented control or pop-up; no switch that only enables a choice below it |
+  | 5 | Text area | label · area spanning the control column · caption under |
+  | 6 | Read-only value | value text leading in the control slot (no right shift) |
+  | 7 | Control + button | row-attached button 8 pt right of the control |
+  | 8 | Card summary | bar, presets, verdict: full card width above the rows, hairline below |
+  | 9 | Card action | trailing in the title row or last row |
+  | 10 | Divider | hairline between row groups and after a card summary |
+  | 11 | Restart bar | one sticky warning bar above the Settings cards, every sub-tab, only while saved server flags differ from the running argv: "⚠ N changes need a restart — <labels>" + Discard + Restart Server (⌘R); changed rows get an orange dot after the label and a "Running: <value> · " caption prefix (docs/mockups/restart-bar.html); a Model pick in Settings is a pending change too (Discard restores the running model + its profile; tray/Live switch immediately); while restarting the buttons are hidden, only spinner + "Restarting… loading <model>" |
+
+  The control slot holds one control (plus shape-7 button) — never a stacked
+  block; the label centres on the control line.
+- **Scope**: every form card — Settings (all sub-tabs), Statistics → Coding
+  run setup, Info (Updates, Runtime environment). Dashboards and lists
+  (Live, Metrics, Logs, Clients, Benchmark, Model History) are out of scope.
 - **Validation feedback**: Valid states use calm secondary/tertiary text (e.g.
   `"64K window"`, `"Auto (58G)"`). Reserved amber warning badges (`⚠️`) are used
   strictly for invalid values or port collisions. Never use loud green checkmarks
   for standard valid inputs.
 - **Inline placeholders**: Unset values display their computed default via inline
   placeholders (`Auto (58G)`, `10m (Default)`, `0 (Off)`, `8000`).
-- **No vertical scrolling in sub-tabs**: Each sub-tab must fit fully within the
-  standard window height (~380–540 pt) without vertical scrollbars. The Coding
-  tab has a documented exception (§ 2.9).
+- **Sub-tab height**: sub-tabs should fit the window; the caption-under-row
+  pattern makes Memory and Network taller — they may scroll, a documented
+  exception alongside the Coding tab (§ 2.9).
 
 ### 2.7 Telemetry charts (Grouped bars vs lines)
 
@@ -334,8 +381,8 @@ segment (§ 2.13); a segment under 60 pt drops its label.
 ### 2.15 Control widths
 Form controls in Settings and Statistics setup cards never take an ad-hoc
 pixel width. `ControlWidth` (Sources/SplashControl/ControlWidth.swift) pins
-each control to the token matching its content, trailing-aligned so right
-edges form one column.
+each control to the token matching its content, leading-aligned at the
+control column so left edges form one column.
 
 | Token | pt | Use |
 |---|---|---|
@@ -345,11 +392,11 @@ edges form one column.
 | `.xl` | 320 | paths, model ids, hosts, env values |
 
 Rules: each control takes the token for its content (widths differ by token;
-only the right edges align); selects whose options are long ids use `.l` or
+only the left edges align); selects whose options are long ids use `.l` or
 `.xl`; text fields use `.s` for counts and `.xl` for paths; every control is
-trailing-aligned; never write a raw `.frame(width: N * uiScale)` — use
+leading-aligned; never write a raw `.frame(width: N * uiScale)` — use
 `.controlWidth`. Mockups draw every control at its token width 1:1 in the
-760 pt window: `.ctl.s` 80 px, `.ctl.m` 140 px, `.ctl.l` 220 px, `.ctl.xl`
+880 pt window: `.ctl.s` 80 px, `.ctl.m` 140 px, `.ctl.l` 220 px, `.ctl.xl`
 320 px.
 
 Input states — every text input, select and text area shows the same ring:
@@ -436,3 +483,8 @@ look broken:
   the `card_frames_debug` default is true, and the script crops with `sips`,
   so compare one card to one mockup fragment. The Memory budget bar
   (MemoryBudgetBar.swift) is not a `card()` — `CARD=` does not cover it.
+- `make ax-check` proves System Events may drive the app (0 ok · 2
+  Accessibility denied · 3 app not running). `SUB=`/`STATE=` runs it first and
+  exits 4 on a failed navigation. `STATE=lora-menu|model-menu|lora-catalog`
+  opens the named state by element name/role only (never coordinates),
+  captures the menu/sheet's own window, then presses Escape.

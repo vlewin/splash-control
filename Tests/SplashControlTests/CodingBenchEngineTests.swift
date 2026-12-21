@@ -89,12 +89,13 @@ private func record(
   #expect(effortArgs(agent: "terminus-2", effort: "high") == ["--effort", "high"])
   #expect(effortArgs(agent: "claude-code", effort: "none") == ["--effort", "low"])
   #expect(effortArgs(agent: "pi", effort: "off") == ["--effort", "off"])
-  #expect(effortArgs(agent: "opencode-v2", effort: "high") == [])
+  #expect(effortArgs(agent: "opencode-v2", effort: "high") == ["--effort", "high"])
   #expect(effortArgs(agent: "custom-agent", effort: "high") == [])
 }
 
 @Test func jobConfigCapsTrialTime() throws {
-  let data = CodingBenchEngine.jobConfig(model: "m", agent: "terminus-2")
+  let data = CodingBenchEngine.jobConfig(
+    model: "m", agent: "terminus-2", suite: CodingBenchEngine.suite(for: "livecodebench/livecodebench"))
   let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
   let agents = try #require(root["agents"] as? [[String: Any]])
   #expect(agents.count == 1)
@@ -296,6 +297,31 @@ private func trialRow(
   #expect(CodingBenchEngine.tail(dir.path, lines: 6) == [])
 }
 
+// MARK: - Adapter folders
+
+// The Adapter menu only offers folders that actually hold a PEFT adapter:
+// direct subfolders of the root containing adapter_config.json.
+@Test func adapterFoldersListsOnlyAdapterConfigFolders() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent("cb-lora-\(UUID().uuidString)")
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  let withAdapter = root.appendingPathComponent("adapter-a")
+  let withoutAdapter = root.appendingPathComponent("adapter-b")
+  try fm.createDirectory(at: withAdapter, withIntermediateDirectories: true)
+  try fm.createDirectory(at: withoutAdapter, withIntermediateDirectories: true)
+  try Data("{}".utf8).write(to: withAdapter.appendingPathComponent("adapter_config.json"))
+  // A plain file beside the folders is not a candidate.
+  try Data("x".utf8).write(to: root.appendingPathComponent("plain-file"))
+  #expect(CodingBenchEngine.adapterFolders(in: root.path) == [withAdapter.path])
+  try? fm.removeItem(at: root)
+}
+
+@Test func adapterFoldersMissingRootIsEmpty() {
+  let root = FileManager.default.temporaryDirectory
+    .appendingPathComponent("cb-lora-nope-\(UUID().uuidString)")
+  #expect(CodingBenchEngine.adapterFolders(in: root.path) == [])
+}
+
 // MARK: - Save decision (States 5–6)
 
 /// A temp root with a real job dir and a history-file URL inside it. The caller
@@ -480,3 +506,42 @@ private func recordsOnDisk(_ url: URL) throws -> [CodingBenchRecord] {
   #expect(try recordsOnDisk(setup.url).isEmpty)
 }
 
+
+@Test func terminalBenchGetsLongerCapsThanLiveCodeBench() {
+  let lcb = CodingBenchEngine.suite(for: "livecodebench/livecodebench")
+  #expect(lcb.agentTimeout == CodingBenchEngine.agentTimeoutSeconds)
+  #expect(lcb.verifierTimeout == CodingBenchEngine.verifierTimeoutSeconds)
+  let tb = CodingBenchEngine.suite(for: "terminal-bench@2.0")
+  #expect(tb.dataset == "terminal-bench@2.0")
+  #expect(tb.tasks.isEmpty)
+  #expect(tb.agentTimeout == 900 && tb.verifierTimeout == 600)
+}
+
+@Test func quickSuitePinsItsTasksAndIgnoresTaskCount() {
+  let args = CodingBenchEngine.arguments(
+    model: "m", dataset: CodingBenchEngine.quickTerminalBench, agent: "pi", jobsDir: "/j",
+    jobName: "n", port: 9000, taskCount: 3, configPath: "/c")
+  #expect(args[args.firstIndex(of: "-d")! + 1] == "terminal-bench@2.0")
+  #expect(args[args.firstIndex(of: "--n-tasks")! + 1] == String(CodingBenchEngine.quickTasks.count))
+  let included = args.indices.filter { args[$0] == "-i" }.map { args[$0 + 1] }
+  #expect(included == CodingBenchEngine.quickTasks)
+}
+
+@Test func fullDatasetKeepsRequestedCountAndNoFilter() {
+  let args = CodingBenchEngine.arguments(
+    model: "m", dataset: "terminal-bench@2.0", agent: "pi", jobsDir: "/j", jobName: "n",
+    port: 9000, taskCount: 3, configPath: "/c")
+  #expect(args[args.firstIndex(of: "--n-tasks")! + 1] == "3")
+  #expect(!args.contains("-i"))
+}
+
+@Test func jobConfigPrefixesOpenCodeModelWithProvider() throws {
+  func name(_ agent: String) throws -> String? {
+    let data = CodingBenchEngine.jobConfig(
+      model: "org/m:q", agent: agent, suite: CodingBenchEngine.suite(for: "d"))
+    let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+    return (json?["agents"] as? [[String: Any]])?.first?["model_name"] as? String
+  }
+  #expect(try name("opencode-v2") == "splash/org/m:q")
+  #expect(try name("pi") == "org/m:q")
+}

@@ -296,6 +296,30 @@ final class SplashProcess: ObservableObject {
     return Self.memoryFlags(running) == Self.memoryFlags(launchArgs)
   }
 
+  /// The `--lora` value the running server was started with, from its argv
+  /// (the same command line `runningMatchesSaved` reads). nil when nothing
+  /// has started, or when no `--lora` was passed — Settings compares this with
+  /// the saved adapter to say a restart is needed.
+  var runningLoRA: String? {
+    guard let running = launchedArgs ?? adoptedArgs else { return nil }
+    return Self.flagValue("--lora", in: running)
+  }
+
+  /// True once a launched or adopted command line is known. `runningLoRA` is
+  /// nil both when nothing has started and when no `--lora` was passed, so
+  /// callers that compare saved vs running need this to tell the two apart.
+  var runningArgsKnown: Bool { (launchedArgs ?? adoptedArgs) != nil }
+
+  /// The value of one `--flag` in a command line: `--flag value` or
+  /// `--flag=value`, later duplicates winning (argparse takes the last).
+  nonisolated static func flagValue(_ name: String, in args: [String]) -> String? {
+    var found: String?
+    for pair in flagPairs(args) where pair.name == name {
+      if let value = pair.value { found = value }
+    }
+    return found
+  }
+
   /// Pure so the parse is assertable: `--model X` may appear as two argv
   /// entries or as `--model=X`, and a model id may contain dashes, so the
   /// split cannot be a substring match.
@@ -372,7 +396,7 @@ final class SplashProcess: ObservableObject {
   /// after the argv was built, so a gated flag the user configured would be
   /// dropped on exactly the spawn where they set it. The only consumer is
   /// `buildLaunchArgs`, so the only correct place to resolve it is the spawn.
-  private var serveFlags: Set<String> = []
+  var serveFlags: Set<String> = []
   /// `--kv-format` exists in older releases too, so the flag name alone cannot
   /// prove NVFP4 support. The value appears only in 1.8.0's `serve --help`.
   private var serveSupportsNVFP4 = false
@@ -528,11 +552,17 @@ final class SplashProcess: ObservableObject {
     return "/usr/bin/env"  // + "splash" appended to args
   }
 
+  /// Coding bench: LoRA for one run, replacing config.loraAdapter while active.
+  var benchLoRAOverrideActive = false
+  var benchLoRAOverride: String? = nil
+
   /// Mirrors `splash serve --help`; nil/empty config values are omitted
   /// so the server's own defaults (SPLASH_PORT, SPLASH_API_KEY, …) apply.
   var launchArgs: [String] {
-    Self.buildLaunchArgs(
-      config, supports: serveFlags, supportsNVFP4: serveSupportsNVFP4,
+    var cfg = config
+    if benchLoRAOverrideActive { cfg.loraAdapter = benchLoRAOverride }
+    return Self.buildLaunchArgs(
+      cfg, supports: serveFlags, supportsNVFP4: serveSupportsNVFP4,
       supportsStrictThinkingModes: serveSupportsStrictThinkingModes)
   }
 
