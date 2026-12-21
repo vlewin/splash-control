@@ -48,7 +48,6 @@
                                                        starts at the control column */
     font-size: 11px; line-height: 14px; color: #8e8e93; }
   .cap + .cap { margin-top: 2px; }
-  .fitem:not(:has(.cap))::after { content: ""; display: block; height: 14px; margin-top: 2px; }
   .cap.warn { color: var(--warning); }
   .cap.bad { color: var(--danger); }
   /* Control widths — DESIGN.md § 2.15 tokens, drawn 1:1 */
@@ -164,7 +163,7 @@
 </head>
 <body>
 <h1>Form row layout · the new app-wide row pattern · v3</h1>
-<div class="sub">The new row pattern drawn against the shipped screens; it proposes a DESIGN.md §2.6/§2.15 change: controls move from trailing to left-aligned at the control column.
+<div class="sub">The app-wide row pattern, adopted in DESIGN.md § 2.6/§ 2.15: controls are left-aligned at the control column.
   Each section pairs the shipped screen (before) with the same rows on the new pattern (after).</div>
 
 <div class="section">
@@ -702,8 +701,8 @@
       wraps to the card edge. Status comes FIRST, joined to the explanation with " · "
       (e.g. "Off · a stop token may end a reply inside thinking"). Only warning / error
       (orange ⚠ / red) get their own line, below the caption.</li>
-    <li><b>Uniform rhythm:</b> control line 24px; caption margin-top 2px; row gap 10px; a row without a caption
-      keeps its caption slot (empty 14px) so pitch is uniform.</li>
+    <li><b>Uniform rhythm:</b> control line 24px; caption margin-top 2px; row gap 10px; no empty
+      caption slot — a row without a caption is label + control only.</li>
     <li><b>Buttons:</b> row-attached buttons (folder picker, copy, dice) sit 8px right of their control; card
       actions (Run 8 Tasks, Open jobs folder, Copy Command, Check for Updates, Reveal in Finder, links) are
       trailing-aligned in the card's last row or title row.</li>

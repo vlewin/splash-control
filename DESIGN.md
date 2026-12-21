@@ -214,7 +214,18 @@ Form cards follow the approved two-column row pattern (drawn in
   | 8 | Card summary | bar, presets, verdict: full card width above the rows, hairline below |
   | 9 | Card action | trailing in the title row or last row |
   | 10 | Divider | hairline between row groups and after a card summary |
-  | 11 | Restart bar | one sticky warning bar above the Settings cards, every sub-tab, only while saved server flags differ from the running argv: "⚠ N changes need a restart — <labels>" + Discard + Restart Server (⌘R); changed rows get an orange dot after the label and a "Running: <value> · " caption prefix (docs/mockups/restart-bar.html); a Model pick in Settings is a pending change too (Discard restores the running model + its profile; tray/Live switch immediately); while restarting the buttons are hidden, only spinner + "Restarting… loading <model>"; while a Coding run holds its LoRA override the buttons are hidden too, "⚠ Coding run active · changes apply after it ends" |
+  | 11 | Restart bar | sticky warning bar above the Settings cards while saved flags differ from running argv (details below) |
+
+  **Row shape 11 — Restart bar.** One sticky warning bar above the Settings
+  cards, every sub-tab, only while saved server flags differ from the running
+  argv: "⚠ N changes need a restart — <labels>" + Discard + Restart Server
+  (⌘R); changed rows get an orange dot after the label and a
+  "Running: <value> · " caption prefix (docs/mockups/restart-bar.html); a Model
+  pick in Settings is a pending change too (Discard restores the running model
+  + its profile; tray/Live switch immediately); while restarting the buttons
+  are hidden, only spinner + "Restarting… loading <model>"; while a Coding run
+  holds its LoRA override the buttons are hidden too, "⚠ Coding run active ·
+  changes apply after it ends".
 
   The control slot holds one control (plus shape-7 button) — never a stacked
   block; the label centres on the control line.
@@ -275,7 +286,13 @@ The dashboard window sizes directly to the rendered content of the active tab:
   grow with trial count. Measured at 100 % zoom (880 pt wide): setup alone
   525 pt content / 577 pt frame, setup + saved runs 694 / 746, viewing a saved
   run 672 / 724. On a screen shorter than the fitted frame the window clamps
-  and the tab's ScrollView scrolls.
+  and the tab's ScrollView scrolls. Harbor is the coding-benchmark harness
+  that runs Terminal-Bench tasks in Docker against the serving model.
+- **Settings Memory/Network exception**: the Settings Memory and Network
+  sub-tabs may exceed the § 2.6 sub-tab height target because the
+  caption-under-row pattern makes them taller; they may scroll, and
+  `SettingsView` still reports their laid-out height so the window auto-fits
+  and clamps to the screen like every other tab.
 
 ### 2.10 Stat tile action slots
 
@@ -396,7 +413,7 @@ only the left edges align); selects whose options are long ids use `.l` or
 `.xl`; text fields use `.s` for counts and `.xl` for paths; every control is
 leading-aligned; never write a raw `.frame(width: N * uiScale)` — use
 `.controlWidth`. Mockups draw every control at its token width 1:1 in the
-880 pt window: `.ctl.s` 80 px, `.ctl.m` 140 px, `.ctl.l` 220 px, `.ctl.xl`
+880 pt window: `.ctl-s` 80 px, `.ctl-m` 140 px, `.ctl-l` 220 px, `.ctl-xl`
 320 px.
 
 Input states — every text input, select and text area shows the same ring:
@@ -487,4 +504,5 @@ look broken:
   Accessibility denied · 3 app not running). `SUB=`/`STATE=` runs it first and
   exits 4 on a failed navigation. `STATE=lora-menu|model-menu|lora-catalog`
   opens the named state by element name/role only (never coordinates),
-  captures the menu/sheet's own window, then presses Escape.
+  captures the menu/sheet's own window, then presses Escape. Pair `STATE=` with
+  the tab that shows the element (e.g. `VIEW=settings`).

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Form row layout · mockup v3</title>
+<title>Restart bar · pending server changes</title>
 <style>
   :root {
     --primary: #0A84FF; --success: #248A3D; --warning: #E8590C; --danger: #D70015;
@@ -48,7 +48,6 @@
                                                        starts at the control column */
     font-size: 11px; line-height: 14px; color: #8e8e93; }
   .cap + .cap { margin-top: 2px; }
-  .fitem:not(:has(.cap))::after { content: ""; display: block; height: 14px; margin-top: 2px; }
   .cap.warn { color: var(--warning); }
   .cap.bad { color: var(--danger); }
   /* Control widths — DESIGN.md § 2.15 tokens, drawn 1:1 */
@@ -171,7 +170,7 @@
 </style></head>
 <body>
 <h1>Restart bar · pending server changes · v1</h1>
-<div class="sub">Proposed, not in the app. One sticky bar at the top of Settings (every sub-tab) whenever the saved settings would launch splash with different flags than the running server. Replaces the per-row LoRA “restart needed” caption and the Memory bar's pending-restart line.</div>
+<div class="sub">Shipped in the app — DESIGN.md § 2.6 row shape 11. One sticky bar at the top of Settings (every sub-tab) whenever the saved settings would launch splash with different flags than the running server. Replaces the per-row LoRA “restart needed” caption and the Memory bar's pending-restart line.</div>
 <div class="section"><div class="section-head"><h2>State 1 · Settings → Memory, two changes pending</h2></div>
 <div class="note">Changed rows get a small orange dot after the label; their caption starts with what the server is <i>running</i> (status first, DESIGN.md §2.6). The bar lists the changed settings by label, across all sub-tabs.</div>
 <div class="window"><div class="winbody">
