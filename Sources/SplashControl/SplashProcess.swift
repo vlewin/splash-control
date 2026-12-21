@@ -788,7 +788,7 @@ final class SplashProcess: ObservableObject {
     {
       args += ["--default-reasoning-effort", e]
     }
-    // Bare flag == on and works on 1.8.0 and 1.8.1; the value form is 1.8.1+.
+    // Bare flag == on (splash 1.7.8+); the value form is 1.8.1+.
     if cfg.strictThinking == "on", supports.contains("--strict-thinking") {
       args += ["--strict-thinking"]
     } else if cfg.strictThinking == "auto", supports.contains("--strict-thinking"),
