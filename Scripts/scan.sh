@@ -47,5 +47,9 @@ qlty check --all
 shellcheck Scripts/*.sh
 # Two different surfaces: history catches a secret that was committed then
 # deleted (still leaked), the tree catches one in a file not yet committed.
-gitleaks git . -v --redact
+# Scope history to publishable refs + HEAD (preserving gitleaks's default
+# --full-history and --diff-filter=tuxdb) so tool-private checkpoints
+# (refs/t3/*) and local stashes are excluded while unpushed branches stay
+# covered.
+gitleaks git . -v --redact --log-opts="--full-history --branches --tags --remotes HEAD --diff-filter=tuxdb"
 gitleaks dir . -v --redact
