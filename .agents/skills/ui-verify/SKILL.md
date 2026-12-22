@@ -26,6 +26,9 @@ Run `verify-changes` first; this skill starts with a green `make verify`.
 - A capture proves appearance only. Prove state (field text, config, focus)
   through System Events; no pixel parsing, no coordinate clicks.
 - Restore any sub-tab default your navigation changed.
+- Reference images: `SnapshotTests.swift` compares SnapView cases with
+  `Tests/Snapshots/<case>-<light|dark>.png` (skipped in CI and when
+  `Tests/Snapshots/OS_VERSION` differs). A new reusable control gets a case.
 - Offscreen view cases: `make snap-view SNAP=<case>` renders one view to PNG
   with no app — use it for states the live app cannot show safely.
 

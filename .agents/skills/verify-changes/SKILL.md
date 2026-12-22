@@ -19,6 +19,16 @@ from never running it more than once per tree.
   (none, selected-in-list, selected-not-in-list). Pull logic out of views
   into pure functions to test it; never a test that restates the expression.
 
+## 1b. Read failures from the log, never from another run
+- Every gate writes its full output once: `make verify > .build/verify.log 2>&1`
+  (same for `make test`). Read failures with `grep -n -A20 'recorded an issue\|error:' .build/verify.log`.
+- After a red result rerun only the failing suite (`make quick TESTS=<name>`),
+  then `make verify` once more at the end. Never re-run a full gate just to
+  grep its output differently: long tool output also slows every later step.
+- Colours, spacing or layout changed → the reference images in
+  `Tests/Snapshots/` fail by design: `SNAPSHOT_RECORD=1 make quick TESTS=Snapshot`
+  once, open the new PNGs and the diffs in `/tmp/snapshots/`, report them.
+
 ## 2. Once, at the end
 - `make verify` (check + test + lint) — never separate build/check/test/lint
   runs; verify covers them. Run it in the foreground.
