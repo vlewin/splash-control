@@ -1,4 +1,5 @@
 import Foundation
+import SplashControlKit
 
 /// A named expert-memory / loop-adapter combination for one model family.
 struct ModelPreset: Identifiable, Equatable {

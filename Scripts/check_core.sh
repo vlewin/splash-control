@@ -141,9 +141,9 @@ lint_check "Info declares the supported splash range" \
 #     card says it cannot afford one. Pin the base row set, the 64 GiB gate
 #     on the 256K cap, and the Settings control being a Picker.
 lint_check "context rows keep the base 32/64/128K set" \
-    "grep -q '\"32K\", \"64K\", \"128K\"' Sources/SplashControl/Config.swift"
+    "grep -q '\"32K\", \"64K\", \"128K\"' Sources/SplashControlKit/SplashConfig.swift"
 lint_check "context above 128K warns on hosts under 64 GiB" \
-    "grep -q 'physicalGiB < 64' Sources/SplashControl/Config.swift"
+    "grep -q 'physicalGiB < 64' Sources/SplashControlKit/SplashConfig.swift"
 lint_check "context row in Settings is a select (SelectField), not a free-text field" \
     "grep -A 14 '\"Context Window\"' Sources/SplashControl/SettingsView.swift | grep -q 'SelectField('"
 
@@ -2601,6 +2601,8 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   -emit-module -emit-module-path "$work/SplashControlKit.swiftmodule" \
   -c Sources/SplashControlKit/StatusDTO.swift Sources/SplashControlKit/SplashClient.swift \
   Sources/SplashControlKit/MemoryBudget.swift \
+  Sources/SplashControlKit/SplashConfig.swift \
+  Sources/SplashControlKit/HardwarePreset.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \

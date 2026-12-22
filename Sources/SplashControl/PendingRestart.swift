@@ -1,3 +1,5 @@
+import SplashControlKit
+
 enum PendingRestart {
   struct Change: Equatable {
     let flag: String
