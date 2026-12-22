@@ -1422,7 +1422,8 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
           }
           VStack(alignment: .leading, spacing: 2 * uiScale) {
-            Text("Extra Host names a client may use · blank = none")
+            let caption = "Extra Host names a client may use · blank = none"
+            Text(rowStatus(["--allowed-host"], status: caption) ?? caption)
               .font(f(size: 11))
               .foregroundStyle(.secondary)
               .fixedSize(horizontal: false, vertical: true)

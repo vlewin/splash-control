@@ -168,21 +168,38 @@ lint_check "formRow control slot holds one control (no VStack)" \
 
 # 16. The restart bar matches a row to a change by flag, never by row title
 #     (§2.6 shape 11): title matching silently dropped the dot on "Enable Loop
-#     Adapter" (label "Loop Adapter") and "Compute Mode". Every flag the bar can
-#     report must appear in a `flags: [...]` array of the Settings row that
-#     edits it. --max-memory is edited by the Memory Budget slider (shape 8),
-#     not a row, so it has no dot to drop.
-labelled_flags=$(sed -n '/private static let labels/,/^  \]/p' \
-    Sources/SplashControl/PendingRestart.swift | grep -oE '"--[a-z-]+"' | tr -d '"' \
-    | grep -v '^--max-memory$')
-row_flags=$(tr '\n' ' ' < "$SETTINGS" | grep -oE 'flags: \[[^]]*\]')
+#     Adapter" (label "Loop Adapter") and "Compute Mode". Both directions are
+#     checked: every flag `PendingRestart.labels` names must appear in a
+#     `flags: [...]` array of the Settings row that edits it (forward
+#     allowlist below), and every `flags:` entry in SettingsView must be
+#     labelled or allowlisted with a reason (reverse allowlist below).
+#     Comment lines are ignored; flags may contain digits and underscores.
+code_only() { grep -vE '^[[:space:]]*//' "$1"; }
+labelled_flags=$(code_only Sources/SplashControl/PendingRestart.swift \
+    | sed -n '/private static let labels/,/^  \]/p' \
+    | grep -oE '"--[a-z0-9_-]+"' | tr -d '"')
+row_flags=$(code_only "$SETTINGS" | tr '\n' ' ' \
+    | grep -oE 'flags: \[[^]]*\]' | grep -oE '"--[a-z0-9_-]+"' \
+    | tr -d '"' | sort -u)
+# Allowlists, each entry needs a reason. Forward: labelled flags with no row.
+rowless_labels="--max-memory"  # edited by the Memory Budget slider (shape 8), not a row
+# Reverse: `flags:` entries with no label (format: "flag reason", space-separated):
+unlabelled_rows=""
 unowned_flags=""
 for flag in $labelled_flags; do
-    printf '%s' "$row_flags" | grep -q "\"$flag\"" || unowned_flags="$unowned_flags $flag"
+    case " $rowless_labels " in *" $flag "*) continue ;; esac
+    printf '%s\n' "$row_flags" | grep -qx -- "$flag" || unowned_flags="$unowned_flags $flag"
+done
+unlabelled_found=""
+for flag in $row_flags; do
+    if printf '%s\n' "$labelled_flags" | grep -qx -- "$flag"; then continue; fi
+    case " $unlabelled_rows " in *" $flag "*) continue ;; esac
+    unlabelled_found="$unlabelled_found $flag"
 done
 [ -z "$unowned_flags" ] || echo "     unowned flags:$unowned_flags"
-lint_check "restart bar: every labelled flag is owned by a Settings row" \
-    "[ -z '$unowned_flags' ]"
+[ -z "$unlabelled_found" ] || echo "     unlabelled flags:$unlabelled_found"
+lint_check "restart bar: labelled flags and Settings rows agree both ways" \
+    "[ -z '$unowned_flags' ] && [ -z '$unlabelled_found' ]"
 
 if [ "$lint_failures" -ne 0 ]; then
     echo ""

@@ -110,10 +110,11 @@ enum PendingRestart {
   }
 
   /// The model the running server serves, or nil when its command line names
-  /// none (a model served from `--model-dir` only). Pure so the discard path
-  /// is assertable without a live process.
+  /// none (a model served from `--model-dir` only). Later duplicates win, like
+  /// `flagValue` (argparse takes the last). Pure so the discard path is
+  /// assertable without a live process.
   static func runningModel(_ running: [String]) -> String? {
-    SplashProcess.flagPairs(running).first(where: { $0.name == "--model" })?.value
+    SplashProcess.flagValue("--model", in: running)
   }
 
   /// The config that describes the running server, for Discard. The model

@@ -200,7 +200,10 @@ final class TrayController: NSObject, NSMenuDelegate {
     let look = currentLook()
     setAnimating(look.blinks)
     button.image = Self.stateImage(look: look, dark: dark, scale: dotScale())
-    button.toolTip = process.isBusy ? "Splash Control: restarting…" : agentStatusLine()
+    button.toolTip =
+      process.isBusy
+      ? "Splash Control: \(process.state == .starting ? "starting" : "restarting")…"
+      : agentStatusLine()
   }
 
   // MARK: - Pulse

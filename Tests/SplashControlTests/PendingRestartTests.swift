@@ -154,3 +154,11 @@ func pendingRestartRepeatedFlags() {
   #expect(c.map(\.label) == ["Allowed Hosts"])
   #expect(c.first?.running == "a, c")
 }
+
+@Test("PendingRestart: runningModel takes the last --model, like flagValue")
+func pendingRestartRunningModelLastWins() {
+  let running = ["serve", "--model", "a/one", "--max-context", "8K", "--model", "b/two"]
+  #expect(PendingRestart.runningModel(running) == "b/two")
+  #expect(
+    PendingRestart.runningModel(running) == SplashProcess.flagValue("--model", in: running))
+}

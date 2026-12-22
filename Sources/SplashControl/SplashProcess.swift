@@ -412,6 +412,11 @@ final class SplashProcess: ObservableObject {
   /// advertised it, so gated-argument tests need no real splash probe.
   func stubServeFlagsForTesting(_ flags: Set<String>) { serveFlags = flags }
 
+  /// Testing seam: enter a state directly, so the restart state transitions
+  /// (`start()` keeping `.restarting`, `reconcile` fallbacks) are assertable
+  /// without spawning a server.
+  func enterStateForTesting(_ newState: State) { state = newState }
+
   /// Runs `<binary> --version` off the main thread; publishes the parsed version.
   func refreshSplashVersion() {
     let binary = resolveBinary()
@@ -1294,32 +1299,38 @@ final class SplashProcess: ObservableObject {
   /// launches the **configured** model, so restarting a server that is
   /// serving something else would substitute a different model without being
   /// asked — the swap that destroyed a Bonsai session on this machine.
-  /// Unless `force` (the user confirmed it), that is refused and logged.
+  /// Unless `force` (the user confirmed it), that is refused and logged. The
+  /// guard runs inside the queued restart unit, against the config as it is
+  /// when the unit runs (see `enqueueRestart`).
   func hardRestart(serving: String? = nil, force: Bool = false) async {
-    let configured = config.model
-    if let serving, !configured.isEmpty, serving != configured {
-      if !force {
-        SplashLog.shared.log(
-          "hard_restart_refused model_mismatch serving=\(serving) configured=\(configured) — refusing to substitute"
-        )
-        return
-      }
-      SplashLog.shared.log("hard_restart_model_change serving=\(serving) configured=\(configured)")
-    }
-    await enqueueRestart(serving: serving, wipeCache: false)
+    await enqueueRestart(serving: serving, wipeCache: false, force: force)
   }
 
   /// Queues one restart behind every restart already in flight, and lets later
   /// callers queue behind this one. The tail is assigned before the first
   /// suspension, so no second call can slip between two queued restarts.
   /// `wipeCache` rides in the same queued unit: a wipe running beside a restart
-  /// would delete the tier under the server that restart just spawned.
-  private func enqueueRestart(serving: String?, wipeCache: Bool) async {
-    let cacheDir = config.cacheDir
+  /// would delete the tier under the server that restart just spawned. The
+  /// model-mismatch guard and `cacheDir` are read inside the unit, after the
+  /// queue drains: a restart that waited behind another must judge against the
+  /// config the user has when it runs, not the one at enqueue time.
+  private func enqueueRestart(serving: String?, wipeCache: Bool, force: Bool) async {
     let previous = restartChain
     let work = Task { @MainActor in
       await previous?.value
+      let configured = config.model
+      if let serving, !configured.isEmpty, serving != configured, !force {
+        SplashLog.shared.log(
+          "restart_refused model_mismatch serving=\(serving) configured=\(configured) wipeCache=\(wipeCache)"
+        )
+        return
+      }
+      if let serving, !configured.isEmpty, serving != configured {
+        SplashLog.shared.log(
+          "hard_restart_model_change serving=\(serving) configured=\(configured)")
+      }
       if wipeCache {
+        let cacheDir = config.cacheDir
         await Task.detached { Self.wipeDiskCache(cacheDir: cacheDir) }.value
       }
       await self.performRestart(serving: serving)
@@ -1396,18 +1407,11 @@ final class SplashProcess: ObservableObject {
   /// The restart is load-bearing, not ceremony: macOS keeps unlinked files
   /// alive until the process that held them exits, so deleting alone would
   /// free nothing, and the fresh start opens an empty tier. The
-  /// model-mismatch guard from `hardRestart` is mirrored up front because
-  /// the wipe is one-way: a refusal *after* deleting would leave a running
-  /// server whose tier files have vanished.
+  /// model-mismatch guard from `hardRestart` runs inside the queued unit,
+  /// before the wipe, because the wipe is one-way: a refusal *after* deleting
+  /// would leave a running server whose tier files have vanished.
   func resetDiskCache(serving: String?) async {
-    let configured = config.model
-    if let serving, !configured.isEmpty, serving != configured {
-      SplashLog.shared.log(
-        "disk_cache_reset_refused model_mismatch serving=\(serving) configured=\(configured)"
-      )
-      return
-    }
-    await enqueueRestart(serving: serving, wipeCache: true)
+    await enqueueRestart(serving: serving, wipeCache: true, force: false)
   }
 
   /// Reconcile against a fresh /health result.
