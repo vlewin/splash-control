@@ -1,4 +1,5 @@
 import Foundation
+import SplashControlKit
 
 // The pure half of the results comparison: grouping a run's rows into
 // measurement-point blocks, the "held/changed" labels of a two-axis run, the

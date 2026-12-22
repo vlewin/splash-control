@@ -2,8 +2,6 @@ import Foundation
 import SplashControlKit
 import Testing
 
-@testable import SplashControl
-
 private let flash = "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0"
 private let qwen4 = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
 

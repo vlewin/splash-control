@@ -2,8 +2,6 @@ import Foundation
 import SplashControlKit
 import Testing
 
-@testable import SplashControl
-
 private func freshDefaults() -> UserDefaults {
   UserDefaults(suiteName: "MeasuredBudgetTests-\(UUID())")!
 }

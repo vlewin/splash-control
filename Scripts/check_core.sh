@@ -2605,6 +2605,10 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/HardwarePreset.swift \
   Sources/SplashControlKit/ServerArguments.swift \
   Sources/SplashControlKit/PendingRestart.swift \
+  Sources/SplashControlKit/ModelPreset.swift \
+  Sources/SplashControlKit/BenchPreset.swift \
+  Sources/SplashControlKit/AutoPurge.swift \
+  Sources/SplashControlKit/MeasuredBudgets.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \
@@ -2616,12 +2620,9 @@ swiftc -Onone -o "$work/check" \
   Sources/SplashControl/Surfaces.swift \
   Sources/SplashControl/ModelCatalog.swift \
   Sources/SplashControl/ModelSwitchConfirm.swift \
-  Sources/SplashControl/ModelPreset.swift \
   Sources/SplashControl/ModelPresetsCard.swift \
-  Sources/SplashControl/MeasuredBudgets.swift \
   Sources/SplashControl/MemoryBudgetBar.swift \
   Sources/SplashControl/HatchPattern.swift \
-  Sources/SplashControl/AutoPurge.swift \
   Sources/SplashControl/ModelStats.swift \
   Sources/SplashControl/LogsView.swift \
   Sources/SplashControl/LogTextView.swift \
@@ -2641,7 +2642,6 @@ swiftc -Onone -o "$work/check" \
   Sources/SplashControl/HardwareTelemetry.swift \
   Sources/SplashControl/StatsModel.swift \
   Sources/SplashControl/ModelBenchmark.swift \
-  Sources/SplashControl/BenchPreset.swift \
   Sources/SplashControl/BenchmarkArchive.swift \
   Sources/SplashControl/BenchCompare.swift \
   Sources/SplashControl/SplashLog.swift \

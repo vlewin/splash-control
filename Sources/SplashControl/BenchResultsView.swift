@@ -1,4 +1,5 @@
 import AppKit
+import SplashControlKit
 import SwiftUI
 
 extension BenchSection {

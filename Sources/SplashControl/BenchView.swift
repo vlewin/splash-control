@@ -1,4 +1,5 @@
 import AppKit
+import SplashControlKit
 import SwiftUI
 
 /// Benchmark controls + results, presented in the Benchmark nested tab.
