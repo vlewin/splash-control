@@ -226,7 +226,8 @@ implementation file is committed.
   `0.0.0-dev`; `Scripts/make-app.sh` stamps CI's minted tag or local
   `git describe --tags --always`. Never edit a version in a PR or add a bump
   commit. `release.yml` mints the tag from conventional prefixes (`fix:` patch,
-  `feat:` minor, `!` major; anything else mints nothing).
+  `feat:` minor, `!` major; anything else mints nothing). `make release-local`
+  is only for a run that got no macOS runner, and publishing needs approval.
 - `CFBundleVersion` is stamped too; Info.plist changes only for non-version keys
   (e.g. `LSMinimumSystemVersion`).
 

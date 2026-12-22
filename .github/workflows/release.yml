@@ -69,27 +69,9 @@ jobs:
         if: ${{ steps.tag_version.outputs.new_tag }}
         env:
           TAG: ${{ steps.tag_version.outputs.new_tag }}
-        run: |
-          bash Scripts/make-app.sh "$TAG"
-
-          # The built bundle is the only place the version is written, so it is
-          # the only thing worth checking. Resources/Info.plist is a placeholder.
-          EXPECTED="${TAG#v}"
-          STAMPED=$(defaults read "$PWD/dist/Splash.app/Contents/Info.plist" CFBundleShortVersionString)
-          if [ "$STAMPED" != "$EXPECTED" ]; then
-            echo "::error::Release version mismatch: bundle has '$STAMPED', expected '$EXPECTED'"
-            exit 1
-          fi
-
-          # Structural only: the ad-hoc seal matches the files in the bundle.
-          # Proves an intact assembly, not who assembled it.
-          codesign --verify --deep --strict dist/Splash.app
-
-          # Asset names carry the tag verbatim ("v" included): the upload step
-          # and render-cask.sh both look for SplashControl-<tag>.zip.
-          cd dist
-          zip -r "SplashControl-$TAG.zip" Splash.app
-          shasum -a 256 "SplashControl-$TAG.zip" > "SplashControl-$TAG.zip.sha256"
+        # The same phases run locally when no runner was assigned:
+        # Scripts/release-local.sh calls them one step at a time.
+        run: bash Scripts/release-publish.sh build "$TAG"
 
       # Draft first: the tag is minted by the same API call that creates the
       # release, so a tag can never exist without one, and nothing is
@@ -101,24 +83,16 @@ jobs:
           TAG: ${{ steps.tag_version.outputs.new_tag }}
           CHANGELOG: ${{ steps.tag_version.outputs.changelog }}
         run: |
-          gh release create "$TAG" --draft \
-            --target "$GITHUB_SHA" \
-            --title "Release $TAG" \
-            --notes "$CHANGELOG"
+          # The changelog reaches the script as a file, never as script text.
+          printf '%s\n' "$CHANGELOG" > "$RUNNER_TEMP/notes.md"
+          bash Scripts/release-publish.sh draft "$TAG" "$RUNNER_TEMP/notes.md" "$GITHUB_SHA"
 
       - name: Upload assets and verify what a user would download
         if: ${{ steps.tag_version.outputs.new_tag }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag_version.outputs.new_tag }}
-        run: |
-          gh release upload "$TAG" \
-            "dist/SplashControl-$TAG.zip" \
-            "dist/SplashControl-$TAG.zip.sha256" \
-            --clobber
-          rm -rf verify-assets && mkdir verify-assets
-          gh release download "$TAG" --dir verify-assets
-          ( cd verify-assets && shasum -a 256 -c "SplashControl-$TAG.zip.sha256" )
+        run: bash Scripts/release-publish.sh upload "$TAG"
 
       # Publishing is the point of no return: from here the tag is locked and
       # /releases/latest starts returning it, which is what the app polls.
@@ -127,7 +101,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag_version.outputs.new_tag }}
-        run: gh release edit "$TAG" --draft=false --latest
+        run: bash Scripts/release-publish.sh publish "$TAG"
 
       - name: Publish Homebrew cask
         if: ${{ steps.tag_version.outputs.new_tag }}
