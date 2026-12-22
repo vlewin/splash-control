@@ -605,6 +605,8 @@ final class TrayController: NSObject, NSMenuDelegate {
   }
   @objc private func restartAction() {
     guard !process.isBusy else { return }
+    // An AX press gets past runModal(): never stack a second confirmation.
+    guard NSApp.modalWindow == nil else { return }
     if stats.hasActiveRequests {
       NSApp.activate(ignoringOtherApps: true)
       let alert = NSAlert()

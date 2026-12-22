@@ -104,6 +104,8 @@ struct RestartBar: View {
   /// `.keyboardShortcut("r")` here: the tray menu already binds ⌘R globally.
   private func restart() {
     guard !process.isBusy else { return }
+    // An AX press gets past runModal(): never stack a second confirmation.
+    guard NSApp.modalWindow == nil else { return }
     if stats.agentStatus == .decoding {
       let alert = NSAlert()
       alert.alertStyle = .warning

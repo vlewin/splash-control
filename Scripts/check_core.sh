@@ -246,6 +246,31 @@ lint_check "no sub-tab bar keeps the old .padding(.top, 4) right after FixedSegm
     "! grep -A 6 'FixedSegmented(' Sources/SplashControl/SettingsView.swift \
 Sources/SplashControl/StatsView.swift | grep -q '\.padding(\.top, 4)'"
 
+# A restart confirmation must not stack. NSAlert.runModal() blocks mouse clicks
+# on other windows, but an Accessibility press or a posted notification
+# re-enters restartAction()/restart() while the first alert is still up, so two
+# "Replace the running model?" dialogs queue two restarts. Each entry point
+# guards on NSApp.modalWindow == nil before its first dialog. Pin that the guard
+# is present in the function and precedes the first runModal()/NSAlert().
+# Full-line comments are skipped — the guard's own comment mentions runModal()
+# — and brace depth scopes the check to the one function, because other tray
+# actions (selectModel) also open NSAlerts in the same file.
+cat > "$work/modalguard.awk" <<'AWK'
+index($0, sig) && !seen { infn=1; depth=0; seen=1 }
+infn {
+    if ($0 ~ /^[[:space:]]*\/\//) next
+    if ($0 ~ /runModal\(\)|NSAlert\(\)/ && !dialog) { dialog=1; dline=NR }
+    if ($0 ~ /NSApp\.modalWindow == nil/ && !guard) { guard=1; gline=NR }
+    o=gsub(/[{]/, "&"); c=gsub(/[}]/, "&"); depth += o - c
+    if (depth<=0) exit
+}
+END { exit (guard && (!dialog || gline<dline)) ? 0 : 1 }
+AWK
+lint_check "restartAction guards modalWindow before its first dialog" \
+    "awk -v sig='func restartAction()' -f '$work/modalguard.awk' Sources/SplashControl/TrayController.swift"
+lint_check "RestartBar.restart guards modalWindow before its first dialog" \
+    "awk -v sig='func restart()' -f '$work/modalguard.awk' Sources/SplashControl/RestartBar.swift"
+
 if [ "$lint_failures" -ne 0 ]; then
     echo ""
     echo "$lint_failures layout safety lint(s) FAILED. Aborting."
