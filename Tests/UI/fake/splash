@@ -8,8 +8,9 @@ import os
 import signal
 import sys
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from socketserver import ThreadingTCPServer
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = ROOT / "Tests/Fixtures"
@@ -59,7 +60,10 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-server = ThreadingHTTPServer((host, port), Handler)
+# Not HTTPServer: it looks up the host name, and macOS then asks for access to the local network.
+ThreadingTCPServer.allow_reuse_address = True
+ThreadingTCPServer.daemon_threads = True
+server = ThreadingTCPServer((host, port), Handler)
 
 def stop(_signum, _frame):
     server.server_close()

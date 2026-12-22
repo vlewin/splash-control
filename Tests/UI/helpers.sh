@@ -106,6 +106,15 @@ read_tree() {
 }
 jqe() { jq -r "$@" <<<"$TREE"; }
 
+# click <label> — needs a fresh tree. The exit code is ignored on purpose: a
+# click can report INTERACTION_FAILED although it landed. UI_REAL_CLICKS=1 moves
+# the real mouse, for a VM nobody is using.
+click() {
+  local opts=()
+  [ "${UI_REAL_CLICKS:-0}" = 1 ] && opts=(--no-remote --foreground --input-strategy synthOnly)
+  timeout "$STEP_TO" peekaboo click "$1" --app "$APP" --snapshot "$SNAP" ${opts[@]+"${opts[@]}"} >/dev/null 2>&1 || true
+}
+
 refresh() { # tree reads fail transiently while the app is busy; retry
   local n
   for n in 1 2 3 4 5; do read_tree && return 0; sleep 2; done
@@ -129,7 +138,7 @@ ensure_selected() { # <label> — click a radio tab and CONFIRM via the tree
     # mode the "latest snapshot" does not persist across CLI invocations,
     # and a fresh tree read publishes a usable one.
     refresh || { fail "tree read failed before click '$label'"; return 1; }
-    timeout "$STEP_TO" peekaboo click "$label" --app "$APP" --snapshot "$SNAP" >/dev/null 2>&1 # exit code ignored on purpose: click can report INTERACTION_FAILED although the click landed
+    click "$label"
     refresh || { fail "tree read failed after click '$label'"; return 1; }
     [ "$(sel_of "$label")" = 1 ] && return 0
   done
@@ -162,7 +171,7 @@ open_picker() { # open the model picker menu, confirm items appeared
     refresh || { fail "tree read failed before opening picker"; return 1; }
     label=$(picker_label)
     [ -n "$label" ] || { fail "model picker (AXMenuButton) not found"; return 1; }
-    timeout "$STEP_TO" peekaboo click "$label" --app "$APP" --snapshot "$SNAP" >/dev/null 2>&1
+    click "$label"
     refresh || { fail "tree read failed after opening picker"; return 1; }
     menu_open && return 0
     echo "  picker open not confirmed (try $try)"
@@ -180,7 +189,7 @@ select_item() { # <title> — menu must be open; click by exact title, confirm
   fi
   for try in 1 2; do
     refresh || { fail "tree read failed before select '$title'"; close_menu; return 1; }
-    timeout "$STEP_TO" peekaboo click "$title" --app "$APP" --snapshot "$SNAP" >/dev/null 2>&1
+    click "$title"
     # The menu can linger in the tree for a beat after the click landed;
     # re-read patiently before judging (a premature read caused a false FAIL).
     local ok=0
@@ -228,14 +237,27 @@ live_shows() { # <model id> — Live shows the id without its publisher; it lags
 # The app asks "Replace the running model?" via NSAlert.runModal(). That blocks
 # the AX press, so Peekaboo may press twice and stack a second alert. Cancel the
 # extras (topmost first) and confirm exactly one.
+# A VM grants no Apple Events, so real-click mode uses Peekaboo's dialog commands.
 dialog_count() {
+  if [ "${UI_REAL_CLICKS:-0}" = 1 ]; then
+    # `see` reads the main window, never the alert. This finds one dialog at most.
+    timeout "$STEP_TO" peekaboo dialog list --app "$APP" --json --no-remote 2>/dev/null |
+      jq '[select(.success and .data.subrole=="AXDialog")] | length'
+    return
+  fi
   osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"$APP\") to count (windows whose subrole is \"AXDialog\")" 2>/dev/null
 }
 dialog_press() {
+  if [ "${UI_REAL_CLICKS:-0}" = 1 ]; then
+    # Peekaboo often reports an error although the press worked, so the caller
+    # judges by the dialog itself. The message is kept for a real failure.
+    PRESS_ERR=$(timeout "$STEP_TO" peekaboo dialog click --button "$1" --app "$APP" --foreground --no-remote 2>&1 >/dev/null)
+    return
+  fi
   timeout 15 osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"$APP\") to click button \"$1\" of (first window whose subrole is \"AXDialog\")" >/dev/null 2>&1
 }
 confirm_restart() {
-  local c n   # n: dialog count after cancelling one extra
+  local c n   # n: loop counter, or dialog count after cancelling one extra
   for n in 1 2 3 4 5; do c=$(dialog_count); [ "${c:-0}" -ge 1 ] && break; sleep 1; done
   [ "${c:-0}" -ge 1 ] || { fail "confirmation dialog never appeared"; return 1; }
   echo "  dialogs open: $c"
@@ -244,8 +266,13 @@ confirm_restart() {
     [ "${n:-$c}" -lt "$c" ] || { fail "extra dialog did not close"; return 1; }
     c=$n
   done
-  dialog_press "Restart Anyway"; sleep 1
-  [ "$(dialog_count)" = 0 ] || { fail "dialog still open after confirm"; return 1; }
+  # Press again only while the dialog is still open: the first press can get
+  # lost on a busy machine.
+  for n in 1 2 3; do
+    dialog_press "Restart Anyway"; sleep 1; c=$(dialog_count)
+    [ "$c" = 0 ] && break
+  done
+  [ "$c" = 0 ] || { fail "dialog still open after confirm: ${PRESS_ERR:-}"; return 1; }
   pass "restart confirmed once"
   return 0
 }

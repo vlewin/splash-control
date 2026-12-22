@@ -1,4 +1,4 @@
-.PHONY: help quick build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check ui-test ui-fake-test release-local
+.PHONY: help quick build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check ui-test ui-fake-test ui-vm-test release-local
 
 help: ## show targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -97,6 +97,9 @@ ui-test: ## run the read-only UI flows (verify-verdict; needs peekaboo + jq + ti
 
 ui-fake-test: ## test the fake splash CLI and local HTTP status server
 	bash Tests/UI/fake-splash-test.sh
+
+ui-vm-test: app ## switch the model with real clicks in a throwaway macOS VM (needs tart)
+	bash Tests/UI/vm.sh
 
 snap-view: ## offscreen render of one view case (SNAP=select-widths)
 	./dist/Splash.app/Contents/MacOS/SplashControl --snap $(SNAP) --out /tmp/snap-$(SNAP).png $(if $(DARK),--dark,)

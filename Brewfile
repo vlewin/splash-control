@@ -13,3 +13,7 @@ brew "coreutils"
 # Optional, Tests/UI only: clicks the running app through Accessibility
 tap "openclaw/tap"
 brew "openclaw/tap/peekaboo"
+
+# Optional, `make ui-vm-test` only: runs the UI flow in a throwaway macOS VM
+tap "openai/tools"
+brew "openai/tools/tart"

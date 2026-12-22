@@ -218,7 +218,7 @@ echo "switching to: $NEW_MODEL"
 
 step "press 'Restart Server'"
 refresh || { fail "tree read failed before restart"; exit 1; }
-timeout "$STEP_TO" peekaboo click "Restart Server" --app "$APP" --snapshot "$SNAP" >/dev/null 2>&1
+click "Restart Server"
 pass "Restart Server dispatched"
 confirm_restart || { restore_tabs; exit 1; }
 
@@ -248,7 +248,7 @@ refresh || true
 SRV_PID=$NEW_SRV_PID   # the restore restart must replace THIS pid
 if restart_bar_present; then
   step "press 'Restart Server' (restore)"
-  timeout "$STEP_TO" peekaboo click "Restart Server" --app "$APP" --snapshot "$SNAP" >/dev/null 2>&1
+  click "Restart Server"
   pass "Restart Server dispatched (restore)"
   confirm_restart || { restore_tabs; exit 1; }
 else
