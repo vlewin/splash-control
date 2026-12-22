@@ -382,7 +382,7 @@ final class SplashProcess: ObservableObject {
   /// after the argv was built, so a gated flag the user configured would be
   /// dropped on exactly the spawn where they set it. The only consumer is
   /// `buildLaunchArgs`, so the only correct place to resolve it is the spawn.
-  var serveFlags: Set<String> = []
+  private(set) var serveFlags: Set<String> = []
   /// `--kv-format` exists in older releases too, so the flag name alone cannot
   /// prove NVFP4 support. The value appears only in 1.8.0's `serve --help`.
   private var serveSupportsNVFP4 = false
@@ -407,6 +407,10 @@ final class SplashProcess: ObservableObject {
     self.config = new
     refreshSplashVersion()
   }
+
+  /// Testing seam: inject the capability set as if the binary's `serve --help`
+  /// advertised it, so gated-argument tests need no real splash probe.
+  func stubServeFlagsForTesting(_ flags: Set<String>) { serveFlags = flags }
 
   /// Runs `<binary> --version` off the main thread; publishes the parsed version.
   func refreshSplashVersion() {

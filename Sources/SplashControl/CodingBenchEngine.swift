@@ -193,8 +193,12 @@ final class CodingBenchEngine: ObservableObject {
     let json: [String: Any] = [
       "agents": [
         [
-          // OpenCode splits provider/model at the first "/" and sends only the
-          // model part; a "splash/" prefix keeps the full Hub id on the wire.
+          // Workaround for Harbor's opencode agent: it splits provider/model
+          // at the first "/" and sends only the model part on the wire, even
+          // with --skip-model-parsing-and-provider-mapping (Harbor 0.28.0,
+          // agents/installed/opencode.py, opencode_native_model_parts). The
+          // "splash/" prefix keeps the full Hub id on the wire. Removable
+          // once Harbor passes full ids through.
           "name": agent, "model_name": agent.hasPrefix("opencode") ? "splash/\(model)" : model,
           "override_timeout_sec": suite.agentTimeout,
         ]

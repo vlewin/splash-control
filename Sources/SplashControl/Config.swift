@@ -204,6 +204,8 @@ struct SplashConfig: Codable, Equatable {
   /// Wipe the SSD prefix cache and restart the server before each run. A warm
   /// prompt cache speeds later runs up, but KV computed without a LoRA adapter
   /// is invalid with one, so runs that use an adapter want a cold start.
+  /// Stays on by default (owner decision): every bench run starts from a
+  /// clean server with cleared prefix cache, keeping saved runs comparable.
   var codingFreshStart: Bool = true
   var codingJobsDir: String = ""
   /// Tasks per run, passed as `harbor run --n-tasks`. Minimum 1, no ceiling;

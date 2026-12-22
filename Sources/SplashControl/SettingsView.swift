@@ -469,14 +469,31 @@ struct SettingsView: View {
     }
   }
 
+  /// The LoRA row. `LoRAAdapters.status` reads adapter_config.json from disk,
+  /// so compute it once per render and feed the three helpers from that one
+  /// value instead of letting each helper re-read it.
+  private var loraRow: some View {
+    let status = LoRAAdapters.status(
+      adapterDir: config.config.loraAdapter, modelId: config.config.model)
+    return formRow(
+      "LoRA Adapter",
+      loraCaption(status),
+      flags: ["--lora"],
+      warning: loraWarnings(status),
+      error: loraError(status),
+      help:
+        "A local PEFT LoRA adapter folder, passed as --lora (splash 1.8.1+): applied at runtime without changing the model's weights. Stored per model, so switching models never passes an adapter to a target it was not trained on. Takes effect after Restart Server (⌘R). Remove any --lora from Extra Serve Args to avoid a second path."
+    ) {
+      loraAdapterControl
+    }
+  }
+
   /// The caption under the row: what splash does with the saved folder, and
   /// the catalog link wherever this model's family has published adapters.
   /// A saved-vs-running mismatch is the restart bar's job now (shape 11).
-  private var loraCaption: String {
+  private func loraCaption(_ status: LoRAAdapters.Status) -> String {
     let catalog = "[Harness adapters…](splash://lora-catalog)"
-    switch LoRAAdapters.status(
-      adapterDir: config.config.loraAdapter, modelId: config.config.model)
-    {
+    switch status {
     case .none:
       return LoRAAdapters.catalogFamily(forModel: config.config.model) != nil
         ? "Run with the model's own weights · " + catalog
@@ -495,10 +512,8 @@ struct SettingsView: View {
     }
   }
 
-  private var loraError: String? {
-    switch LoRAAdapters.status(
-      adapterDir: config.config.loraAdapter, modelId: config.config.model)
-    {
+  private func loraError(_ status: LoRAAdapters.Status) -> String? {
+    switch status {
     case .mismatch(let base):
       return
         "Adapter base \(base) does not match this model — splash refuses to start (adapter shape check)"
@@ -509,18 +524,16 @@ struct SettingsView: View {
     }
   }
 
-  private var loraFineTuneWarning: String? {
-    if case .fineTune = LoRAAdapters.status(
-      adapterDir: config.config.loraAdapter, modelId: config.config.model)
-    {
+  private func loraFineTuneWarning(_ status: LoRAAdapters.Status) -> String? {
+    if case .fineTune = status {
       return "Adapters were trained on the base model; on a fine-tune results may differ"
     }
     return nil
   }
 
   /// The row's warning line: the flag warnings, then the fine-tune notice.
-  private var loraWarnings: String? {
-    let lines = [loraAdapterWarning, loraFineTuneWarning].compactMap { $0 }
+  private func loraWarnings(_ status: LoRAAdapters.Status) -> String? {
+    let lines = [loraAdapterWarning, loraFineTuneWarning(status)].compactMap { $0 }
     return lines.isEmpty ? nil : lines.joined(separator: " · ")
   }
 
@@ -1600,17 +1613,7 @@ struct SettingsView: View {
           )
         }
 
-        formRow(
-          "LoRA Adapter",
-          loraCaption,
-          flags: ["--lora"],
-          warning: loraWarnings,
-          error: loraError,
-          help:
-            "A local PEFT LoRA adapter folder, passed as --lora (splash 1.8.1+): applied at runtime without changing the model's weights. Stored per model, so switching models never passes an adapter to a target it was not trained on. Takes effect after Restart Server (⌘R). Remove any --lora from Extra Serve Args to avoid a second path."
-        ) {
-          loraAdapterControl
-        }
+        loraRow
 
         optionalTextRow(
           "Max Image Pixels", "Maximum image resolution for vision models · blank = server default",

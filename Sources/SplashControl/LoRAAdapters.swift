@@ -27,6 +27,13 @@ enum LoRAAdapters {
     case unknown
   }
 
+  /// The catalog ships compiled into the app: a newly published adapter needs
+  /// a code change and a release to appear here (AGENTS §15 forbids outbound
+  /// network calls from the app, so it cannot fetch a live list). To add one,
+  /// append an `Entry` under its base-model family key. Family lookup is a
+  /// case-insensitive substring match (`catalogFamily`), so a key must never
+  /// be a substring of an unrelated family's id ("Qwen3.8-Flash-Next" must
+  /// not match "Qwen3.8-27B").
   nonisolated static let catalog: [String: [Entry]] = [
     "Qwen4-35B-A3B": [
       Entry(harness: "pi", repo: "Qwen4-35B-A3B-pi-adapted", folder: "qwen4-pi"),
