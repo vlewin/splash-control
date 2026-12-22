@@ -56,17 +56,29 @@ struct SettingsView: View {
   // Effective server defaults, shown in inline placeholders.
   private let defMaxRequestSize = "128M"  // server default
 
+  // Measured sub-tab bar height (DESIGN.md § 2.1): folded into the window
+  // report below so the window fits the whole tab body, bar included.
+  @State private var subTabBarHeight: CGFloat = 0
+  // Cards + bar, the last report published to DashboardView.
+  @State private var reportedContent: ContentReport? = nil
+
   var body: some View {
     // The bar reads the comparison computed here, not its own copy.
     let changes = pendingChanges
-    VStack(spacing: 12) {
-      // Nested Sub-Navigation (DESIGN.md § 2.1)
+    VStack(spacing: 0) {
+      // Nested Sub-Navigation (DESIGN.md § 2.1): 8 pt above and below,
+      // set on the bar itself; the stack adds no space of its own.
       FixedSegmented(
         width: 580, titles: SettingsSubTab.allCases.map(\.rawValue),
         values: SettingsSubTab.allCases, selection: $subTab
       )
       .fixedSize()
-      .padding(.top, 4)
+      .padding(.vertical, 8)
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.height
+      } action: { h in
+        subTabBarHeight = h
+      }
 
       ScrollView {
         VStack(spacing: 12) {
@@ -111,21 +123,35 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
-        .reportContentHeight("settings-\(subTab.rawValue)")
+        // The cards' contribution to the window report: re-published outside
+        // with the sub-tab bar's measured height added (see below). A
+        // distinct source tag keeps the republished copy from colliding.
+        .reportContentHeight("settings-\(subTab.rawValue)-cards")
       }
       .frame(minWidth: 760)
       .scrollIndicators(.automatic)
       .defaultScrollAnchor(.top)
       // Shape 11 (§2.6): sticky restart bar above the cards on every sub-tab;
       // renders nothing while no saved flag differs, and owns its own spacing
-      // (RestartBar), so a hidden bar reserves no space. No top content
-      // padding: the sub-tab row already sits 12 pt above the first card —
-      // the pre-bar gap.
+      // (RestartBar), so a hidden bar reserves no space.
       .safeAreaBar(edge: .top, spacing: 0) {
         RestartBar(config: config, stats: stats, process: process, changes: changes)
       }
     }
     .frame(minWidth: 760)
+    // The window report must cover the whole tab body — sub-tab bar included:
+    // cards + measured bar height. The ScrollView reports only the cards, so
+    // without this the window opens the bar too short and the last row of the
+    // content stays hidden. Source tag stays "settings-<tab>" so
+    // DashboardView's owner check keeps matching this tab.
+    .onPreferenceChange(ContentHeightKey.self) { report in
+      guard let report, report.source == "settings-\(subTab.rawValue)-cards" else { return }
+      reportedContent = ContentReport(
+        height: report.height + subTabBarHeight, source: "settings-\(subTab.rawValue)")
+    }
+    .background(
+      ContentHeightPublisher(report: reportedContent ?? ContentReport(height: 0, source: ""))
+    )
     .onAppear {
       PowerMode.invalidate()
       clearFieldFocus()

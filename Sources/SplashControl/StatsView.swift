@@ -40,22 +40,25 @@ struct StatsView: View {
 
   var body: some View {
     ScrollView {
-      VStack(spacing: 16) {
-        // Nested Sub-Navigation (DESIGN.md Standard)
+      VStack(spacing: 0) {
+        // Nested Sub-Navigation (DESIGN.md § 2.1): 8 pt above and below,
+        // set on the bar itself; the stack adds no space of its own.
         FixedSegmented(
           width: 480, titles: SubTab.allCases.map(\.rawValue), values: SubTab.allCases,
           selection: $subTab
         )
         .fixedSize()
-        .padding(.top, 4)
+        .padding(.vertical, 8)
 
-        switch subTab {
-        case .history:
-          historyContent
-        case .benchmark:
-          BenchSection(bench: bench)
-        case .coding:
-          CodingBenchView(config: config, engine: coding, prepareFreshServer: prepareFreshServer)
+        VStack(spacing: 16) {
+          switch subTab {
+          case .history:
+            historyContent
+          case .benchmark:
+            BenchSection(bench: bench)
+          case .coding:
+            CodingBenchView(config: config, engine: coding, prepareFreshServer: prepareFreshServer)
+          }
         }
       }
       .padding(16)

@@ -208,6 +208,17 @@ lint_check "window/card backgrounds go through Surfaces, not the system styles" 
     "! grep -rnE 'secondarySystemBackground|\.background\.secondary' Sources \
 --include='*.swift' | grep -v 'Sources/SplashControl/Surfaces.swift' | grep -q ."
 
+# 12. Sub-tab bars (DESIGN.md § 2.1): 8 pt above and below, set on the bar
+#     itself. The old 4-pt-top/12-pt-bottom split read as a centred bar with
+#     a dead band under it; the lint pins the current shape.
+for _view in Sources/SplashControl/SettingsView.swift Sources/SplashControl/StatsView.swift; do
+    lint_check "$_view sub-tab bar has .padding(.vertical, 8)" \
+        "grep -q '\.padding(\.vertical, 8)' '$_view'"
+done
+lint_check "no sub-tab bar keeps the old .padding(.top, 4) right after FixedSegmented" \
+    "! grep -A 6 'FixedSegmented(' Sources/SplashControl/SettingsView.swift \
+Sources/SplashControl/StatsView.swift | grep -q '\.padding(\.top, 4)'"
+
 if [ "$lint_failures" -ne 0 ]; then
     echo ""
     echo "$lint_failures layout safety lint(s) FAILED. Aborting."
