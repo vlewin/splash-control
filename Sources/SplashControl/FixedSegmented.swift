@@ -29,6 +29,12 @@ struct FixedSegmented<Value: Hashable>: NSViewRepresentable {
   /// Draw the labels semibold. Only the main tab bar opts in; every other
   /// use stays regular-weight.
   var bold: Bool = false
+  /// Tint the selected segment's bevel (dark-only colour from
+  /// `Surfaces.pillSelection`, applied through
+  /// `NSSegmentedControl.selectedSegmentBezelColor`, macOS 10.12.2+).
+  /// Only the main tab bar opts in; every other use keeps the system
+  /// selection look.
+  var selectedBezel: Bool = false
   @Environment(\.uiScale) private var uiScale
 
   private var step: CGFloat { scale ?? uiScale }
@@ -47,6 +53,7 @@ struct FixedSegmented<Value: Hashable>: NSViewRepresentable {
       action: #selector(Coordinator.changed(_:))
     )
     applyFontAndWidth(control)
+    control.selectedSegmentBezelColor = selectedBezel ? Surfaces.pillSelection : nil
     return control
   }
 
@@ -56,6 +63,7 @@ struct FixedSegmented<Value: Hashable>: NSViewRepresentable {
     context.coordinator.selection = $selection
     control.isEnabled = context.environment.isEnabled
     applyFontAndWidth(control)
+    control.selectedSegmentBezelColor = selectedBezel ? Surfaces.pillSelection : nil
     context.coordinator.sync(control: control, selection: selection)
   }
 

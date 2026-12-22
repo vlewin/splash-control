@@ -13,6 +13,25 @@ enum Surfaces {
     isDark($0) ? navy(0x17_21_2B) : .windowBackgroundColor
   }
 
+  /// Toolbar tab-pill fill (DESIGN.md `surface-card`). Dark pins the navy
+  /// card colour the pill draws itself; light is `.clear`, so the pill keeps
+  /// the system glass look untouched there.
+  static let pillBackground = NSColor(name: nil) {
+    isDark($0) ? navy(0x1E_2D_3B) : .clear
+  }
+
+  /// Hairline stroke around the toolbar pill: white at 6 % in dark only.
+  static let pillHairline = NSColor(name: nil) {
+    isDark($0) ? NSColor.white.withAlphaComponent(0.06) : .clear
+  }
+
+  /// Selected toolbar segment bevel: white at 10 % in dark only
+  /// (DESIGN.md `surface-control`), `.clear` in light so the system look
+  /// stays. Applied through `NSSegmentedControl.selectedSegmentBezelColor`.
+  static let pillSelection = NSColor(name: nil) {
+    isDark($0) ? NSColor.white.withAlphaComponent(0.10) : .clear
+  }
+
   /// `darkAqua` and its variants (high contrast, increase contrast).
   private static func isDark(_ appearance: NSAppearance) -> Bool {
     appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua

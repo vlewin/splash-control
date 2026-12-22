@@ -217,6 +217,14 @@ lint_check "window/card backgrounds go through Surfaces, not the system styles" 
 lint_check "dashboard titlebar is transparent so Surfaces.window reaches the toolbar" \
     "grep -q 'titlebarAppearsTransparent = true' Sources/SplashControl/AppDelegate.swift"
 
+# The dark toolbar pill hides the macOS 26 shared glass behind its item and
+# draws a navy Capsule instead; light keeps the system glass via `.automatic`
+# (see DashboardView toolbar). Pinned so a refactor cannot hide the glass in
+# light too, or drop the dark hide and bring the grey glass back.
+lint_check "toolbar pill hides the system shared background in dark only" \
+    "grep -qF 'sharedBackgroundVisibility(colorScheme == .dark ? .hidden : .automatic)' \
+Sources/SplashControl/DashboardView.swift"
+
 # 12. Sub-tab bars (DESIGN.md § 2.1): 8 pt above and below, set on the bar
 #     itself. The old 4-pt-top/12-pt-bottom split read as a centred bar with
 #     a dead band under it; the lint pins the current shape.
