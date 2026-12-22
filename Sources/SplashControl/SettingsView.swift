@@ -696,15 +696,17 @@ struct SettingsView: View {
   private func contextRow(_ s: HubSummary) -> some View {
     let ctxVerdict = SettingsValidator.context(config.config.maxContext)
     let ctxWarning = ctxVerdict?.ok == false ? ctxVerdict?.text : nil
+    let hostWarning = SplashConfig.contextHostWarning(
+      config.config.maxContext, physicalGiB: HostMemory.physicalGiB)
     let ctxSubtitle =
       ctxWarning == nil
       ? (ctxVerdict?.text ?? "Maximum token limit per request · Auto = engine decides")
       : ""
     return formRow(
       "Context Window", ctxSubtitle, flags: ["--max-context"], status: contextVerdict(s),
-      warning: ctxWarning,
+      warning: ctxWarning ?? hostWarning,
       help:
-        "The enforced context window. Keep it equal to what your client caps at, or a request is rejected before it reaches the engine. Auto lets the engine decide; 256K is the model's native window, and the rows above it (512K, 1M) stretch it with YaRN, which changes output at every length. Those rows are offered only on hosts with 64 GiB or more of unified memory."
+        "The enforced context window. Keep it equal to what your client caps at, or a request is rejected before it reaches the engine. Auto lets the engine decide; 256K is the model's native window, and the rows above it (512K, 1M) stretch it with YaRN, which changes output at every length. On Macs under 64 GiB, sizes above 128K show a warning: they may spill to SSD or fail to load."
     ) {
       SelectField(
         selection: Binding(
