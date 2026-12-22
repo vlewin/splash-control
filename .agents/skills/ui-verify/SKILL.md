@@ -31,6 +31,12 @@ Run `verify-changes` first; this skill starts with a green `make verify`.
   `Tests/Snapshots/OS_VERSION` differs). A new reusable control gets a case.
 - Offscreen view cases: `make snap-view SNAP=<case>` renders one view to PNG
   with no app — use it for states the live app cannot show safely.
+- Host-gated UI (RAM tier, display, OS feature) that this Mac does not meet:
+  temporarily move the gate so it shows here (e.g. `< 64` → `< 96` GiB,
+  marked `// TEMP preview, revert`), `make app` → `make reload-ui` →
+  screenshot, then revert, rebuild, reload and `make verify`; prove the revert
+  with `git diff HEAD | grep -c 'TEMP preview'` = 0. "Hidden on this host" is
+  never a verification result.
 
 ## 3. Never
 Change user settings, pick menu items that save, click Run, Save, Delete,
