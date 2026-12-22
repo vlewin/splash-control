@@ -132,8 +132,8 @@ lint_check "Info declares the supported splash range" \
 #     on the 256K cap, and the Settings control being a Picker.
 lint_check "context rows keep the base 32/64/128K set" \
     "grep -q '\"32K\", \"64K\", \"128K\"' Sources/SplashControl/Config.swift"
-lint_check "256K row is gated on 64 GiB of unified memory" \
-    "grep -q 'physicalGiB >= 64' Sources/SplashControl/Config.swift"
+lint_check "context above 128K warns on hosts under 64 GiB" \
+    "grep -q 'physicalGiB < 64' Sources/SplashControl/Config.swift"
 lint_check "context row in Settings is a select (SelectField), not a free-text field" \
     "grep -A 14 '\"Context Window\"' Sources/SplashControl/SettingsView.swift | grep -q 'SelectField('"
 
@@ -936,9 +936,9 @@ check("default context on a 24 GiB host is 64K", SplashConfig.defaultMaxContext(
 check("default context on a 64 GiB host is 128K", SplashConfig.defaultMaxContext(physicalGiB: 64), "128K")
 check("default context on an unknown host takes the small end",
       SplashConfig.defaultMaxContext(physicalGiB: nil), "64K")
-checkEq("picker rows: the base set below the 256K gate", SplashConfig.contextChoices(physicalGiB: 48),
-        ["32K", "64K", "128K"])
-checkEq("a 64 GiB host gets the 256K cap and the YaRN rows", SplashConfig.contextChoices(physicalGiB: 64),
+checkEq("picker rows: every host gets every row (issue #102)", SplashConfig.contextChoices(physicalGiB: 48),
+        ["32K", "64K", "128K", "256K", "512K", "1M"])
+checkEq("a 64 GiB host also gets every row", SplashConfig.contextChoices(physicalGiB: 64),
         ["32K", "64K", "128K", "256K", "512K", "1M"])
 checkNil("config default kvFormat nil (flag omitted)", empty.kvFormat)
 checkNil("config default maxCacheDisk nil (flag omitted)", empty.maxCacheDisk)
