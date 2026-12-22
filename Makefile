@@ -1,4 +1,4 @@
-.PHONY: help build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check
+.PHONY: help quick build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check
 
 help: ## show targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ test: ## swift-testing suite
 FILTER ?= Bench
 test-bench: ## agent inner loop: matching tests only, failures + summary
 	@set -o pipefail; swift test $(TESTING_PLUGIN_FLAGS) --filter '$(FILTER)' 2>&1 | grep -E '✘|error:|Test run with'
+
+quick: ## inner loop per edit: build + TESTS= suite + lint changed files (verify once at the end)
+	@TESTING_PLUGIN_FLAGS='$(TESTING_PLUGIN_FLAGS)' TESTS='$(TESTS)' bash Scripts/quick.sh
 
 lint: ## formatter gate, zero warnings (strict)
 	xcrun swift-format lint --strict --recursive Sources

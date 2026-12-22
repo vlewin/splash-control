@@ -30,7 +30,11 @@ long threads, and repeat expensive checks. Design every task for that.
 4. The 3–5 DESIGN.md / AGENTS.md rules that apply, pasted — not "read DESIGN.md".
 5. For UI: the mockup section's HTML fragment pasted verbatim plus the
    matching DESIGN.md § 2.14 rows, not a description of the look.
-6. Commands: iterate with `make test-bench [FILTER=…]`; finish with `make app`.
+6. Commands: after each edit `make quick TESTS=<suite>` (incremental build,
+   that suite, formatter on changed files; ~15–30 s). Once, on the finished
+   tree: `make verify` (never separate build/check/test/lint runs: verify
+   covers them), report `git diff HEAD | shasum` with its result, then
+   `make app` if the app must change.
    UI tasks then run `make reload-ui` (restarts the UI only; the server keeps
    running) and `make screenshot VIEW=<tab> SUB=<sub-tab>`, and compare the PNG
    with the pasted fragment.
@@ -52,13 +56,16 @@ long threads, and repeat expensive checks. Design every task for that.
    <what you need>`. Never wait, poll, retry in the background, or edit files
    you do not own to get around it." The orchestrator removes the cause, then
    re-delegates a narrower task.
+14. Orchestrator: when the reported diff hash matches `git diff HEAD | shasum`
+   now, the delegate's green `make verify` covers that tree; do not re-run it.
+   Any edit after it (yours included) means one more `make verify`.
 
 - Review briefs: name the lens and the SHA, require the report file
   `issues/reviews/<branch>-<lens>.md` and a summary-only final message
   (pull-request-review skill, Output).
 
 ## 3. Who verifies what
-- Agent: builds, targeted tests (`make test-bench`), `make app`.
+- Agent: builds, `make quick` per edit, one `make verify` at the end, `make app`.
 - Orchestrator, after every task: `make verify` once, `make reload-ui`,
   `make screenshot VIEW=<tab>`, then side-by-side with the
     approved mockup (DESIGN.md §4). `SUB=<sub-tab>` drives Statistics only

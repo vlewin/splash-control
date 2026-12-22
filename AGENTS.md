@@ -110,7 +110,7 @@ Record corrections here as one-line rules ("Always use X for Y"), not vague advi
   - Always test pickers/option lists in three states (none, selected-in-list, selected-not-in-list) — `where x != selected` dropped the selection twice.
   - Always `git fetch` and merge `origin/main` into the PR branch immediately before creating a PR, and report the behind/ahead count so the base is checkable, not assumed.
 - *Rotation*: ≤ 10 entries; fold durable rules into their section; periodically delete lines whose removal causes no mistake.
-- *Size budget*: ≤ ~320 lines / ≤ 20 KB (2026 guidance; Codex truncates at 32 KiB). New detail goes to a reference doc.
+- *Size budget*: ≤ ~320 lines / ≤ 20 KB (Codex truncates at 32 KiB). New detail goes to a reference doc.
 
 ## 10. Project context & Invariant constraints
 
@@ -149,7 +149,7 @@ The **DTO mirror** (`StatusDTO`, `SplashClient` completion types) and **app logi
 ### Checks
 
 ```bash
-make build    # fast inner loop
+make quick    # inner loop per edit: build + TESTS=<suite> + lint changed files
 make check    # script suites (core + agent-status)
 make test     # swift-testing suite (DTO mirror + app logic)
 make lint     # formatter gate (strict, zero warnings)
