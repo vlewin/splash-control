@@ -106,7 +106,7 @@ Record corrections here as one-line rules ("Always use X for Y"), not vague advi
   - Never start a shell-command line with `=` (`===` separators) — zsh expands a leading `=` to a command path; use `---` instead.
   - Never evaluate O(N) bucketing or geometry inside Chart/ForEach mark closures — hoist once before the builder.
   - Never run an interactive git command (`rebase --continue`, `commit`, `rebase -i`) in the background: with no TTY it blocks forever on the editor. Run it in the foreground with `GIT_EDITOR=true`.
-  - Never stop the `splash` server — the agent runs on it. Load a rebuilt UI via **Restart Splash Control** (Developer Tools): it sets `keepServerOnQuit`, so the app pid changes, the splash pid does not. If the running copy predates it, announce a restart and choose **Keep Running**.
+  - Never stop the `splash` server — the agent runs on it. UI tests that open menus or restart it need a yes first (Tests/UI/README.md). Load a rebuilt UI via **Restart Splash Control** (Developer Tools): it sets `keepServerOnQuit`, so the app pid changes, the splash pid does not. If the running copy predates it, announce a restart and choose **Keep Running**.
   - Always test pickers/option lists in three states (none, selected-in-list, selected-not-in-list) — `where x != selected` dropped the selection twice.
   - Always `git fetch` and merge `origin/main` into the PR branch immediately before creating a PR, and report the behind/ahead count so the base is checkable, not assumed.
 - *Rotation*: ≤ 10 entries; fold durable rules into their section; periodically delete lines whose removal causes no mistake.
