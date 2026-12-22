@@ -1428,7 +1428,9 @@ final class SplashProcess: ObservableObject {
         // Only fall back to stopped if we never launched it ourselves.
         if case .running = state { state = .stopped }
         if case .starting = state { state = .stopped }
-        if case .restarting = state { state = .stopped }
+        // Mid-restart the old process is already gone (process == nil) while
+        // the port frees up: only a restart whose new process died is stopped.
+        if case .restarting = state, process != nil { state = .stopped }
       }
     }
   }
