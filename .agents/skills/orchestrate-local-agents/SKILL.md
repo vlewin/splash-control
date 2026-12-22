@@ -29,11 +29,9 @@ long threads, and repeat expensive checks. Design every task for that.
   Antigravity `gemini-4-hydrogen`). Local splash/default took 26 min for one.
 - Small, focused logic or UI with a mockup: `splash/default` (free, local).
 - Read-only reviews: a different model family than the one that wrote the code.
-- Before a `splash/default` task, check the GPU is free: other projects run
-  splash sessions too (2 lanes, one GPU). Busy = an OpenCode session on the
-  splash provider updated in the last 60 s:
-  `sqlite3 -readonly ~/.local/share/opencode/opencode.db "select title from session_v2 where model like '%\"splash\"%' and time_updated > (strftime('%s','now')-60)*1000"`.
-  Busy → use a hosted model or wait; never stack a third.
+- Parallel splash sessions are fine up to the server's
+  `--max-concurrent-requests` (2 today), across all projects. Slow steps come
+  from long contexts and prefill stalls, not from a second stream.
 - Quota hit: fall back to `splash/default`, never silently to another provider.
 
 ## 1c. Make the brief do the searching
