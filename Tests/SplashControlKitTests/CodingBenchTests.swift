@@ -446,8 +446,7 @@ func jobDirRoundTrip() throws {
   // The shape an older build wrote: no jobDir key at all.
   let legacy = #"{"dataset":"d","agent":"a","model":"m","total":0,"passed":0,"failed":0,"#
     + #""running":0,"pending":0,"tokensIn":0,"tokensOut":0,"trials":[]}"#
-  let decoded = try #require(
-    try JSONDecoder().decode(CodingBenchRecord.self, from: Data(legacy.utf8)))
+  let decoded = try JSONDecoder().decode(CodingBenchRecord.self, from: Data(legacy.utf8))
   #expect(decoded.jobDir == nil)
   #expect(decoded.recordedEffort == "none")  // no effort key, same as jobDir
 }

@@ -50,7 +50,7 @@ struct ServerArgvConfigTests {
 
   @Test("a raw token count becomes the config's K form")
   func canonicalContext() {
-    var base = SplashConfig()
+    let base = SplashConfig()
     func ctx(_ raw: String) -> String? {
       ServerArguments.configDescribingServer(["--max-context", raw], base: base, lan: nil).maxContext
     }
@@ -65,7 +65,7 @@ struct ServerArgvConfigTests {
 
   @Test("a byte memory limit becomes the config's GiB form")
   func canonicalMaxMemory() {
-    var base = SplashConfig()
+    let base = SplashConfig()
     func mem(_ raw: String) -> String? {
       ServerArguments.configDescribingServer(["--max-memory", raw], base: base, lan: nil).maxMemory
     }
@@ -78,7 +78,7 @@ struct ServerArgvConfigTests {
 
   @Test("the server's seconds become the config's duration form")
   func canonicalIdleRelease() {
-    var base = SplashConfig()
+    let base = SplashConfig()
     func idle(_ raw: String) -> String? {
       ServerArguments.configDescribingServer(["--idle-release", raw], base: base, lan: nil).idleRelease
     }
