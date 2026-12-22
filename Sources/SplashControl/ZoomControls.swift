@@ -50,7 +50,7 @@ struct ZoomButtonStyle: ButtonStyle {
       .background(
         prominent
           ? AnyShapeStyle(Color.accentColor.opacity(configuration.isPressed ? 0.65 : 0.85))
-          : AnyShapeStyle(.background.secondary.opacity(configuration.isPressed ? 0.6 : 1)),
+          : AnyShapeStyle(SurfaceCardStyle().opacity(configuration.isPressed ? 0.6 : 1)),
         in: RoundedRectangle(cornerRadius: chrome.radius)
       )
       .overlay(
@@ -86,7 +86,7 @@ struct ZoomFieldChrome: ViewModifier {
       .font(.system(size: 13 * chrome.s))
       .padding(.vertical, chrome.fieldY)
       .padding(.horizontal, chrome.fieldX)
-      .background(.background.secondary, in: RoundedRectangle(cornerRadius: chrome.radius))
+      .background(.surfaceCard, in: RoundedRectangle(cornerRadius: chrome.radius))
       .overlay(
         RoundedRectangle(cornerRadius: chrome.radius)
           .strokeBorder(border, lineWidth: focused ? 2 : chrome.stroke)

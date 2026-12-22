@@ -11,23 +11,32 @@ struct RestartBar: View {
   @ObservedObject var config: ConfigStore
   @ObservedObject var stats: StatsModel
   @ObservedObject var process: SplashProcess
-
-  /// Saved vs running argv, only while the server runs and its command line is
-  /// known — nothing reliable to compare or discard to otherwise.
-  private var changes: [PendingRestart.Change] {
-    guard process.state == .running, let running = process.launchedArgs ?? process.adoptedArgs
-    else { return [] }
-    return PendingRestart.changes(saved: process.launchArgs, running: running)
-  }
+  /// Saved vs running argv, computed once by SettingsView instead of a second
+  /// copy here.
+  let changes: [PendingRestart.Change]
 
   var body: some View {
-    let changes = changes
     if process.isBusy || !changes.isEmpty {
       HStack(spacing: 10) {
         if process.isBusy {
           ProgressView()
             .controlSize(.small)
-          Text("Restarting… loading \(ModelCatalog.displayName(for: config.config.model))")
+          // `.restarting` is preserved across `start()` (SplashProcess), so a
+          // first start and a restart read differently here.
+          Text(
+            (process.state == .restarting ? "Restarting… loading " : "Starting… loading ")
+              + ModelCatalog.displayName(for: config.config.model)
+          )
+          .font(f(size: 13, weight: .bold))
+          .foregroundStyle(.orange)
+        } else if process.benchLoRAOverrideActive {
+          // A Coding bench run holds a run-only LoRA override: Discard would
+          // rebuild the saved config from that argv and overwrite the everyday
+          // adapter. The run restores the server itself when it ends.
+          Text("⚠")
+            .font(f(size: 13))
+            .foregroundStyle(.orange)
+          Text("Coding run active · changes apply after it ends")
             .font(f(size: 13, weight: .bold))
             .foregroundStyle(.orange)
         } else {
@@ -37,14 +46,17 @@ struct RestartBar: View {
           message(changes)
         }
         Spacer()
-        // While a restart is in flight there is nothing to discard or restart:
-        // both buttons would fight the running one (mockup Rules).
-        if !process.isBusy {
+        // While a restart is in flight, or a bench run holds the LoRA override,
+        // there is nothing to discard or restart: both buttons would fight the
+        // running one (mockup Rules) and Discard would save the run's adapter.
+        if !process.isBusy, !process.benchLoRAOverrideActive {
           Button("Discard") {
             guard let running = process.launchedArgs ?? process.adoptedArgs else { return }
             // `configDescribingServer` only restores flags; the model needs
             // setModel so the running model's own profile is reloaded. The
-            // deferred flag keeps the config sink from restarting on it.
+            // deferred flag keeps the config sink from restarting on it. A
+            // running argv that names no model (model-dir-only) has none to
+            // restore, and `changes` reports no Model change for it.
             if let runningModel = PendingRestart.runningModel(running),
               runningModel != config.config.model
             {

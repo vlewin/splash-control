@@ -56,15 +56,31 @@ struct SettingsView: View {
   // Effective server defaults, shown in inline placeholders.
   private let defMaxRequestSize = "128M"  // server default
 
+  // Measured sub-tab bar height (DESIGN.md § 2.1): folded into the window
+  // report below so the window fits the whole tab body, bar included.
+  @State private var subTabBarHeight: CGFloat = 0
+  /// The docked RestartBar (0 while hidden) also sits outside the ScrollView.
+  @State private var restartBarHeight: CGFloat = 0
+  // Cards + bar, the last report published to DashboardView.
+  @State private var reportedContent: ContentReport? = nil
+
   var body: some View {
-    VStack(spacing: 12) {
-      // Nested Sub-Navigation (DESIGN.md § 2.1)
+    // The bar reads the comparison computed here, not its own copy.
+    let changes = pendingChanges
+    VStack(spacing: 0) {
+      // Nested Sub-Navigation (DESIGN.md § 2.1): 8 pt above and below,
+      // set on the bar itself; the stack adds no space of its own.
       FixedSegmented(
         width: 580, titles: SettingsSubTab.allCases.map(\.rawValue),
         values: SettingsSubTab.allCases, selection: $subTab
       )
       .fixedSize()
-      .padding(.top, 4)
+      .padding(.vertical, 8)
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.height
+      } action: { h in
+        subTabBarHeight = h
+      }
 
       ScrollView {
         VStack(spacing: 12) {
@@ -109,21 +125,41 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
-        .reportContentHeight("settings-\(subTab.rawValue)")
+        // The cards' contribution to the window report: re-published outside
+        // with the sub-tab bar's measured height added (see below). A
+        // distinct source tag keeps the republished copy from colliding.
+        .reportContentHeight("settings-\(subTab.rawValue)-cards")
       }
       .frame(minWidth: 760)
       .scrollIndicators(.automatic)
       .defaultScrollAnchor(.top)
       // Shape 11 (§2.6): sticky restart bar above the cards on every sub-tab;
       // renders nothing while no saved flag differs, and owns its own spacing
-      // (RestartBar), so a hidden bar reserves no space. No top content
-      // padding: the sub-tab row already sits 12 pt above the first card —
-      // the pre-bar gap.
+      // (RestartBar), so a hidden bar reserves no space.
       .safeAreaBar(edge: .top, spacing: 0) {
-        RestartBar(config: config, stats: stats, process: process)
+        RestartBar(config: config, stats: stats, process: process, changes: changes)
+          .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+          } action: {
+            restartBarHeight = $0
+          }
       }
     }
     .frame(minWidth: 760)
+    // The window report must cover the whole tab body — sub-tab bar and the
+    // docked restart bar included: cards + both measured bar heights. The ScrollView reports only the cards, so
+    // without this the window opens the bar too short and the last row of the
+    // content stays hidden. Source tag stays "settings-<tab>" so
+    // DashboardView's owner check keeps matching this tab.
+    .onPreferenceChange(ContentHeightKey.self) { report in
+      guard let report, report.source == "settings-\(subTab.rawValue)-cards" else { return }
+      reportedContent = ContentReport(
+        height: report.height + subTabBarHeight + restartBarHeight,
+        source: "settings-\(subTab.rawValue)")
+    }
+    .background(
+      ContentHeightPublisher(report: reportedContent ?? ContentReport(height: 0, source: ""))
+    )
     .onAppear {
       PowerMode.invalidate()
       clearFieldFocus()
@@ -166,7 +202,7 @@ struct SettingsView: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(12)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
@@ -202,6 +238,7 @@ struct SettingsView: View {
   private func formRow<Control: View>(
     _ title: String,
     _ subtitle: String,
+    flags: [String] = [],
     status: String? = nil,
     warning: String? = nil,
     error: String? = nil,
@@ -210,9 +247,9 @@ struct SettingsView: View {
     @ViewBuilder control: @escaping () -> Control
   ) -> some View {
     FormRow(
-      title: title, subtitle: subtitle, status: rowStatus(title, status: status),
+      title: title, subtitle: subtitle, status: rowStatus(flags, status: status),
       warning: warning, error: error,
-      changed: pendingChanges.contains { $0.label == title }
+      changed: flags.contains(where: isChanged)
     ) {
       control()
     }
@@ -220,14 +257,29 @@ struct SettingsView: View {
     .modifier(OptionalHelp(text: help))
   }
 
+  /// Whether a pending change owns `flag` (shape 11: rows match changes by
+  /// flag, never by row title).
+  private func isChanged(_ flag: String) -> Bool {
+    pendingChanges.contains { $0.flag == flag }
+  }
+
+  /// The changed dot for a hand-rolled row that cannot use `formRow` (the
+  /// Allowed Hosts row, shape 5 with a top-aligned label).
+  @ViewBuilder
+  private func changedDot(flags: [String]) -> some View {
+    if flags.contains(where: isChanged) { ChangedDot() }
+  }
+
   /// A changed row's status leads with what the server is running (§2.6
   /// status-first); the API key's value is never shown, only set/none.
-  private func rowStatus(_ title: String, status: String?) -> String? {
-    guard let change = pendingChanges.first(where: { $0.label == title }) else { return status }
+  private func rowStatus(_ flags: [String], status: String?) -> String? {
+    guard let change = pendingChanges.first(where: { flags.contains($0.flag) }) else {
+      return status
+    }
     let prefix: String
-    if change.label == "API Key" {
+    if change.flag == "--api-key" {
       prefix = "Running: \(change.running == nil ? "none" : "set")"
-    } else if change.label == "Model" {
+    } else if change.flag == "--model" {
       // A hub id is unreadable in a caption; the row names the model the way
       // every other model label in the app does.
       prefix = "Running: \(change.running.map(ModelCatalog.displayName(for:)) ?? "none")"
@@ -241,12 +293,13 @@ struct SettingsView: View {
   private func toggleRow(
     _ title: String,
     _ subtitle: String,
+    flags: [String] = [],
     warning: String? = nil,
     isOn: Binding<Bool>,
     disabled: Bool = false,
     help: String? = nil
   ) -> some View {
-    formRow(title, subtitle, warning: warning, help: help, disabled: disabled) {
+    formRow(title, subtitle, flags: flags, warning: warning, help: help, disabled: disabled) {
       // Vector switch (ZoomSwitch), not `.toggleStyle(.switch)`: the AppKit
       // cell draws one of three fixed sizes and would sit stubby next to
       // step-scaled labels.
@@ -257,13 +310,14 @@ struct SettingsView: View {
   private func optionalTextRow(
     _ title: String,
     _ subtitle: String,
+    flags: [String] = [],
     placeholder: String,
     field: Binding<String?>,
     width: ControlWidth = .xl,
     warning: String? = nil,
     help: String? = nil
   ) -> some View {
-    formRow(title, subtitle, warning: warning, help: help) {
+    formRow(title, subtitle, flags: flags, warning: warning, help: help) {
       TextField(
         placeholder,
         text: Binding(
@@ -375,14 +429,8 @@ struct SettingsView: View {
   }
 
   private func chooseLoRAAdapter() {
-    let panel = NSOpenPanel()
-    panel.canChooseFiles = false
-    panel.canChooseDirectories = true
-    panel.allowsMultipleSelection = false
-    panel.message = "Choose a PEFT LoRA adapter folder"
-    panel.prompt = "Choose"
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    setLoRAAdapter(url.path)
+    guard let path = LoRAAdapters.chooseAdapterFolder() else { return }
+    setLoRAAdapter(path)
   }
 
   private func chooseCacheDir() {
@@ -424,30 +472,6 @@ struct SettingsView: View {
     return nil
   }
 
-  /// Sentinel for the "Choose folder…" entry: picking it opens the folder
-  /// panel instead of becoming the selection.
-  private static let loraChooseSentinel = "__choose__"
-
-  /// The pop-up's entries: None, the served model's family's installed
-  /// adapters, the stored folder when it is not one of them (never a blank
-  /// menu), then Choose folder….
-  private var loraAdapterOptions: [(label: String, value: String)] {
-    let stored = (config.config.loraAdapter ?? "").trimmingCharacters(in: .whitespaces)
-    let local = LoRAAdapters.localAdapters(forModel: config.config.model)
-    var options: [(label: String, value: String)] = [("None", "")]
-    for path in local {
-      options.append((label: (path as NSString).lastPathComponent, value: path))
-    }
-    if !stored.isEmpty, !local.contains(stored) {
-      let exists = FileManager.default.fileExists(
-        atPath: (stored as NSString).expandingTildeInPath)
-      let name = (stored as NSString).lastPathComponent
-      options.append((label: name + (exists ? "" : " (missing)"), value: stored))
-    }
-    options.append((label: "Choose folder…", value: Self.loraChooseSentinel))
-    return options
-  }
-
   /// The pop-up plus the folder button beside it (docs/mockups/lora-adapters.html).
   private var loraAdapterControl: some View {
     HStack(spacing: 8) {
@@ -456,14 +480,15 @@ struct SettingsView: View {
           get: { (config.config.loraAdapter ?? "").trimmingCharacters(in: .whitespaces) },
           set: { value in
             // The sentinel only opens the panel; the selection stays where it was.
-            if value == Self.loraChooseSentinel {
+            if value == LoRAAdapters.chooseSentinel {
               chooseLoRAAdapter()
             } else {
               setLoRAAdapter(value.isEmpty ? nil : value)
             }
           }
         ),
-        options: loraAdapterOptions,
+        options: LoRAAdapters.menuOptions(
+          stored: config.config.loraAdapter, modelId: config.config.model, markMissing: true),
         width: .l
       )
       Button {
@@ -478,14 +503,31 @@ struct SettingsView: View {
     }
   }
 
+  /// The LoRA row. `LoRAAdapters.status` reads adapter_config.json from disk,
+  /// so compute it once per render and feed the three helpers from that one
+  /// value instead of letting each helper re-read it.
+  private var loraRow: some View {
+    let status = LoRAAdapters.status(
+      adapterDir: config.config.loraAdapter, modelId: config.config.model)
+    return formRow(
+      "LoRA Adapter",
+      loraCaption(status),
+      flags: ["--lora"],
+      warning: loraWarnings(status),
+      error: loraError(status),
+      help:
+        "A local PEFT LoRA adapter folder, passed as --lora (splash 1.8.1+): applied at runtime without changing the model's weights. Stored per model, so switching models never passes an adapter to a target it was not trained on. Takes effect after Restart Server (⌘R). Remove any --lora from Extra Serve Args to avoid a second path."
+    ) {
+      loraAdapterControl
+    }
+  }
+
   /// The caption under the row: what splash does with the saved folder, and
   /// the catalog link wherever this model's family has published adapters.
   /// A saved-vs-running mismatch is the restart bar's job now (shape 11).
-  private var loraCaption: String {
+  private func loraCaption(_ status: LoRAAdapters.Status) -> String {
     let catalog = "[Harness adapters…](splash://lora-catalog)"
-    switch LoRAAdapters.status(
-      adapterDir: config.config.loraAdapter, modelId: config.config.model)
-    {
+    switch status {
     case .none:
       return LoRAAdapters.catalogFamily(forModel: config.config.model) != nil
         ? "Run with the model's own weights · " + catalog
@@ -504,10 +546,8 @@ struct SettingsView: View {
     }
   }
 
-  private var loraError: String? {
-    switch LoRAAdapters.status(
-      adapterDir: config.config.loraAdapter, modelId: config.config.model)
-    {
+  private func loraError(_ status: LoRAAdapters.Status) -> String? {
+    switch status {
     case .mismatch(let base):
       return
         "Adapter base \(base) does not match this model — splash refuses to start (adapter shape check)"
@@ -518,18 +558,16 @@ struct SettingsView: View {
     }
   }
 
-  private var loraFineTuneWarning: String? {
-    if case .fineTune = LoRAAdapters.status(
-      adapterDir: config.config.loraAdapter, modelId: config.config.model)
-    {
+  private func loraFineTuneWarning(_ status: LoRAAdapters.Status) -> String? {
+    if case .fineTune = status {
       return "Adapters were trained on the base model; on a fine-tune results may differ"
     }
     return nil
   }
 
   /// The row's warning line: the flag warnings, then the fine-tune notice.
-  private var loraWarnings: String? {
-    let lines = [loraAdapterWarning, loraFineTuneWarning].compactMap { $0 }
+  private func loraWarnings(_ status: LoRAAdapters.Status) -> String? {
+    let lines = [loraAdapterWarning, loraFineTuneWarning(status)].compactMap { $0 }
     return lines.isEmpty ? nil : lines.joined(separator: " · ")
   }
 
@@ -567,6 +605,7 @@ struct SettingsView: View {
           config.config.loopAdapterEnabled
             ? "Middle layers loop over the target · --loop-adapter"
             : "Off · the folder is kept for later",
+          flags: ["--loop-adapter"],
           warning: loopAdapterWarning,
           isOn: Binding(
             get: { config.config.loopAdapterEnabled },
@@ -581,6 +620,7 @@ struct SettingsView: View {
         formRow(
           "Adapter folder",
           "Looped-Qwen4-35B-A3B bundle · validated for loop_adapter_mlx.json",
+          flags: ["--loop-adapter"],
           help:
             "Passed as --loop-adapter (splash 1.7.7+). The folder holds loop_adapter_mlx.json and its .safetensors, as Looped-Qwen4-35B-A3B ships them; upstream runs the loop's middle layers two or three times per token over the Qwen4-35B-A3B target, with the KV and state of each pass. The T=2 bundle (mlx/default_t2) trades a little quality for fewer passes. Stored per model, so switching models never passes a Qwen4-only adapter to another target. Takes effect after Restart Server (⌘R). Remove any --loop-adapter from Extra Serve Args to avoid a second path."
         ) {
@@ -661,7 +701,8 @@ struct SettingsView: View {
       ? (ctxVerdict?.text ?? "Maximum token limit per request · Auto = engine decides")
       : ""
     return formRow(
-      "Context Window", ctxSubtitle, status: contextVerdict(s), warning: ctxWarning,
+      "Context Window", ctxSubtitle, flags: ["--max-context"], status: contextVerdict(s),
+      warning: ctxWarning,
       help:
         "The enforced context window. Keep it equal to what your client caps at, or a request is rejected before it reaches the engine. Auto lets the engine decide; 256K is the model's native window, and the rows above it (512K, 1M) stretch it with YaRN, which changes output at every length. Those rows are offered only on hosts with 64 GiB or more of unified memory."
     ) {
@@ -694,6 +735,7 @@ struct SettingsView: View {
     return formRow(
       "Concurrent Requests",
       "Parallel engine lanes (--max-concurrent-requests) · default 4",
+      flags: ["--max-concurrent-requests"],
       status: s.demandGiB.map {
         "up to \(HubSummary.gib($0)) GiB if \(s.lanes) × \(s.contextLabel) run at once"
       },
@@ -728,7 +770,7 @@ struct SettingsView: View {
         let currentIdle = (config.config.idleRelease ?? "").trimmingCharacters(in: .whitespaces)
         let idleIsCustom = !currentIdle.isEmpty && !idleChoices.contains(currentIdle)
         formRow(
-          "Idle Release", idleSub, warning: idleWarn,
+          "Idle Release", idleSub, flags: ["--idle-release"], warning: idleWarn,
           help:
             "How long the engine keeps weights in memory without a request. A longer interval keeps the model ready and the memory figure honest; off keeps weights allocated between requests."
         ) {
@@ -789,6 +831,7 @@ struct SettingsView: View {
         formRow(
           "Compute Mode",
           "Balanced · auto activations and verification, compact cache",
+          flags: ["--activations", "--verify-rows", "--cached-states"],
           help:
             "A quality/parity choice, not a hardware tier. Balanced uses server defaults, so activations and verification stay auto and cached states stay compact. Deterministic sets bf16 activations, verifies all draft rows and keeps exact cached states — reproducible output, but pair it with a fresh cache directory."
         ) {
@@ -808,6 +851,7 @@ struct SettingsView: View {
         // Activations (splash 1.6.1+; model-dependent default in 1.7.4+)
         formRow(
           "Activations", "GPU activation precision · Server default chooses per model",
+          flags: ["--activations"],
           help:
             "Passed as --activations. Server default chooses BF16 for Inkling-2 and auto (INT8 on M5+ where faster) for other models; choose bf16 for parity runs. splash 1.6.1+."
         ) {
@@ -833,6 +877,7 @@ struct SettingsView: View {
           config.config.verifyRows == "all"
             ? "All rows — reproducible output"
             : "Auto — a learned budget, faster",
+          flags: ["--verify-rows"],
           help:
             "Rows of each draft block the engine decodes verifies (--verify-rows). auto is faster but greedy output then differs run to run; all repeats. splash 1.4.0+; from 1.7.0 it applies to every model, not only ones whose experts stream."
         ) {
@@ -856,6 +901,7 @@ struct SettingsView: View {
         formRow(
           "GPU Share",
           "100 % · no pacing — the engine may use the whole GPU",
+          flags: ["--gpu-share"],
           warning: config.config.gpuShare < 100
             ? "\(config.config.gpuShare) % · answers proportionally slower, fans quieter — --gpu-share \(config.config.gpuShare) (splash 1.8.1+)"
             : nil,
@@ -874,6 +920,7 @@ struct SettingsView: View {
 
         toggleRow(
           "Disable Neural Engine", "GPU-only prefill FFN (--disable-ane)",
+          flags: ["--disable-ane"],
           warning: config.config.disableAne && !process.launchArgs.contains("--disable-ane")
             ? "On but not passed — the resolved splash binary predates 1.3.0" : nil,
           isOn: $config.config.disableAne,
@@ -887,6 +934,7 @@ struct SettingsView: View {
     formRow(
       "Weights Format",
       "Original preserves checkpoint precision · Auto quantizes BF16/F16 to Q8_0",
+      flags: ["--weights"],
       help:
         "How a model's weights load (--weights). original keeps tensors as stored; auto loads BF16 and F16 projections, experts and output head in Q8_0 at roughly half memory. splash 1.7.4+."
     ) {
@@ -908,6 +956,7 @@ struct SettingsView: View {
     formRow(
       "KV Cache Precision",
       "INT8 halves RAM usage · BF16 keeps full precision · NVFP4 is Qwen4-only",
+      flags: ["--kv-format"],
       status: s.kvBytesPerToken.map { String(format: "%.1f KB/token", $0 / 1000) },
       help:
         "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. Stored per model."
@@ -935,6 +984,7 @@ struct SettingsView: View {
     formRow(
       "Recurrent State Format",
       "FP32 default · BF16 halves running-request state RAM",
+      flags: ["--state-format"],
       help:
         "Format for running requests' recurrent state (--state-format). bf16 halves each state's size, doubling how many fit in RAM."
     ) {
@@ -956,6 +1006,7 @@ struct SettingsView: View {
       config.config.pleFileCache
         ? "On · --ple-file-cache on (splash 1.8.0+)"
         : "Off · streamed PLE rows read uncached",
+      flags: ["--ple-file-cache"],
       isOn: $config.config.pleFileCache,
       help:
         "Reads an MLX checkpoint's streamed PLE scales and biases through the macOS file cache when memory permits, turning a three-read row into one. Outside --max-memory; dropped under pressure. GGUF rows are uncached either way. Requires splash 1.8.0+."
@@ -966,6 +1017,7 @@ struct SettingsView: View {
     formRow(
       "Cached States",
       "INT8 default · Exact preserves full recurrent state on reuse",
+      flags: ["--cached-states"],
       help:
         "Storage format for cached recurrent states (--cached-states). int8 keeps compact INT8 codes; exact retains --state-format precision for exact restores. splash 1.7.0+."
     ) {
@@ -996,6 +1048,7 @@ struct SettingsView: View {
       weightsFormatRow
       storeRow(
         "Expert RAM", $config.config.expertMemory, placeholder: "Auto", allowOff: true,
+        flags: ["--expert-memory"],
         live: SettingsValidator.expertAuto(
           config.config.expertMemory, store: stats.latest?.streamedExperts),
         help:
@@ -1003,11 +1056,13 @@ struct SettingsView: View {
       )
       storeRow(
         "PLE RAM", $config.config.pleMemory, placeholder: "Auto", allowOff: true,
+        flags: ["--ple-memory"],
         help:
           "RAM row cache of a Qwen3.8-Flash-Next PLE n-gram table (--ple-memory); the rest streams from the SSD. off loads the whole table, tens of GiB. splash 1.4.0+ · e.g. 2G."
       )
       storeRow(
         "Sparse KV RAM", $config.config.sparseKvMemory, placeholder: "Auto", allowOff: false,
+        flags: ["--sparse-kv-memory"],
         help:
           "RAM cache of the KV blocks a block-sparse model reads back from the SSD tier (--sparse-kv-memory). splash 1.4.0+ · e.g. 1200M."
       )
@@ -1053,7 +1108,8 @@ struct SettingsView: View {
         let standardTiers = ["auto", "0", "5G", "10G", "16G", "32G", "48G", "64G"]
         let isCustomTier = !standardTiers.contains(currentDiskVal)
         formRow(
-          "Disk Cache Tier", diskSubtitle, status: diskSpillStatus, warning: diskWarning,
+          "Disk Cache Tier", diskSubtitle, flags: ["--max-cache-disk"], status: diskSpillStatus,
+          warning: diskWarning,
           help:
             "SSD quota for cached KV pages and states (--max-cache-disk). Auto follows volume free space up to 32G, 0 disables. Temporary unless Persist Cache is on."
         ) {
@@ -1111,6 +1167,7 @@ struct SettingsView: View {
           diskTierEnabled
             ? "Retains conversation prompt prefix cache on SSD across restarts"
             : "Requires Disk Cache Tier above 0",
+          flags: ["--persistent-cache"],
           isOn: $config.config.persistentCache,
           disabled: !diskTierEnabled,
           help:
@@ -1125,6 +1182,7 @@ struct SettingsView: View {
           "Cache Folder",
           cacheDirWarning
             ?? "--cache-dir · restart-surviving prompt cache · blank = ~/Library/Caches/Splash/prefix-cache",
+          flags: ["--cache-dir"],
           warning: cacheDirWarning,
           help:
             "splash serve --cache-dir: where the persistent prefix cache keeps KV pages and states, so a conversation's earlier turns restore instead of re-prefilling after a restart. Blank keeps the server's own default. Needs Persist Cache on, since the server refuses the flag alone; another folder starts cold, because the files already written are not moved. The server creates the folder when it is missing.",
@@ -1158,6 +1216,7 @@ struct SettingsView: View {
     _ field: Binding<String?>,
     placeholder: String,
     allowOff: Bool,
+    flags: [String],
     live: SettingsValidator.Verdict? = nil,
     help: String
   ) -> some View {
@@ -1165,7 +1224,7 @@ struct SettingsView: View {
     let verdict = live ?? SettingsValidator.storeSize(value, allowOff: allowOff)
     let warning = verdict?.ok == false ? verdict?.text : nil
     let subtitle = verdict?.text ?? "Auto — engine decides from the memory budget"
-    return formRow(title, subtitle, warning: warning, help: help) {
+    return formRow(title, subtitle, flags: flags, warning: warning, help: help) {
       TextField(
         placeholder,
         text: Binding(
@@ -1320,6 +1379,7 @@ struct SettingsView: View {
         formRow(
           "Listen on",
           listenOnCaption,
+          flags: ["--host"],
           warning: exposeWarning,
           help:
             "Binds splash serve to a network interface (--host). 'This Mac only' leaves it on 127.0.0.1. An exposed server answers every device on the LAN; an API key is recommended, not required. Takes effect after Restart Server (⌘R)."
@@ -1361,6 +1421,7 @@ struct SettingsView: View {
 
         formRow(
           "API Key", "Bearer token for client authentication · blank = none",
+          flags: ["--api-key"],
           help:
             "Sent through SPLASH_API_KEY. Clients must send the same value; blank allows local loopback without a token."
         ) {
@@ -1382,17 +1443,21 @@ struct SettingsView: View {
 
         VStack(alignment: .leading, spacing: 2 * uiScale) {
           HStack(alignment: .top, spacing: 12 * uiScale) {
-            Text("Allowed Hosts")
-              .font(f(size: 13, weight: .semibold))
-              .frame(width: 200 * uiScale, alignment: .leading)
-              .padding(.top, 4 * uiScale)
+            HStack(spacing: 6 * uiScale) {
+              Text("Allowed Hosts")
+                .font(f(size: 13, weight: .semibold))
+              changedDot(flags: ["--allowed-host"])
+            }
+            .frame(width: 200 * uiScale, alignment: .leading)
+            .padding(.top, 4 * uiScale)
             literalEditorBox(
               $config.config.allowedHost, focused: $hostsFocused, minHeight: 48, maxHeight: 72
             )
             .frame(maxWidth: .infinity)
           }
           VStack(alignment: .leading, spacing: 2 * uiScale) {
-            Text("Extra Host names a client may use · blank = none")
+            let caption = "Extra Host names a client may use · blank = none"
+            Text(rowStatus(["--allowed-host"], status: caption) ?? caption)
               .font(f(size: 11))
               .foregroundStyle(.secondary)
               .fixedSize(horizontal: false, vertical: true)
@@ -1410,6 +1475,7 @@ struct SettingsView: View {
         optionalTextRow(
           "Max Request Size",
           "Largest accepted HTTP request body · blank = \(defMaxRequestSize)",
+          flags: ["--max-request-size"],
           placeholder: "\(defMaxRequestSize) (Default)", field: $config.config.maxRequestSize,
           width: .m,
           help: "Largest accepted request body. Blank uses the server default of 128M."
@@ -1417,6 +1483,7 @@ struct SettingsView: View {
 
         toggleRow(
           "Disable Web UI", "Disable the browser chat interface (--no-webui)",
+          flags: ["--no-webui"],
           isOn: $config.config.noWebUI)
 
       }
@@ -1442,28 +1509,26 @@ struct SettingsView: View {
   }
 
   private var modelIdRow: some View {
-    // Options exactly as Statistics → Coding builds them (CodingBenchView.modelMenu):
-    // installed models sorted by display name, the configured id unioned in, then
-    // the "Other Hub id…" disclosure last.
-    var models = ModelCatalog.sortedByDisplayName(ModelCatalog.selectable())
-    if !models.contains(config.config.model) { models.insert(config.config.model, at: 0) }
+    // Options exactly as Statistics → Coding builds them (ModelCatalog.menuOptions),
+    // plus the "Other Hub id…" disclosure last.
     let options =
-      models.map { (label: ModelCatalog.displayName(for: $0), value: $0) }
+      ModelCatalog.menuOptions(selected: config.config.model)
       + [(label: "Other Hub id…", value: Self.otherHubIdSentinel)]
     // Busy caption and spinner mirror Live's header (DashboardView.header):
     // the configured model is loading, and the caption names it. A pending
     // Model pick gets the "Running: …" status prefix (§2.6, restart bar).
+    // "Running" claims the server is up: stopped or failed it stays blank.
     let status =
       process.isBusy
       ? "Loading \(ModelCatalog.displayName(for: config.config.model))…"
-      : pendingChanges.contains { $0.label == "Model" }
+      : isChanged("--model")
         ? nil
-        : "Running"
+        : process.state == .running ? "Running" : nil
     let subtitle =
-      pendingChanges.contains { $0.label == "Model" }
+      isChanged("--model")
       ? "that model's own settings load on restart"
       : "switching restarts the server with that model's own settings"
-    return formRow("Model", subtitle, status: status) {
+    return formRow("Model", subtitle, flags: ["--model"], status: status) {
       HStack(spacing: 8) {
         SelectField(
           selection: Binding(
@@ -1523,6 +1588,7 @@ struct SettingsView: View {
 
         optionalTextRow(
           "Model Alias", "Extra name clients can use instead of the model id · blank = none",
+          flags: ["--served-model-name"],
           placeholder: "default", field: $config.config.servedModelName,
           help:
             "Passed as --served-model-name. Clients using the alias keep working across model switches. Remove any --served-model-name from Extra Serve Args to avoid a second alias."
@@ -1531,6 +1597,7 @@ struct SettingsView: View {
         toggleRow(
           "Announce Alias",
           "Report the alias first in /v1/models and replies (--announce-served-name)",
+          flags: ["--announce-served-name"],
           isOn: $config.config.announceServedName,
           disabled: (config.config.servedModelName?.trimmingCharacters(in: .whitespaces).isEmpty
             ?? true),
@@ -1538,6 +1605,7 @@ struct SettingsView: View {
 
         formRow(
           "Reasoning Effort", "Default thinking depth for chat clients · blank = model template",
+          flags: ["--default-reasoning-effort"],
           help:
             "Passed as --default-reasoning-effort. Shapes the prompt via the chat template; a model whose template ignores it is unaffected. Upstream's off alias is accepted and stored as none, which older binaries also accept."
         ) {
@@ -1560,6 +1628,7 @@ struct SettingsView: View {
             : config.config.strictThinking == "on"
               ? "On · --strict-thinking (splash 1.7.8+)"
               : "Auto · only requests that offer tools — --strict-thinking auto (splash 1.8.1+)",
+          flags: ["--strict-thinking"],
           warning: config.config.strictThinking == "auto"
             && process.state == .running && !process.launchArgs.contains("auto")
             ? "Auto needs splash 1.8.1+ — this binary would reject it" : nil,
@@ -1579,25 +1648,18 @@ struct SettingsView: View {
           )
         }
 
-        formRow(
-          "LoRA Adapter",
-          loraCaption,
-          warning: loraWarnings,
-          error: loraError,
-          help:
-            "A local PEFT LoRA adapter folder, passed as --lora (splash 1.8.1+): applied at runtime without changing the model's weights. Stored per model, so switching models never passes an adapter to a target it was not trained on. Takes effect after Restart Server (⌘R). Remove any --lora from Extra Serve Args to avoid a second path."
-        ) {
-          loraAdapterControl
-        }
+        loraRow
 
         optionalTextRow(
           "Max Image Pixels", "Maximum image resolution for vision models · blank = server default",
+          flags: ["--max-image-pixels"],
           placeholder: "Server default", field: $config.config.maxImagePixels,
           help: "Largest image the vision path will encode, in pixels. Blank uses server default."
         )
 
         toggleRow(
           "Language Only", "Skip vision weights to conserve memory (--language-only)",
+          flags: ["--language-only"],
           isOn: $config.config.languageOnly)
       }
     }
@@ -1608,6 +1670,18 @@ struct SettingsView: View {
   private var lifecycleCard: some View {
     card("Application & lifecycle") {
       VStack(alignment: .leading, spacing: 11) {
+        formRow(
+          "Theme", "Auto follows macOS · Dark uses the navy window",
+          help:
+            "The app window appearance. Auto follows the macOS appearance; Light and Dark pin it. Applies immediately — no server restart."
+        ) {
+          FixedSegmented(
+            width: 180, titles: ["Auto", "Light", "Dark"], values: ["auto", "light", "dark"],
+            selection: $config.config.theme
+          )
+          .fixedSize()
+        }
+
         toggleRow(
           "Launch at login", "Open SplashControl automatically when you log in",
           isOn: $config.config.startOnLogin)
@@ -1619,6 +1693,7 @@ struct SettingsView: View {
           isOn: $config.config.stopOnQuit)
         toggleRow(
           "Allow Idle Sleep", "Let the Mac sleep while requests run (--allow-idle-sleep)",
+          flags: ["--allow-idle-sleep"],
           warning: config.config.allowIdleSleep
             && !process.launchArgs.contains("--allow-idle-sleep")
             ? "On but not passed — the resolved splash binary predates 1.4.0" : nil,

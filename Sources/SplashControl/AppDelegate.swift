@@ -145,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // on its own no longer restarts: it is a pending change in the
             // restart bar, applied by the next restart or start.
             switch self.process.state {
-            case .running, .starting:
+            case .running, .starting, .restarting:
               if spawnFlags != self.lastRestartedCache {
                 SplashLog.shared.log(
                   "cache_flags_change restart persistent=\(cfg.persistentCache) "
@@ -169,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           }
         }
         self.applyLoginItem(cfg.startOnLogin)
+        self.applyTheme(cfg)
         // Fill Screen is a mode, not a step: toggling it does not change
         // `dashboardScaleFactor`, so the change guard in applyDashboardZoom
         // would swallow the frame update. Tell it the mode moved.
@@ -180,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       .store(in: &cancellables)
 
     applyLoginItem(config.config.startOnLogin)
+    applyTheme(config.config)
 
     // Watch the model directory instead of rescanning it whenever the tray
     // menu opens. Skipped harmlessly when the directory does not exist yet —
@@ -501,6 +503,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  /// Settings → App → Theme: pin the app appearance, nil = follow macOS.
+  /// The capture-only `debug_theme_override` key wins while set; the app
+  /// reads it, never writes it (tooling writes it for screenshots).
+  private func applyTheme(_ cfg: SplashConfig) {
+    let override = UserDefaults.standard.string(forKey: "debug_theme_override")
+    if let name = ThemeChoice.appearanceName(config: cfg.theme, override: override) {
+      NSApp.appearance = NSAppearance(named: name)
+    } else {
+      NSApp.appearance = nil
+    }
+  }
+
   // MARK: - Windows
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
@@ -686,6 +700,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let hosting = NSHostingController(rootView: view)
     let window = NSWindow(contentViewController: hosting)
     window.title = "Splash"
+    // Fixed navy in dark mode: the default window background follows the
+    // desktop image (Desktop Tinting), which tinted this UI brown. Dynamic, so
+    // light mode keeps the system colour.
+    window.backgroundColor = Surfaces.window
     window.titleVisibility = .hidden
     window.toolbarStyle = .unified
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

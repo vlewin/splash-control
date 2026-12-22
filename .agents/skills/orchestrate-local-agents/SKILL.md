@@ -17,8 +17,27 @@ long threads, and repeat expensive checks. Design every task for that.
 - A fix after a review is a **new** small task with a fresh context, never more
   messages into a long-running thread. Mid-task steering only to unblock
   (e.g. point at a tool), never to add scope.
-- Parallel agents only when their file sets are disjoint; name both sets in
-  both briefs. Only one of them runs builds at a time.
+- One agent at a time edits Swift or runs `make` in a shared checkout — the
+  orchestrator included: every build compiles all files, so a second writer
+  breaks the first one's gates mid-edit. Parallel Swift work gets
+  `isolation: "worktree"`. Read-only reviewers that run no `make` may run
+  alongside; docs-only edits may run beside a builder.
+
+## 1b. Pick the model by task shape (owner-approved, 2026-12-22)
+- Mechanical, many files (replace a token at 20 call sites, rename, docs
+  sweep): a fast hosted model the owner approved (`opencode/deepseek-v4.1-flash-free`,
+  Antigravity `gemini-4-hydrogen`). Local splash/default took 26 min for one.
+- Small, focused logic or UI with a mockup: `splash/default` (free, local).
+- Read-only reviews: a different model family than the one that wrote the code.
+- Parallel splash sessions are fine up to the server's
+  `--max-concurrent-requests` (2 today), across all projects. Slow steps come
+  from long contexts and prefill stalls, not from a second stream.
+- Quota hit: fall back to `splash/default`, never silently to another provider.
+
+## 1c. Make the brief do the searching
+Paste the `rg` hits (file:line) and the exact before/after for each site; an
+agent that has to discover call sites spends most of its time reading.
+Screenshots only for views the change touches.
 
 ## 2. Brief template (~15 lines)
 1. Goal in one sentence, plus "done when" (observable).
@@ -27,10 +46,9 @@ long threads, and repeat expensive checks. Design every task for that.
 4. The 3–5 DESIGN.md / AGENTS.md rules that apply, pasted — not "read DESIGN.md".
 5. For UI: the mockup section's HTML fragment pasted verbatim plus the
    matching DESIGN.md § 2.14 rows, not a description of the look.
-6. Commands: iterate with `make test-bench [FILTER=…]`; finish with `make app`.
-   UI tasks then run `make reload-ui` (restarts the UI only; the server keeps
-   running) and `make screenshot VIEW=<tab> SUB=<sub-tab>`, and compare the PNG
-   with the pasted fragment.
+6. Commands: "Follow the `verify-changes` skill (and `ui-verify` for visible
+   changes)." Paste its two hard lines: `make quick TESTS=<suite>` per edit,
+   one `make verify` at the end with `git diff HEAD | shasum`.
 7. Fixed lines: "Never end your turn while a command runs." "No commit, no
    push, no git writes." "Never stop the splash server or quit the tray app;
    `make reload-ui` is the only allowed restart; never start a benchmark."
@@ -43,15 +61,19 @@ long threads, and repeat expensive checks. Design every task for that.
 11. Option lists/pickers: tests for nothing selected, selected-in-list,
    selected-not-in-list.
 12. Report: 3–5 lines (what changed, gate output, open risk).
+13. Fixed line: the BLOCKED rule from `verify-changes` § 5, pasted verbatim.
+   The orchestrator removes the cause, then re-delegates a narrower task.
+14. Orchestrator side of the gates: `verify-changes` § 3.
+
+- Review briefs: name the lens and the SHA, require the report file
+  `issues/reviews/<branch>-<lens>.md` and a summary-only final message
+  (pull-request-review skill, Output).
 
 ## 3. Who verifies what
-- Agent: builds, targeted tests (`make test-bench`), `make app`.
-- Orchestrator, after every task: `make verify` once, `make reload-ui`,
-  `make screenshot VIEW=<tab>`, then side-by-side with the
-    approved mockup (DESIGN.md §4). `SUB=<sub-tab>` drives Statistics only
-  (`stats_subtab`); for a Settings sub-tab select the segment yourself or ask
-  the user, or the capture shows the wrong pane. Each difference is fixed or
-  accepted by the user. Menus/popovers that System Events cannot open: ask the user.
+- Agent: builds, `make quick` per edit, one `make verify` at the end, `make app`.
+- Orchestrator, after every task: `verify-changes` § 3, then for visible
+  changes `ui-verify` against the approved mockup. Each difference is fixed or
+  accepted by the user.
 - Never accept "done" from the report alone: check the diff exists and the
   gate output is real.
 
@@ -63,6 +85,8 @@ long threads, and repeat expensive checks. Design every task for that.
   it — add or fix a Make target instead.
 
 ## 5. Learnings (one line per real mistake)
+- Two Swift agents (plus the orchestrator) built in one checkout: gates broke
+  on each other's half-saved files and an agent ended on "waiting" (2026-12-22).
 - Briefs must point at the approved mockup as THE spec and the orchestrator
   must compare against it; summarizing it from memory built the wrong axis.
 - Accepting a design-system deviation from an agent without the user

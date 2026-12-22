@@ -17,6 +17,9 @@ DerivedData/
 __pycache__/
 *.py[cod]
 
+# Local BEFORE screenshots for mockups: machine-local, never repo content.
+docs/mockups/shots/
+
 # Unfiled upstream issue drafts: local working material, not repo content.
 issues/
 

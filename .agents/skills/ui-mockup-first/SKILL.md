@@ -73,7 +73,7 @@ One self-contained HTML file per feature: `docs/mockups/<feature>.html`.
 Requirements:
 
 - Project tokens from DESIGN.md (colors, radii, typography, layout, control
-  widths § 2.15: draw inputs at their `.ctl.s/.m/.l/.xl` token width 1:1),
+  widths § 2.15: draw inputs at their `.ctl-s/.ctl-m/.ctl-l/.ctl-xl` token width 1:1),
   in the appearance the user runs the app in (light or dark).
 - Every state that matters: setup, running, reading results, iterating.
 - New elements marked with dashed outlines and a "new" tag; existing
@@ -149,7 +149,8 @@ show the diff, commit only on explicit user approval.
   pop-ups/switches/segmented controls, real text and values (sanitize
   IPs/hostnames/home paths).
 - Every changed view shows BEFORE beside AFTER: a real `make screenshot`
-  capture, kept out of git — `docs/mockups/shots/` is local-only.
+  capture, kept out of git — `docs/mockups/shots/` is local-only and BEFORE
+  images are missing on a fresh clone.
 - The independent review compares every AFTER card to its screenshot (rows,
   labels, values, control kind) before the user sees it.
 - Implementation matches the approved mockup pixel-close: after building,
@@ -170,8 +171,10 @@ discussion, never a silent drift.
 
 Prose briefs flatten mockups (hatching became a flat grey, overlays
 vanished). Therefore:
-- Mockups use only classes listed in DESIGN.md § 2.14; a new visual needs a
-  new row there (CSS + SwiftUI) before it is used.
+- Bar/verdict visuals use only classes listed in DESIGN.md § 2.14; form rows
+  use the § 2.6/§ 2.15 classes (`.fr`, `.lb`, `.cap`, `.ctl-s`, `.ctl-m`,
+  `.ctl-l`, `.ctl-xl`, `.sw`, `.seg`, `.rbar`, `.dot`, `.sv`). A new visual
+  needs a new § 2.14 row (CSS + SwiftUI) before it is used.
 - A UI brief pastes the mockup's HTML fragment for its screen verbatim and
   the matching § 2.14 rows; it never describes the look in its own words.
 - Acceptance is a side-by-side: `make screenshot` of the built view next to

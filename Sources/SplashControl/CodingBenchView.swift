@@ -284,7 +284,7 @@ struct CodingBenchView: View {
     content()
       .padding(16)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+      .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
       .overlay(
         RoundedRectangle(cornerRadius: 12)
           .stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
@@ -514,62 +514,27 @@ struct CodingBenchView: View {
     }
   }
 
-  /// Sentinel for the "Choose folder…" menu entry: selecting it opens the
-  /// folder panel instead of becoming the selection.
-  private static let adapterChooseSentinel = "__choose__"
-
-  /// Panel settings copied from SettingsView.chooseLoRAAdapter. The pick is
-  /// run-only: it never touches the stored config.
-  private func chooseAdapterFolder() {
-    let panel = NSOpenPanel()
-    panel.canChooseFiles = false
-    panel.canChooseDirectories = true
-    panel.allowsMultipleSelection = false
-    panel.message = "Choose a PEFT LoRA adapter folder"
-    panel.prompt = "Choose"
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    benchAdapter = url.path
-  }
-
-  /// None first, then the served model's family's installed adapters, the
-  /// picked folder when it is not one of them (never a blank menu), then
-  /// Choose folder…. Every entry carries a value, so the selection always
-  /// matches a tag.
-  private var adapterOptions: [(label: String, value: String)] {
-    var options: [(label: String, value: String)] = [("None", "")]
-    let folders = LoRAAdapters.localAdapters(forModel: config.config.model)
-    for folder in folders {
-      options.append((label: (folder as NSString).lastPathComponent, value: folder))
-    }
-    if !benchAdapter.isEmpty, !folders.contains(benchAdapter) {
-      options.append((label: (benchAdapter as NSString).lastPathComponent, value: benchAdapter))
-    }
-    options.append((label: "Choose folder…", value: Self.adapterChooseSentinel))
-    return options
-  }
-
+  /// The pick is run-only: it never touches the stored config.
   private var adapterMenu: some View {
     SelectField(
       selection: Binding(
         get: { benchAdapter },
         set: { value in
-          if value == Self.adapterChooseSentinel {
-            chooseAdapterFolder()
+          if value == LoRAAdapters.chooseSentinel {
+            if let path = LoRAAdapters.chooseAdapterFolder() { benchAdapter = path }
           } else {
             benchAdapter = value
           }
         }),
-      options: adapterOptions, width: .l)
+      options: LoRAAdapters.menuOptions(
+        stored: benchAdapter, modelId: config.config.model, markMissing: false), width: .l)
   }
 
   private var modelMenu: some View {
-    var models = ModelCatalog.sortedByDisplayName(ModelCatalog.selectable())
-    // Union in the configured id (DESIGN.md § 2.11.4): never an empty menu.
-    if !models.contains(config.config.model) { models.insert(config.config.model, at: 0) }
-    return SelectField(
+    SelectField(
       selection: Binding(
         get: { config.config.model }, set: { config.setModel($0) }),
-      options: models.map { (label: ModelCatalog.displayName(for: $0), value: $0) },
+      options: ModelCatalog.menuOptions(selected: config.config.model),
       width: .xl)
   }
 

@@ -49,8 +49,13 @@ final class SplashLog {
     return (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
   }
 
+  /// SPLASH_CONTROL_LOG_DIR redirects every channel (`make test` sets it, so
+  /// tests never rotate or write the user's logs).
   static var logDirectory: URL {
-    FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+    if let dir = ProcessInfo.processInfo.environment["SPLASH_CONTROL_LOG_DIR"], !dir.isEmpty {
+      return URL(fileURLWithPath: dir, isDirectory: true)
+    }
+    return FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("Logs")
       .appendingPathComponent("SplashControl", isDirectory: true)
   }

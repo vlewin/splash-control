@@ -34,3 +34,15 @@ extension View {
     )
   }
 }
+
+/// Manual publisher for the few views whose window report is not one view's
+/// own laid-out height (Settings adds the sub-tab bar's height to the cards).
+/// Re-publishes through `ContentHeightKey`; `DashboardView` picks it up via
+/// its existing `.onPreferenceChange`.
+struct ContentHeightPublisher: View {
+  let report: ContentReport
+
+  var body: some View {
+    Color.clear.preference(key: ContentHeightKey.self, value: report)
+  }
+}

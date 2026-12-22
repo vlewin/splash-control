@@ -684,7 +684,7 @@ func benchLoRAOverrideLaunchArgs() throws {
   let process = SplashProcess(config: cfg)
   // --lora is capability-gated: stand in for a binary that advertises it
   // instead of probing the real splash.
-  process.serveFlags = ["--lora"]
+  process.stubServeFlagsForTesting(["--lora"])
 
   // Override active, nothing stored: the run's adapter is the only LoRA.
   process.benchLoRAOverrideActive = true

@@ -133,6 +133,18 @@ enum ModelCatalog {
     }
   }
 
+  /// Options for a model picker: selectable models ordered by display name,
+  /// with the configured id unioned in when it is not installed — a picker
+  /// must never render empty (DESIGN.md § 2.11.4). `ids` is injectable so the
+  /// union is testable without the Hub cache.
+  static func menuOptions(selected: String, ids: [String] = selectable())
+    -> [(label: String, value: String)]
+  {
+    var models = sortedByDisplayName(ids)
+    if !models.contains(selected) { models.insert(selected, at: 0) }
+    return models.map { (label: displayName(for: $0), value: $0) }
+  }
+
   /// Backstop so a stale list is impossible even where the watch cannot run
   /// (no models directory yet, watch creation refused).
   nonisolated static let ttl: TimeInterval = 5

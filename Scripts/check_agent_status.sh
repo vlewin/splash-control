@@ -148,7 +148,7 @@ print(failures == 0 ? "\nall checks passed" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
 SWIFT
 
-swiftc -O -o "$work/check" \
+swiftc -Onone -o "$work/check" \
   Sources/SplashControlKit/StatusDTO.swift \
   "$work/agent.swift" \
   "$work/main.swift"

@@ -187,27 +187,84 @@ private func adapterFolder(base: String) throws -> String {
       == [inkling.path, mystery.path, qwen38.path, qwen4.path])
 }
 
-// Mockup state 6: saved vs running adapter diverge while the server runs.
-// Pure path comparison — folders never need to exist.
-@Test func restartNeededNoneForNoAdapterEitherSide() {
-  #expect(!LoRAAdapters.restartNeeded(saved: nil, running: nil, known: true))
-  #expect(!LoRAAdapters.restartNeeded(saved: "", running: "  ", known: true))
+// The Adapter menu only offers folders that actually hold a PEFT adapter:
+// direct subfolders of the root containing adapter_config.json.
+@Test func adapterFoldersListsOnlyAdapterConfigFolders() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent("lora-folders-\(UUID().uuidString)")
+  try fm.createDirectory(at: root, withIntermediateDirectories: true)
+  let withAdapter = root.appendingPathComponent("adapter-a")
+  let withoutAdapter = root.appendingPathComponent("adapter-b")
+  try fm.createDirectory(at: withAdapter, withIntermediateDirectories: true)
+  try fm.createDirectory(at: withoutAdapter, withIntermediateDirectories: true)
+  try Data("{}".utf8).write(to: withAdapter.appendingPathComponent("adapter_config.json"))
+  // A plain file beside the folders is not a candidate.
+  try Data("x".utf8).write(to: root.appendingPathComponent("plain-file"))
+  defer { try? fm.removeItem(at: root) }
+  #expect(LoRAAdapters.adapterFolders(in: root.path) == [withAdapter.path])
 }
 
-@Test func restartNeededWhenOnlyOneSideHasAdapter() {
-  let saved = "~/lora/qwen4-pi"
-  #expect(LoRAAdapters.restartNeeded(saved: saved, running: nil, known: true))
-  #expect(LoRAAdapters.restartNeeded(saved: nil, running: saved, known: true))
+@Test func adapterFoldersMissingRootIsEmpty() {
+  let root = FileManager.default.temporaryDirectory
+    .appendingPathComponent("lora-folders-nope-\(UUID().uuidString)")
+  #expect(LoRAAdapters.adapterFolders(in: root.path) == [])
 }
 
-@Test func restartNeededEqualPathsDifferentSpellings() {
-  let saved = "~/lora/qwen4-pi"
-  let expanded = NSHomeDirectory() + "/lora/qwen4-pi"
-  #expect(!LoRAAdapters.restartNeeded(saved: saved, running: expanded, known: true))
-  #expect(!LoRAAdapters.restartNeeded(saved: expanded, running: saved, known: true))
+// MARK: - Adapter menu options
+
+/// Temp root holding one Qwen4-family adapter folder (`qwen4-pi`) plus its path.
+private func qwen4AdapterRoot() throws -> (root: URL, adapter: String) {
+  let root = FileManager.default.temporaryDirectory
+    .appendingPathComponent("lora-menu-\(UUID().uuidString)")
+  let adapter = root.appendingPathComponent("qwen4-pi")
+  try FileManager.default.createDirectory(at: adapter, withIntermediateDirectories: true)
+  try Data(#"{"base_model_name_or_path":"Qwen/Qwen4-35B-A3B"}"#.utf8)
+    .write(to: adapter.appendingPathComponent("adapter_config.json"))
+  return (root, adapter.path)
 }
 
-@Test func restartNeededUnknownArgsNeverClaimsRestart() {
-  #expect(!LoRAAdapters.restartNeeded(saved: "~/lora/qwen4-pi", running: nil, known: false))
-  #expect(!LoRAAdapters.restartNeeded(saved: nil, running: "~/lora/qwen4-pi", known: false))
+@Test func menuOptionsThreeStates() throws {
+  let (root, adapter) = try qwen4AdapterRoot()
+  defer { try? FileManager.default.removeItem(at: root) }
+  let model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+  let choose = ("Choose folder…", LoRAAdapters.chooseSentinel)
+  // None selected.
+  let none = LoRAAdapters.menuOptions(
+    stored: nil, modelId: model, markMissing: true, root: root.path)
+  #expect(none.map(\.label) == ["None", "qwen4-pi", choose.0])
+  #expect(none.map(\.value) == ["", adapter, choose.1])
+  // Selected in the list: no duplicate.
+  let inList = LoRAAdapters.menuOptions(
+    stored: adapter, modelId: model, markMissing: true, root: root.path)
+  #expect(inList.map(\.label) == ["None", "qwen4-pi", choose.0])
+  #expect(inList.map(\.value) == ["", adapter, choose.1])
+  // Selected not in the list: appended (never a blank menu), missing marked
+  // only when the caller asks for it.
+  let gone = root.path + "/gone-folder"
+  let missing = LoRAAdapters.menuOptions(
+    stored: gone, modelId: model, markMissing: true, root: root.path)
+  #expect(missing.map(\.label) == ["None", "qwen4-pi", "gone-folder (missing)", choose.0])
+  #expect(missing.map(\.value) == ["", adapter, gone, choose.1])
+  let unmarked = LoRAAdapters.menuOptions(
+    stored: gone, modelId: model, markMissing: false, root: root.path)
+  #expect(unmarked.map(\.label) == ["None", "qwen4-pi", "gone-folder", choose.0])
+}
+
+// A stored folder in tilde form equal to an installed adapter is listed once,
+// and its value stays the stored spelling so the selection still matches.
+@Test func menuOptionsTildeStoredDeduplicates() throws {
+  let home = FileManager.default.temporaryDirectory
+    .appendingPathComponent("lora-menu-home-\(UUID().uuidString)")
+  let root = home.appendingPathComponent("lora")
+  let adapter = root.appendingPathComponent("qwen4-pi")
+  try FileManager.default.createDirectory(at: adapter, withIntermediateDirectories: true)
+  try Data(#"{"base_model_name_or_path":"Qwen/Qwen4-35B-A3B"}"#.utf8)
+    .write(to: adapter.appendingPathComponent("adapter_config.json"))
+  defer { try? FileManager.default.removeItem(at: home) }
+  let tilde = "~/lora/qwen4-pi"
+  let options = LoRAAdapters.menuOptions(
+    stored: tilde, modelId: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M", markMissing: true,
+    root: root.path, home: home.path)
+  #expect(options.map(\.label) == ["None", "qwen4-pi", "Choose folder…"])
+  #expect(options.map(\.value) == ["", tilde, LoRAAdapters.chooseSentinel])
 }

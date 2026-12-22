@@ -296,20 +296,6 @@ final class SplashProcess: ObservableObject {
     return Self.memoryFlags(running) == Self.memoryFlags(launchArgs)
   }
 
-  /// The `--lora` value the running server was started with, from its argv
-  /// (the same command line `runningMatchesSaved` reads). nil when nothing
-  /// has started, or when no `--lora` was passed — Settings compares this with
-  /// the saved adapter to say a restart is needed.
-  var runningLoRA: String? {
-    guard let running = launchedArgs ?? adoptedArgs else { return nil }
-    return Self.flagValue("--lora", in: running)
-  }
-
-  /// True once a launched or adopted command line is known. `runningLoRA` is
-  /// nil both when nothing has started and when no `--lora` was passed, so
-  /// callers that compare saved vs running need this to tell the two apart.
-  var runningArgsKnown: Bool { (launchedArgs ?? adoptedArgs) != nil }
-
   /// The value of one `--flag` in a command line: `--flag value` or
   /// `--flag=value`, later duplicates winning (argparse takes the last).
   nonisolated static func flagValue(_ name: String, in args: [String]) -> String? {
@@ -396,7 +382,7 @@ final class SplashProcess: ObservableObject {
   /// after the argv was built, so a gated flag the user configured would be
   /// dropped on exactly the spawn where they set it. The only consumer is
   /// `buildLaunchArgs`, so the only correct place to resolve it is the spawn.
-  var serveFlags: Set<String> = []
+  private(set) var serveFlags: Set<String> = []
   /// `--kv-format` exists in older releases too, so the flag name alone cannot
   /// prove NVFP4 support. The value appears only in 1.8.0's `serve --help`.
   private var serveSupportsNVFP4 = false
@@ -406,6 +392,11 @@ final class SplashProcess: ObservableObject {
 
   private var process: Process?
   private var config: SplashConfig
+  /// Tail of the restart queue. Restarts chain onto it instead of running on
+  /// top of a restart that is still mid-kill: the bench run's LoRA restore
+  /// (AppDelegate's phase sink) and a Coding-bench "Fresh server" click
+  /// overlapped, spawning two servers and wiping the cache under a starting one.
+  private var restartChain: Task<Void, Never>?
 
   init(config: SplashConfig) {
     self.config = config
@@ -416,6 +407,15 @@ final class SplashProcess: ObservableObject {
     self.config = new
     refreshSplashVersion()
   }
+
+  /// Testing seam: inject the capability set as if the binary's `serve --help`
+  /// advertised it, so gated-argument tests need no real splash probe.
+  func stubServeFlagsForTesting(_ flags: Set<String>) { serveFlags = flags }
+
+  /// Testing seam: enter a state directly, so the restart state transitions
+  /// (`start()` keeping `.restarting`, `reconcile` fallbacks) are assertable
+  /// without spawning a server.
+  func enterStateForTesting(_ newState: State) { state = newState }
 
   /// Runs `<binary> --version` off the main thread; publishes the parsed version.
   func refreshSplashVersion() {
@@ -553,7 +553,9 @@ final class SplashProcess: ObservableObject {
   }
 
   /// Coding bench: LoRA for one run, replacing config.loraAdapter while active.
-  var benchLoRAOverrideActive = false
+  /// Published because the restart bar hides its buttons while a run holds the
+  /// override (a Discard would write the run's adapter into the saved config).
+  @Published var benchLoRAOverrideActive = false
   var benchLoRAOverride: String? = nil
 
   /// Mirrors `splash serve --help`; nil/empty config values are omitted
@@ -1088,6 +1090,12 @@ final class SplashProcess: ObservableObject {
     // that spawns, so restart, sleep/wake recovery and the memory guard all
     // get it. Recorded in the tray channel because the server log it resets
     // cannot say so itself.
+    // `make test` sets SPLASH_CONTROL_NO_SPAWN: a test that reaches here must
+    // never launch the real splash binary (it loads the user's model).
+    if ProcessInfo.processInfo.environment["SPLASH_CONTROL_NO_SPAWN"] != nil {
+      SplashLog.shared.log("spawn_refused SPLASH_CONTROL_NO_SPAWN")
+      return "spawn disabled (SPLASH_CONTROL_NO_SPAWN)"
+    }
     SplashLog.shared.rotateNow(.server)
     SplashLog.shared.log("server_log_reset before_start port=\(config.port)")
 
@@ -1139,7 +1147,10 @@ final class SplashProcess: ObservableObject {
       SplashLog.shared.log(
         "startup_start model=\(config.model) binary=\(binary) port=\(config.port) PATH=\(pathDirs.count) dirs"
       )
-      self.state = .starting
+      // A restart keeps its own state: `performRestart` sets `.restarting` and
+      // calls `start()`, which used to overwrite it with `.starting` — the
+      // restart bar and the tray then said "Starting" for a restart.
+      self.state = self.state == .restarting ? .restarting : .starting
       appendConsole(["$ \(binary) \(args.joined(separator: " "))"])
     } catch {
       self.state = .failed("Could not launch splash: \(error.localizedDescription)")
@@ -1294,18 +1305,48 @@ final class SplashProcess: ObservableObject {
   /// launches the **configured** model, so restarting a server that is
   /// serving something else would substitute a different model without being
   /// asked — the swap that destroyed a Bonsai session on this machine.
-  /// Unless `force` (the user confirmed it), that is refused and logged.
+  /// Unless `force` (the user confirmed it), that is refused and logged. The
+  /// guard runs inside the queued restart unit, against the config as it is
+  /// when the unit runs (see `enqueueRestart`).
   func hardRestart(serving: String? = nil, force: Bool = false) async {
-    let configured = config.model
-    if let serving, !configured.isEmpty, serving != configured {
-      if !force {
+    await enqueueRestart(serving: serving, wipeCache: false, force: force)
+  }
+
+  /// Queues one restart behind every restart already in flight, and lets later
+  /// callers queue behind this one. The tail is assigned before the first
+  /// suspension, so no second call can slip between two queued restarts.
+  /// `wipeCache` rides in the same queued unit: a wipe running beside a restart
+  /// would delete the tier under the server that restart just spawned. The
+  /// model-mismatch guard and `cacheDir` are read inside the unit, after the
+  /// queue drains: a restart that waited behind another must judge against the
+  /// config the user has when it runs, not the one at enqueue time.
+  private func enqueueRestart(serving: String?, wipeCache: Bool, force: Bool) async {
+    let previous = restartChain
+    let work = Task { @MainActor in
+      await previous?.value
+      let configured = config.model
+      if let serving, !configured.isEmpty, serving != configured, !force {
         SplashLog.shared.log(
-          "hard_restart_refused model_mismatch serving=\(serving) configured=\(configured) — refusing to substitute"
+          "restart_refused model_mismatch serving=\(serving) configured=\(configured) wipeCache=\(wipeCache)"
         )
         return
       }
-      SplashLog.shared.log("hard_restart_model_change serving=\(serving) configured=\(configured)")
+      if let serving, !configured.isEmpty, serving != configured {
+        SplashLog.shared.log(
+          "hard_restart_model_change serving=\(serving) configured=\(configured)")
+      }
+      if wipeCache {
+        let cacheDir = config.cacheDir
+        await Task.detached { Self.wipeDiskCache(cacheDir: cacheDir) }.value
+      }
+      await self.performRestart(serving: serving)
     }
+    restartChain = work
+    await work.value
+    if restartChain == work { restartChain = nil }
+  }
+
+  private func performRestart(serving: String?) async {
     state = .restarting
     startTimestamp = Date()
     readyTimestamp = nil
@@ -1372,20 +1413,11 @@ final class SplashProcess: ObservableObject {
   /// The restart is load-bearing, not ceremony: macOS keeps unlinked files
   /// alive until the process that held them exits, so deleting alone would
   /// free nothing, and the fresh start opens an empty tier. The
-  /// model-mismatch guard from `hardRestart` is mirrored up front because
-  /// the wipe is one-way: a refusal *after* deleting would leave a running
-  /// server whose tier files have vanished.
+  /// model-mismatch guard from `hardRestart` runs inside the queued unit,
+  /// before the wipe, because the wipe is one-way: a refusal *after* deleting
+  /// would leave a running server whose tier files have vanished.
   func resetDiskCache(serving: String?) async {
-    let configured = config.model
-    if let serving, !configured.isEmpty, serving != configured {
-      SplashLog.shared.log(
-        "disk_cache_reset_refused model_mismatch serving=\(serving) configured=\(configured)"
-      )
-      return
-    }
-    let cacheDir = config.cacheDir
-    await Task.detached { Self.wipeDiskCache(cacheDir: cacheDir) }.value
-    await hardRestart(serving: serving)
+    await enqueueRestart(serving: serving, wipeCache: true, force: false)
   }
 
   /// Reconcile against a fresh /health result.
@@ -1406,6 +1438,9 @@ final class SplashProcess: ObservableObject {
         // Only fall back to stopped if we never launched it ourselves.
         if case .running = state { state = .stopped }
         if case .starting = state { state = .stopped }
+        // Mid-restart the old process is already gone (process == nil) while
+        // the port frees up: only a restart whose new process died is stopped.
+        if case .restarting = state, process != nil { state = .stopped }
       }
     }
   }

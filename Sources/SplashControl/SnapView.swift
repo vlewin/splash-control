@@ -10,10 +10,17 @@ import SwiftUI
 /// `ImageRenderer` draws AppKit-backed controls as placeholders.
 @MainActor
 enum SnapView {
-  static let cases: [String: () -> AnyView] = [
+  static var cases: [String: () -> AnyView] = [
     "select-widths": { AnyView(selectWidths) },
     "field-states": { AnyView(fieldStates) },
   ]
+
+  /// Saved-runs snap case (see `CodingBenchHistoryCard.savedRunsSnap`),
+  /// registered at launch from main.swift: this file compiles standalone in
+  /// check_core.sh, which has no coding-bench sources.
+  static func register(_ name: String, _ builder: @escaping () -> AnyView) {
+    cases[name] = builder
+  }
 
   static func run(_ args: [String]) -> Never {
     func value(_ flag: String) -> String? {
@@ -33,7 +40,10 @@ enum SnapView {
     // Failsafe: a hung render must not wedge the agent.
     DispatchQueue.main.asyncAfter(deadline: .now() + 8) { exit(3) }
 
-    guard let png = renderPNG(name, dark: args.contains("--dark")),
+    // The saved-runs card is a 7-column table: 480 pt would squeeze every
+    // column, so it renders at a realistic window width.
+    let width: CGFloat = name == "saved-runs" ? 880 : 480
+    guard let png = renderPNG(name, dark: args.contains("--dark"), width: width),
       (try? png.write(to: URL(fileURLWithPath: out))) != nil
     else {
       FileHandle.standardError.write(Data("snap render failed\n".utf8))
@@ -43,10 +53,12 @@ enum SnapView {
   }
 
   /// Renders one case to PNG data; no exit. Used by `run` and SnapshotTests.
-  static func renderPNG(_ name: String, dark: Bool) -> Data? {
+  /// `width` is the render frame: the saved-runs card needs the real column
+  /// budget, the narrow default suits the form cases.
+  static func renderPNG(_ name: String, dark: Bool, width: CGFloat = 480) -> Data? {
     guard let selfCase = cases[name] else { return nil }
     let host = NSHostingView(
-      rootView: selfCase().padding(16).frame(width: 480).fixedSize(
+      rootView: selfCase().padding(16).frame(width: width).fixedSize(
         horizontal: false, vertical: true))
     host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     host.layoutSubtreeIfNeeded()

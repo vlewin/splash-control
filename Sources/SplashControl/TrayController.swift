@@ -200,7 +200,10 @@ final class TrayController: NSObject, NSMenuDelegate {
     let look = currentLook()
     setAnimating(look.blinks)
     button.image = Self.stateImage(look: look, dark: dark, scale: dotScale())
-    button.toolTip = process.isBusy ? "Splash Control: restarting…" : agentStatusLine()
+    button.toolTip =
+      process.isBusy
+      ? "Splash Control: \(process.state == .starting ? "starting" : "restarting")…"
+      : agentStatusLine()
   }
 
   // MARK: - Pulse
@@ -688,7 +691,7 @@ final class TrayController: NSObject, NSMenuDelegate {
     // value up (issue #8). Stopped means the next start takes it.
     config.config.maxContext = value
     switch process.state {
-    case .running, .starting:
+    case .running, .starting, .restarting:
       let serving = stats.latest?.instance?.model
       Task { [weak self] in
         await self?.process.hardRestart(serving: serving, force: true)

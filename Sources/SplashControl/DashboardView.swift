@@ -124,7 +124,7 @@ private struct HeroPanel: View {
     // scales with it — a fixed 108 would clip the value at 175–200 %.
     .frame(maxWidth: .infinity, minHeight: heroHeight, maxHeight: heroHeight, alignment: .leading)
     .padding()
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
@@ -663,7 +663,7 @@ private struct SeriesChart: View {
       }
     }
     .padding(12)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
@@ -878,7 +878,8 @@ struct DashboardView: View {
       if new == 3 { resizeDashboard(new) }
     }
     .onPreferenceChange(ContentHeightKey.self) { report in
-      guard let report else { return }
+      // "-cards" is SettingsView's inner report; it republishes cards + bars.
+      guard let report, !report.source.hasSuffix("-cards") else { return }
       let source = report.source
       let owner: Int? = {
         if source.hasPrefix("live") { return 0 }
@@ -1928,7 +1929,7 @@ struct DashboardView: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(12)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)

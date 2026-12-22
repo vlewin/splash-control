@@ -166,6 +166,59 @@ lint_check "tray SSD tier does not double-count KV bytes" \
 lint_check "formRow control slot holds one control (no VStack)" \
     "awk '/formRow\\(/ { window = 12; next } window > 0 { window--; if (/VStack\\(alignment: \\.trailing/) exit 1 }' '$SETTINGS'"
 
+# 16. The restart bar matches a row to a change by flag, never by row title
+#     (§2.6 shape 11): title matching silently dropped the dot on "Enable Loop
+#     Adapter" (label "Loop Adapter") and "Compute Mode". Both directions are
+#     checked: every flag `PendingRestart.labels` names must appear in a
+#     `flags: [...]` array of the Settings row that edits it (forward
+#     allowlist below), and every `flags:` entry in SettingsView must be
+#     labelled or allowlisted with a reason (reverse allowlist below).
+#     Comment lines are ignored; flags may contain digits and underscores.
+code_only() { grep -vE '^[[:space:]]*//' "$1"; }
+labelled_flags=$(code_only Sources/SplashControl/PendingRestart.swift \
+    | sed -n '/private static let labels/,/^  \]/p' \
+    | grep -oE '"--[a-z0-9_-]+"' | tr -d '"')
+row_flags=$(code_only "$SETTINGS" | tr '\n' ' ' \
+    | grep -oE 'flags: \[[^]]*\]' | grep -oE '"--[a-z0-9_-]+"' \
+    | tr -d '"' | sort -u)
+# Allowlists, each entry needs a reason. Forward: labelled flags with no row.
+rowless_labels="--max-memory"  # edited by the Memory Budget slider (shape 8), not a row
+# Reverse: `flags:` entries with no label (format: "flag reason", space-separated):
+unlabelled_rows=""
+unowned_flags=""
+for flag in $labelled_flags; do
+    case " $rowless_labels " in *" $flag "*) continue ;; esac
+    grep -qx -- "$flag" <<<"$row_flags" || unowned_flags="$unowned_flags $flag"
+done
+unlabelled_found=""
+for flag in $row_flags; do
+    if grep -qx -- "$flag" <<<"$labelled_flags"; then continue; fi
+    case " $unlabelled_rows " in *" $flag "*) continue ;; esac
+    unlabelled_found="$unlabelled_found $flag"
+done
+[ -z "$unowned_flags" ] || echo "     unowned flags:$unowned_flags"
+[ -z "$unlabelled_found" ] || echo "     unlabelled flags:$unlabelled_found"
+lint_check "restart bar: labelled flags and Settings rows agree both ways" \
+    "[ -z '$unowned_flags' ] && [ -z '$unlabelled_found' ]"
+
+# The dark surfaces are pinned in Surfaces.swift: macOS tints the system window
+# background with the desktop image in dark mode, which read brown behind this
+# UI. Anything outside that file must not reach for the tinted system styles.
+lint_check "window/card backgrounds go through Surfaces, not the system styles" \
+    "! grep -rnE 'secondarySystemBackground|\.background\.secondary' Sources \
+--include='*.swift' | grep -v 'Sources/SplashControl/Surfaces.swift' | grep -q ."
+
+# 12. Sub-tab bars (DESIGN.md § 2.1): 8 pt above and below, set on the bar
+#     itself. The old 4-pt-top/12-pt-bottom split read as a centred bar with
+#     a dead band under it; the lint pins the current shape.
+for _view in Sources/SplashControl/SettingsView.swift Sources/SplashControl/StatsView.swift; do
+    lint_check "$_view sub-tab bar has .padding(.vertical, 8)" \
+        "grep -q '\.padding(\.vertical, 8)' '$_view'"
+done
+lint_check "no sub-tab bar keeps the old .padding(.top, 4) right after FixedSegmented" \
+    "! grep -A 6 'FixedSegmented(' Sources/SplashControl/SettingsView.swift \
+Sources/SplashControl/StatsView.swift | grep -q '\.padding(\.top, 4)'"
+
 if [ "$lint_failures" -ne 0 ]; then
     echo ""
     echo "$lint_failures layout safety lint(s) FAILED. Aborting."
@@ -2517,17 +2570,18 @@ print(failures == 0 ? "\nall checks passed" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
 SWIFT
 
-swiftc -O -module-name SplashControlKit -wmo \
+swiftc -Onone -module-name SplashControlKit -wmo \
   -emit-module -emit-module-path "$work/SplashControlKit.swiftmodule" \
   -c Sources/SplashControlKit/StatusDTO.swift Sources/SplashControlKit/SplashClient.swift \
   -o "$work/kit.o"
 
-swiftc -O -o "$work/check" \
+swiftc -Onone -o "$work/check" \
   -I "$work" \
   "$work/kit.o" \
   Sources/SplashControl/PowerMode.swift \
   Sources/SplashControl/Config.swift \
   Sources/SplashControl/ScaledFonts.swift \
+  Sources/SplashControl/Surfaces.swift \
   Sources/SplashControl/ModelCatalog.swift \
   Sources/SplashControl/ModelSwitchConfirm.swift \
   Sources/SplashControl/ModelPreset.swift \

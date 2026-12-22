@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// The shape-11 "changed — restart to apply" dot after a row label. FormRow
+/// draws it from `changed`; the hand-rolled Allowed Hosts row (shape 5, label
+/// top-aligned) uses it through SettingsView's flag lookup.
+struct ChangedDot: View {
+  var body: some View {
+    Circle()
+      .fill(Color.orange)
+      .frame(width: 6, height: 6)
+      .help("Changed — restart to apply")
+  }
+}
+
 /// The two-column form row (DESIGN.md §2.6, drawn in docs/mockups/form-layout.html):
 /// a fixed 200 pt label column that wraps, the control leading-aligned after the
 /// 12 pt gap, and one caption line (status · subtitle) with any warning/error
@@ -50,10 +62,7 @@ struct FormRow<Control: View>: View {
             .font(f(size: 13, weight: .semibold))
             .fixedSize(horizontal: false, vertical: true)
           if changed {
-            Circle()
-              .fill(Color.orange)
-              .frame(width: 6, height: 6)
-              .help("Changed — restart to apply")
+            ChangedDot()
           }
         }
         .frame(maxWidth: 200 * s, alignment: .leading)
