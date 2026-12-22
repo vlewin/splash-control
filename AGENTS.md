@@ -180,13 +180,7 @@ compile with `swiftc`; fixtures live in `Tests/Fixtures/`.
 
 `swift build` writes `.build/`; only `Scripts/make-app.sh` produces `dist/Splash.app`. After behaviour/UI/Settings changes run `make app`; only UI-visible changes need relaunch+inspect (§ 9: use the UI-only restart, never quit the tray). Logic changes need gates only.
 
-1. `make app` — not `make build` alone.
-2. Trigger **Restart Splash Control** (Developer Tools; System Events or user
-   click if Accessibility is denied). Never quit the tray: it stops the server.
-3. `ps -Ao pid,command`: path must be `dist/Splash.app/Contents/MacOS/SplashControl`,
-   app pid changed, splash pid unchanged; log shows `restart_ui` → `app_launch` /
-   `adopt_listener`, never `stop_listener`.
-4. Report done with the bundle path.
+Steps (rebuild, `reload-ui`, pid proof, capture): the `ui-verify` skill. Report done with the bundle path.
 
 ### Screenshots
 
@@ -260,6 +254,7 @@ CLI surface with `<cmd> --help`.
 
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — runtime schema, model gates, dot, process layer: § 2 locked stack + subprocess isolation, § 3 dot states, § 4 runtime contract.
 - **[DESIGN.md](DESIGN.md)** — read before touching/verifying SwiftUI: § 1–2 tokens, § 2.11 layout, § 2.9 heights, § 2.7 bars, § 4 screenshots.
+- **[.agents/skills/verify-changes](.agents/skills/verify-changes/SKILL.md)** / **[ui-verify](.agents/skills/ui-verify/SKILL.md)** — how to run the gates (§ 11) and check a visible change.
 - **[.agents/skills/orchestrate-local-agents](.agents/skills/orchestrate-local-agents/SKILL.md)** — only when delegating work to other agents.
 
 ## 14. Report format

@@ -30,14 +30,9 @@ long threads, and repeat expensive checks. Design every task for that.
 4. The 3–5 DESIGN.md / AGENTS.md rules that apply, pasted — not "read DESIGN.md".
 5. For UI: the mockup section's HTML fragment pasted verbatim plus the
    matching DESIGN.md § 2.14 rows, not a description of the look.
-6. Commands: after each edit `make quick TESTS=<suite>` (incremental build,
-   that suite, formatter on changed files; ~15–30 s). Once, on the finished
-   tree: `make verify` (never separate build/check/test/lint runs: verify
-   covers them), report `git diff HEAD | shasum` with its result, then
-   `make app` if the app must change.
-   UI tasks then run `make reload-ui` (restarts the UI only; the server keeps
-   running) and `make screenshot VIEW=<tab> SUB=<sub-tab>`, and compare the PNG
-   with the pasted fragment.
+6. Commands: "Follow the `verify-changes` skill (and `ui-verify` for visible
+   changes)." Paste its two hard lines: `make quick TESTS=<suite>` per edit,
+   one `make verify` at the end with `git diff HEAD | shasum`.
 7. Fixed lines: "Never end your turn while a command runs." "No commit, no
    push, no git writes." "Never stop the splash server or quit the tray app;
    `make reload-ui` is the only allowed restart; never start a benchmark."
@@ -50,15 +45,9 @@ long threads, and repeat expensive checks. Design every task for that.
 11. Option lists/pickers: tests for nothing selected, selected-in-list,
    selected-not-in-list.
 12. Report: 3–5 lines (what changed, gate output, open risk).
-13. Fixed line: "Blocked (a build/test fails in files you do not own, a
-   permission or tool is missing, the same gate fails twice, or the task is
-   ambiguous)? Stop at once; final message `BLOCKED: <cause> · <evidence> ·
-   <what you need>`. Never wait, poll, retry in the background, or edit files
-   you do not own to get around it." The orchestrator removes the cause, then
-   re-delegates a narrower task.
-14. Orchestrator: when the reported diff hash matches `git diff HEAD | shasum`
-   now, the delegate's green `make verify` covers that tree; do not re-run it.
-   Any edit after it (yours included) means one more `make verify`.
+13. Fixed line: the BLOCKED rule from `verify-changes` § 5, pasted verbatim.
+   The orchestrator removes the cause, then re-delegates a narrower task.
+14. Orchestrator side of the gates: `verify-changes` § 3.
 
 - Review briefs: name the lens and the SHA, require the report file
   `issues/reviews/<branch>-<lens>.md` and a summary-only final message
@@ -66,12 +55,9 @@ long threads, and repeat expensive checks. Design every task for that.
 
 ## 3. Who verifies what
 - Agent: builds, `make quick` per edit, one `make verify` at the end, `make app`.
-- Orchestrator, after every task: `make verify` once, `make reload-ui`,
-  `make screenshot VIEW=<tab>`, then side-by-side with the
-    approved mockup (DESIGN.md §4). `SUB=<sub-tab>` drives Statistics only
-  (`stats_subtab`); for a Settings sub-tab select the segment yourself or ask
-  the user, or the capture shows the wrong pane. Each difference is fixed or
-  accepted by the user. Menus/popovers that System Events cannot open: ask the user.
+- Orchestrator, after every task: `verify-changes` § 3, then for visible
+  changes `ui-verify` against the approved mockup. Each difference is fixed or
+  accepted by the user.
 - Never accept "done" from the report alone: check the diff exists and the
   gate output is real.
 
