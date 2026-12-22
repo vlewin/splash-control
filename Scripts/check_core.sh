@@ -119,6 +119,16 @@ lint_check "allowedHost is a multiline editor, last multiline row of its card" \
 lint_check "announce toggle is paired to the alias name" \
     "grep -q 'announceServedName' Sources/SplashControl/SettingsView.swift"
 
+# The Memory Budget verdict box belongs in the card summary, not as a footer
+# under the rows (DESIGN.md § 2.6 shape 8): full-width, directly under the
+# KV-room line and above the rows' hairline. A refactor that drops it back
+# below the rows re-breaks the summary; pin the source order — the call site
+# must precede rows(summary). Anchored on the call (`verdictBox(verdict,`),
+# never the definition (`verdictBox(_ verdict:`).
+MBB=Sources/SplashControl/MemoryBudgetBar.swift
+lint_check "MemoryBudgetBar: verdict box sits above the rows (§2.6 shape 8)" \
+    "awk '/verdictBox\\(verdict,/{v=NR} /rows\\(summary\\)/{r=NR} END{exit !(v && r && v<r)}' '$MBB'"
+
 # 9. Info declares the tested splash range (issue #4). The adjacent live
 #    "Inference engine" row shows whatever is running; without the declared
 #    window a mismatched server renders silently incomplete data.
