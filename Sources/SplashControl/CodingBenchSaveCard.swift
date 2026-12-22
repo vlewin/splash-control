@@ -1,3 +1,4 @@
+import SplashControlKit
 import SwiftUI
 
 /// Save prompt card of the Coding sub-tab's finished view (mockup State 5):

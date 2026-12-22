@@ -1,33 +1,41 @@
 import Foundation
-import SplashControlKit
 
 // The pure half of the results comparison: grouping a run's rows into
 // measurement-point blocks, the "held/changed" labels of a two-axis run, the
 // baseline matching and the delta math behind the Δ columns. No SwiftUI here,
 // so every rule is unit-testable (BenchCompareTests).
 
-enum BenchCompare {
+public enum BenchCompare {
   // MARK: - Measurement-point blocks
 
   /// One results block of a multi-config run: every row measured under one
   /// (model, config) — one cell of the models × configs grid.
-  struct PointBlock: Identifiable {
+  public struct PointBlock: Identifiable {
     /// The point's run order, `BenchResult.order`. Unique within a run.
-    var id: Int { order }
-    let order: Int
-    let model: String
+    public var id: Int { order }
+    public let order: Int
+    public let model: String
     /// The config stamp the block's rows carry. Nil only if a run mixes
     /// stamped and unstamped rows, which the engine never produces.
-    let config: BenchmarkParamKey?
+    public let config: BenchmarkParamKey?
     /// Mutable only so `pointBlocks` can append a point's rows in one pass.
-    var rows: [BenchResult]
+    public var rows: [BenchResult]
+
+    // Explicit: the synthesized memberwise init is internal, so cross-module
+    // callers need this one.
+    public init(order: Int, model: String, config: BenchmarkParamKey?, rows: [BenchResult]) {
+      self.order = order
+      self.model = model
+      self.config = config
+      self.rows = rows
+    }
   }
 
   /// Group a run's rows into measurement-point blocks, in run order. The
   /// engine appends one point's rows back to back, so a single pass suffices.
   /// A single-config run carries no config stamps; the view renders those per
   /// model as before and never calls this.
-  nonisolated static func pointBlocks(_ results: [BenchResult]) -> [PointBlock] {
+  nonisolated public static func pointBlocks(_ results: [BenchResult]) -> [PointBlock] {
     var blocks: [PointBlock] = []
     for r in results {
       if var last = blocks.last, last.order == r.order {
@@ -44,7 +52,7 @@ enum BenchCompare {
   /// run's issued prompt ids: the shared scenarios plus the run's own
   /// long-context id. Every point issues the run's set — the context size is
   /// a run-wide picker — so this filters to exactly what the run issued.
-  nonisolated static func pointScenarioIDs(
+  nonisolated public static func pointScenarioIDs(
     runScenarioIDs: [String], longContextK: Int
   ) -> [String] {
     runScenarioIDs.filter {
@@ -56,7 +64,7 @@ enum BenchCompare {
   /// scenario its own config issued has a row, and the point is not the one
   /// in flight. A partial block's mean would sit beside full points as if
   /// comparable — the same honesty rule the per-model comparison applies.
-  nonisolated static func pointBlockComplete(
+  nonisolated public static func pointBlockComplete(
     _ block: PointBlock, expected: [String], inFlightOrder: Int?, runDone: Bool
   ) -> Bool {
     if inFlightOrder == block.order { return false }
@@ -69,7 +77,7 @@ enum BenchCompare {
   /// the model's first point in run order — the run's "Baseline" for that
   /// model. For the baseline point itself this is the block, so `order`
   /// equality is how a caller asks "is this the model's baseline point?".
-  nonisolated static func baselineBlock(
+  nonisolated public static func baselineBlock(
     for block: PointBlock, in blocks: [PointBlock]
   ) -> PointBlock? {
     blocks.first { $0.model == block.model }
@@ -82,7 +90,7 @@ enum BenchCompare {
   /// preset's knobs: a knob the point's preset leaves unset is left to the
   /// current settings and carries no wording here — the run-wide held values
   /// (context, ANE) are the view's to compose.
-  nonisolated static func configChangeLabels(
+  nonisolated public static func configChangeLabels(
     base: BenchPreset, to other: BenchPreset
   ) -> (held: String, changed: String) {
     var held: [String] = []
@@ -109,7 +117,7 @@ enum BenchCompare {
   /// not break the match). A row without a config comes from a pre-preset
   /// archive, which cannot know the knobs; it matches on model + scenario
   /// alone rather than being refused outright.
-  nonisolated static func baselineMatch(
+  nonisolated public static func baselineMatch(
     for result: BenchResult, in baseline: BenchHistory
   ) -> BenchResult? {
     baseline.results.first {
@@ -118,7 +126,9 @@ enum BenchCompare {
     }
   }
 
-  nonisolated static func configMatch(_ a: BenchmarkParamKey?, _ b: BenchmarkParamKey?) -> Bool {
+  nonisolated public static func configMatch(_ a: BenchmarkParamKey?, _ b: BenchmarkParamKey?)
+    -> Bool
+  {
     guard let a, let b else { return true }
     return a.longContextK == b.longContextK && a.aneEnabled == b.aneEnabled
       && a.preset?.id == b.preset?.id
@@ -131,7 +141,7 @@ enum BenchCompare {
   /// a single point — the run holds no second measurement of it — nil for the
   /// baseline point's own rows (they are the reference, not the compared),
   /// and nil when the baseline point has no row for the scenario.
-  nonisolated static func inRunBaseline(
+  nonisolated public static func inRunBaseline(
     for result: BenchResult, in results: [BenchResult]
   ) -> BenchResult? {
     let modelRows = results.filter { $0.model == result.model }
@@ -146,7 +156,7 @@ enum BenchCompare {
   /// baseline entirely, so a chosen run that lacks the row reads as no Δ
   /// rather than falling back — else the row's model's first point's row for
   /// the same scenario.
-  nonisolated static func comparisonBaseline(
+  nonisolated public static func comparisonBaseline(
     for result: BenchResult, in results: [BenchResult], stored: BenchHistory?
   ) -> BenchResult? {
     if let stored { return baselineMatch(for: result, in: stored) }
@@ -158,7 +168,7 @@ enum BenchCompare {
   /// Whether a metric moves toward or away from the better end when it rises:
   /// decode and prefill tok/s are higher-is-better, TTFT is lower-is-better.
   /// (Memory carries no direction at all — see `DeltaMetric`.)
-  enum Direction {
+  public enum Direction {
     case higherIsBetter
     case lowerIsBetter
   }
@@ -166,13 +176,20 @@ enum BenchCompare {
   /// One metric's move against the baseline: `absolute` is shown − baseline
   /// in the metric's own unit, `percent` its share of the baseline. `nil`
   /// percent when the baseline is zero — a share of zero is undefined.
-  struct Delta: Equatable {
-    let absolute: Double
-    let percent: Double?
+  public struct Delta: Equatable {
+    public let absolute: Double
+    public let percent: Double?
+
+    // Explicit: the synthesized memberwise init is internal, so cross-module
+    // callers need this one.
+    public init(absolute: Double, percent: Double?) {
+      self.absolute = absolute
+      self.percent = percent
+    }
   }
 
   /// The colour decision: is this move an improvement, a regression, or flat?
-  enum Tone: Equatable {
+  public enum Tone: Equatable {
     case better
     case worse
     case flat
@@ -181,7 +198,7 @@ enum BenchCompare {
   /// Shown − baseline for one metric, or nil when either side has no value
   /// (a skipped, errored or unmeasured row carries none — there is nothing
   /// to compare, and the view reads that as "—").
-  nonisolated static func delta(shown: Double?, baseline: Double?) -> Delta? {
+  nonisolated public static func delta(shown: Double?, baseline: Double?) -> Delta? {
     guard let shown, let baseline else { return nil }
     let absolute = shown - baseline
     let percent = baseline == 0 ? nil : absolute / baseline * 100
@@ -191,7 +208,7 @@ enum BenchCompare {
   /// Flat band: a move within one percent reads as unchanged, so table noise
   /// is not painted as a verdict. A zero baseline has no percent to judge —
   /// the sign of the absolute decides there.
-  nonisolated static func tone(of delta: Delta, direction: Direction) -> Tone {
+  nonisolated public static func tone(of delta: Delta, direction: Direction) -> Tone {
     if delta.absolute == 0 { return .flat }
     if let percent = delta.percent, abs(percent) <= 1 { return .flat }
     switch direction {
@@ -204,12 +221,12 @@ enum BenchCompare {
   /// decode and prefill reward higher tok/s, TTFT rewards lower seconds, and
   /// memory earns no verdict — extra resident memory is not a regression, so
   /// its Δ stays neutral ink whatever the move (the mockup's `delta-flat`).
-  enum DeltaMetric: Hashable {
+  public enum DeltaMetric: Hashable {
     case decode, prefill, ttft, memory
 
     /// The row metric the Δ reads — the view and the tests name the same
     /// column.
-    var keyPath: KeyPath<BenchResult, Double?> {
+    public var keyPath: KeyPath<BenchResult, Double?> {
       switch self {
       case .decode: return \.metrics.outputTps
       case .prefill: return \.metrics.promptTps
@@ -219,7 +236,7 @@ enum BenchCompare {
     }
 
     /// The direction the metric's verdict runs in; nil = neutral, no verdict.
-    var direction: Direction? {
+    public var direction: Direction? {
       switch self {
       case .decode, .prefill: return .higherIsBetter
       case .ttft: return .lowerIsBetter
@@ -230,7 +247,7 @@ enum BenchCompare {
 
   /// The Δ column's tone for one metric: a neutral metric (memory) is always
   /// flat — no verdict — however the number moves.
-  nonisolated static func tone(of delta: Delta, metric: DeltaMetric) -> Tone {
+  nonisolated public static func tone(of delta: Delta, metric: DeltaMetric) -> Tone {
     guard let direction = metric.direction else { return .flat }
     return tone(of: delta, direction: direction)
   }
@@ -241,31 +258,31 @@ enum BenchCompare {
   /// model's rows carry, columns the configs it was measured under, cells the
   /// decode tok/s of each grid cell. Pure, so the view only renders what these
   /// decide (BenchCompareTests).
-  struct DecodeTable: Identifiable, Equatable {
-    var id: String { model }
-    let model: String
+  public struct DecodeTable: Identifiable, Equatable {
+    public var id: String { model }
+    public let model: String
     /// One column per config stamp the model's rows carry, first-appearance
     /// (run) order.
-    let columns: [BenchmarkParamKey]
-    let rows: [Row]
+    public let columns: [BenchmarkParamKey]
+    public let rows: [Row]
 
-    struct Row: Identifiable, Equatable {
-      var id: String { scenarioID }
-      let scenarioID: String
+    public struct Row: Identifiable, Equatable {
+      public var id: String { scenarioID }
+      public let scenarioID: String
       /// Parallel to `columns`; nil when no ok row covers the cell — the
       /// scenario is missing, skipped or errored for that config.
-      let cells: [Cell?]
+      public let cells: [Cell?]
       /// Parallel to `cells`: the row's decode Δ against its baseline column
       /// (the first config). Nil for the baseline column itself — it is the
       /// reference — and wherever either side has no number.
-      let deltas: [Delta?]
+      public let deltas: [Delta?]
     }
 
-    struct Cell: Equatable {
-      let tps: Double
+    public struct Cell: Equatable {
+      public let tps: Double
       /// The row's best (highest) decode — the table's emphasis. Ties all
       /// carry it: a dead heat is still a verdict.
-      let best: Bool
+      public let best: Bool
     }
   }
 
@@ -273,7 +290,9 @@ enum BenchCompare {
   /// in plan order. Rows without a config stamp cannot be placed in a config
   /// column, so they contribute nothing — the engine never produces a run that
   /// mixes stamped and unstamped rows.
-  nonisolated static func decodeTables(_ results: [BenchResult], plan: [String]) -> [DecodeTable] {
+  nonisolated public static func decodeTables(_ results: [BenchResult], plan: [String])
+    -> [DecodeTable]
+  {
     plan.compactMap { model in
       let rows = results.filter { $0.model == model && $0.config != nil }
       guard !rows.isEmpty else { return nil }

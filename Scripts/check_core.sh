@@ -2610,6 +2610,9 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/AutoPurge.swift \
   Sources/SplashControlKit/MeasuredBudgets.swift \
   Sources/SplashControlKit/LaunchArguments.swift \
+  Sources/SplashControlKit/CodingBench.swift \
+  Sources/SplashControlKit/BenchmarkData.swift \
+  Sources/SplashControlKit/BenchCompare.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \
@@ -2644,7 +2647,6 @@ swiftc -Onone -o "$work/check" \
   Sources/SplashControl/StatsModel.swift \
   Sources/SplashControl/ModelBenchmark.swift \
   Sources/SplashControl/BenchmarkArchive.swift \
-  Sources/SplashControl/BenchCompare.swift \
   Sources/SplashControl/SplashLog.swift \
   Sources/SplashControl/SplashProcess.swift \
   Sources/SplashControl/UpdateManager.swift \

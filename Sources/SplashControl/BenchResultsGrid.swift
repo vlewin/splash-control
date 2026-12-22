@@ -1,3 +1,4 @@
+import SplashControlKit
 import SwiftUI
 
 // The results grid: the per-row metric table, the Δ columns beside the four

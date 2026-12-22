@@ -1,7 +1,6 @@
 import Foundation
+import SplashControlKit
 import Testing
-
-@testable import SplashControl
 
 // Harbor result.json parsing: per-trial status rules, aggregate counts,
 // median/tokens/wall seconds, the three ISO8601 shapes pydantic emits, and

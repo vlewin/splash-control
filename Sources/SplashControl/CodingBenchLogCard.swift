@@ -1,3 +1,4 @@
+import SplashControlKit
 import SwiftUI
 
 /// RUN LOG card of the Coding sub-tab's running view (mockup State 3/3b):

@@ -2,8 +2,6 @@ import Foundation
 import SplashControlKit
 import Testing
 
-@testable import SplashControl
-
 // Baseline comparison — the pure half of the results comparison: the
 // measurement-point grouping, the held/changed labels of a two-axis run, the
 // baseline matching rules, and the delta math with its direction-aware tone

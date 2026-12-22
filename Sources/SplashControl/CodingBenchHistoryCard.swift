@@ -1,3 +1,4 @@
+import SplashControlKit
 import SwiftUI
 
 /// Saved-runs list of the Coding sub-tab (mockup State 7): newest first,

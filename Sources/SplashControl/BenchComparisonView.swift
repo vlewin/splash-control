@@ -1,3 +1,4 @@
+import SplashControlKit
 import SwiftUI
 
 // The BENCHMARK COMPARISON card — the side-by-side bars — the scenario ×
