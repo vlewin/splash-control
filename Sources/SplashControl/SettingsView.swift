@@ -1930,7 +1930,7 @@ enum SettingsValidator {
   /// with one `s`/`m`/`h` suffix. The server's parser is strict — `abc`, `15x`
   /// and `1h30m` all abort startup with exit 2 — so a typo here is a dead
   /// server, not a warning. The accept/reject decision comes from
-  /// `SplashProcess.sanitizedIdleRelease`, the same function the launcher uses,
+  /// `ServerArguments.sanitizedIdleRelease`, the same function the launcher uses,
   /// so this verdict cannot disagree with what actually gets passed.
   ///
   /// The trap it exists to name: a bare number is **seconds**. `15` means
@@ -1941,7 +1941,7 @@ enum SettingsValidator {
     let raw = value.trimmingCharacters(in: .whitespaces)
     if raw.isEmpty { return Verdict(ok: true, text: "Server default · 10m") }
 
-    guard let sanitized = SplashProcess.sanitizedIdleRelease(value) else {
+    guard let sanitized = ServerArguments.sanitizedIdleRelease(value) else {
       return Verdict(ok: false, text: "Not a duration — try 90s, 30m, 2h, or off")
     }
     if sanitized == "off" {
@@ -1991,14 +1991,14 @@ enum SettingsValidator {
     }
     let shown = interval(seconds)
 
-    guard let sanitized = SplashProcess.sanitizedIdleRelease(configured) else {
+    guard let sanitized = ServerArguments.sanitizedIdleRelease(configured) else {
       return Verdict(ok: true, text: "Server: \(shown)")
     }
     if sanitized == "off" {
       return Verdict(
         ok: false, text: "Server: \(shown) — you set off, so weights are being released")
     }
-    guard let wanted = SplashProcess.idleReleaseSeconds(configured) else {
+    guard let wanted = ServerArguments.idleReleaseSeconds(configured) else {
       return Verdict(ok: true, text: "Server: \(shown)")
     }
     if abs(wanted - seconds) < 1 { return Verdict(ok: true, text: "Server: \(shown)") }

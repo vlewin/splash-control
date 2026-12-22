@@ -187,7 +187,7 @@ lint_check "formRow control slot holds one control (no VStack)" \
 #     labelled or allowlisted with a reason (reverse allowlist below).
 #     Comment lines are ignored; flags may contain digits and underscores.
 code_only() { grep -vE '^[[:space:]]*//' "$1"; }
-labelled_flags=$(code_only Sources/SplashControl/PendingRestart.swift \
+labelled_flags=$(code_only Sources/SplashControlKit/PendingRestart.swift \
     | sed -n '/private static let labels/,/^  \]/p' \
     | grep -oE '"--[a-z0-9_-]+"' | tr -d '"')
 row_flags=$(code_only "$SETTINGS" | tr '\n' ' ' \
@@ -1392,7 +1392,7 @@ check("languageOnly survives a save/load round-trip",
     // startup with exit 2 (measured against the installed binary). A typo is a
     // dead server, so a malformed value must never reach the command line --
     // the Settings verdict warns, and buildLaunchArgs refuses.
-    func idle(_ v: String?) -> String? { SplashProcess.sanitizedIdleRelease(v) }
+    func idle(_ v: String?) -> String? { ServerArguments.sanitizedIdleRelease(v) }
     check("idle-release: off is accepted", idle("off"), "off")
     check("idle-release: suffixed durations pass",
           [idle("90s"), idle("30m"), idle("2h")].map { $0! }, ["90s", "30m", "2h"])
@@ -1427,12 +1427,12 @@ check("languageOnly survives a save/load round-trip",
     check("verdict is absent for an unset value", SettingsValidator.idleRelease(nil) == nil, true)
 
     // The resolved-interval reader, in seconds.
-    check("idle seconds: 90s", SplashProcess.idleReleaseSeconds("90s"), 90.0)
-    check("idle seconds: 30m", SplashProcess.idleReleaseSeconds("30m"), 1800.0)
-    check("idle seconds: 2h", SplashProcess.idleReleaseSeconds("2h"), 7200.0)
-    check("idle seconds: a bare number is seconds", SplashProcess.idleReleaseSeconds("600"), 600.0)
-    check("idle seconds: off has no interval", SplashProcess.idleReleaseSeconds("off") == nil, true)
-    check("idle seconds: junk has no interval", SplashProcess.idleReleaseSeconds("abc") == nil, true)
+    check("idle seconds: 90s", ServerArguments.idleReleaseSeconds("90s"), 90.0)
+    check("idle seconds: 30m", ServerArguments.idleReleaseSeconds("30m"), 1800.0)
+    check("idle seconds: 2h", ServerArguments.idleReleaseSeconds("2h"), 7200.0)
+    check("idle seconds: a bare number is seconds", ServerArguments.idleReleaseSeconds("600"), 600.0)
+    check("idle seconds: off has no interval", ServerArguments.idleReleaseSeconds("off") == nil, true)
+    check("idle seconds: junk has no interval", ServerArguments.idleReleaseSeconds("abc") == nil, true)
 
     // What the server actually took. The disagreement case is the whole point:
     // the capability gate omits the flag on a binary older than 1.2.1 and the
@@ -2229,16 +2229,16 @@ do {
 // the auto-restart refusal that make that impossible now.
 @MainActor func adoptionChecks() {
     check("model parsed from separate argv entries",
-          SplashProcess.parseModel(["/opt/homebrew/bin/splash", "serve", "--model",
+          ServerArguments.parseModel(["/opt/homebrew/bin/splash", "serve", "--model",
                                     "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0"]),
           "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0")
     check("model parsed from --model=",
-          SplashProcess.parseModel(["splash", "serve", "--model=incoai/Qwen3.6-35B-A3B-Splash"]),
+          ServerArguments.parseModel(["splash", "serve", "--model=incoai/Qwen3.6-35B-A3B-Splash"]),
           "incoai/Qwen3.6-35B-A3B-Splash")
-    checkNil("no --model in argv", SplashProcess.parseModel(["splash", "serve", "--port", "9000"]))
+    checkNil("no --model in argv", ServerArguments.parseModel(["splash", "serve", "--port", "9000"]))
     checkNil("truncated argv is not read past the end",
-             SplashProcess.parseModel(["splash", "serve", "--model"]))
-    checkNil("no args at all", SplashProcess.parseModel(nil))
+             ServerArguments.parseModel(["splash", "serve", "--model"]))
+    checkNil("no args at all", ServerArguments.parseModel(nil))
 
     // curl snippet names the SERVING model, not the configured one.
     var cfg = SplashConfig()
@@ -2603,6 +2603,8 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/MemoryBudget.swift \
   Sources/SplashControlKit/SplashConfig.swift \
   Sources/SplashControlKit/HardwarePreset.swift \
+  Sources/SplashControlKit/ServerArguments.swift \
+  Sources/SplashControlKit/PendingRestart.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \
@@ -2634,7 +2636,6 @@ swiftc -Onone -o "$work/check" \
   Sources/SplashControl/SnapView.swift \
   Sources/SplashControl/FixedSegmented.swift \
   Sources/SplashControl/LiteralTextEditor.swift \
-  Sources/SplashControl/PendingRestart.swift \
   Sources/SplashControl/RestartBar.swift \
   Sources/SplashControl/SettingsView.swift \
   Sources/SplashControl/HardwareTelemetry.swift \

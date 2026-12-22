@@ -105,18 +105,18 @@ struct MemoryBudgetBar<Rows: View>: View {
       let measured = MemoryBudget.measured(plan)
     {
       // Recording in the view body is safe: record() is idempotent.
-      MeasuredBudgets.record(measured, flags: SplashProcess.memoryFlags(process.launchArgs))
+      MeasuredBudgets.record(measured, flags: ServerArguments.memoryFlags(process.launchArgs))
       return measured
     }
     let physical = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
     if let saved = MeasuredBudgets.lookup(
-      flags: SplashProcess.memoryFlags(process.launchArgs), physicalGiB: physical)
+      flags: ServerArguments.memoryFlags(process.launchArgs), physicalGiB: physical)
     {
       return saved
     }
     let presets = ModelPreset.presets(for: config.config)
     let active = presets.values.first { $0.matches(config.config) } ?? presets[.maxSpeed]
-    let borrowed = MeasuredBudgets.borrowed(flags: SplashProcess.memoryFlags(process.launchArgs))
+    let borrowed = MeasuredBudgets.borrowed(flags: ServerArguments.memoryFlags(process.launchArgs))
     return MemoryBudget(
       physicalGiB: physical,
       gpuCeilingGiB: borrowed?.gpuCeilingGiB ?? physical * 0.75,

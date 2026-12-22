@@ -293,18 +293,6 @@ func loraAdapterGating() {
   #expect(args.filter { $0 == "--lora" }.count == 1)
 }
 
-@Test("lora adapter: stored per model, adopted from the listener argv")
-func loraAdapterPerModel() throws {
-  let cfg = try JSONDecoder().decode(
-    SplashConfig.self,
-    from: Data(#"{"profilesByModel":{"m1":{"loraAdapter":"/adapters/one"}}}"#.utf8))
-  #expect(cfg.profilesByModel["m1"]?.loraAdapter == "/adapters/one")
-  let adopted = SplashProcess.configDescribingServer(
-    ["--lora", "/adapters/two", "--model", "m"], base: SplashConfig())
-  #expect(adopted.loraAdapter == "/adapters/two")
-  #expect(adopted.extraArgs == nil)
-}
-
 @MainActor
 @Test("bench LoRA override: launchArgs swaps the everyday adapter for the run's")
 func benchLoRAOverrideLaunchArgs() throws {
@@ -359,12 +347,12 @@ func bindScopeEmissionAndAdoption() {
   #expect(args.contains("0.0.0.0"))
   let base = SplashConfig()
   #expect(
-    SplashProcess.configDescribingServer(["--host", "0.0.0.0", "--model", "m"], base: base)
+    ServerArguments.configDescribingServer(["--host", "0.0.0.0", "--model", "m"], base: base, lan: nil)
       .bindScope == "all")
   #expect(
-    SplashProcess.configDescribingServer(["--model", "m"], base: base).bindScope == "loopback")
-  let adopted = SplashProcess.configDescribingServer(
-    ["--host", "192.0.2.9", "--model", "m"], base: base)
+    ServerArguments.configDescribingServer(["--model", "m"], base: base, lan: nil).bindScope == "loopback")
+  let adopted = ServerArguments.configDescribingServer(
+    ["--host", "192.0.2.9", "--model", "m"], base: base, lan: nil)
   #expect(adopted.bindScope == "custom")
   #expect(adopted.bindHost == "192.0.2.9")
 }

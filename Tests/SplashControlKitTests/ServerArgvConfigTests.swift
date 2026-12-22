@@ -1,0 +1,136 @@
+import SplashControlKit
+import Testing
+
+@Suite("server argv to config")
+struct ServerArgvConfigTests {
+  static let listenerArgv = [
+    "/usr/local/bin/python3", "-u", "-P", "-m", "server.server",
+    "/Users/example/Splash/models/unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
+    "--model", "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
+    "--binary", "/opt/homebrew/bin/splash",
+    "--port", "9000",
+    "--serve-record", "/tmp/serve-9000.json",
+    "--host=0.0.0.0",
+    "--allowed-host=localhost",
+    "--allowed-host=host.docker.internal",
+    "--allowed-origin=app://obsidian.md",
+    "--max-memory=51539607552",
+    "--max-context=262144",
+    "--kv-format=nvfp4",
+    "--idle-release=1800.0",
+    "--served-model-name=default",
+    "--announce-served-name",
+    "--loop-adapter=/Users/example/loop-adapters/qwen4-t3/mlx/default_t3",
+    "--allow-idle-sleep",
+  ]
+
+  @Test("the listener's flags become the config")
+  func mapsListenerArgv() {
+    var base = SplashConfig()
+    base.port = 9000
+    base.autoStart = true
+    let cfg = ServerArguments.configDescribingServer(Self.listenerArgv, base: base, lan: nil)
+
+    #expect(cfg.model == "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M")
+    #expect(cfg.maxMemory == "48G")
+    #expect(cfg.maxContext == "256K")
+    #expect(cfg.kvFormat == "nvfp4")
+    #expect(cfg.idleRelease == "30m")
+    #expect(cfg.servedModelName == "default")
+    #expect(cfg.announceServedName)
+    #expect(cfg.loopAdapterEnabled)
+    #expect(cfg.loopAdapter?.hasSuffix("default_t3") == true)
+    #expect(cfg.allowIdleSleep)
+    #expect(cfg.allowedHost == "localhost host.docker.internal")
+    #expect(cfg.extraArgs == "--allowed-origin app://obsidian.md")
+    // runtime flags are never replayed, app preferences are never touched
+    #expect(cfg.port == 9000)
+    #expect(cfg.autoStart)
+  }
+
+  @Test("a raw token count becomes the config's K form")
+  func canonicalContext() {
+    var base = SplashConfig()
+    func ctx(_ raw: String) -> String? {
+      ServerArguments.configDescribingServer(["--max-context", raw], base: base, lan: nil).maxContext
+    }
+    #expect(ctx("262144") == "256K")
+    #expect(ctx(" 524288 ") == "512K")
+    // Outside the vocabulary — 1M means 1,000,000 tokens here, not 1024K —
+    // and already-suffixed values pass through untouched.
+    #expect(ctx("1048576") == "1048576")
+    #expect(ctx("64K") == "64K")
+    #expect(ctx("512") == "512")
+  }
+
+  @Test("a byte memory limit becomes the config's GiB form")
+  func canonicalMaxMemory() {
+    var base = SplashConfig()
+    func mem(_ raw: String) -> String? {
+      ServerArguments.configDescribingServer(["--max-memory", raw], base: base, lan: nil).maxMemory
+    }
+    #expect(mem("51539607552") == "48G")
+    #expect(mem(" 68719476736 ") == "64G")
+    // Already in suffix form: untouched.
+    #expect(mem("48G") == "48G")
+    #expect(mem("auto") == "auto")
+  }
+
+  @Test("the server's seconds become the config's duration form")
+  func canonicalIdleRelease() {
+    var base = SplashConfig()
+    func idle(_ raw: String) -> String? {
+      ServerArguments.configDescribingServer(["--idle-release", raw], base: base, lan: nil).idleRelease
+    }
+    #expect(idle("1800.0") == "30m")
+    #expect(idle("7200") == "2h")
+    #expect(idle("90") == "90s")
+    // Not a duration the vocabulary can spell: untouched.
+    #expect(idle("off") == "off")
+    #expect(idle("abc") == "abc")
+  }
+
+  @Test("a flag the server never received resets its field")
+  func absentFlagResets() {
+    var base = SplashConfig()
+    base.kvFormat = "nvfp4"
+    base.maxCacheDisk = "32G"
+    base.persistentCache = true
+    let cfg = ServerArguments.configDescribingServer(["--model", "some/model"], base: base, lan: nil)
+
+    #expect(cfg.model == "some/model")
+    #expect(cfg.kvFormat == nil)
+    #expect(cfg.maxCacheDisk == nil)
+    #expect(!cfg.persistentCache)
+    #expect(cfg.extraArgs == nil)
+  }
+
+  @Test("unmapped flags are named")
+  func namesUnmappedFlags() {
+    let args = ["--model", "m", "--port", "9000", "--allowed-origin=app://x", "--fancy"]
+    #expect(ServerArguments.unmappedFlagNames(args) == ["--allowed-origin", "--fancy"])
+  }
+
+  @Test("gpu share is adopted from the listener argv, and absent means no pacing")
+  func gpuShareAdopts() {
+    let base = SplashConfig()
+    let paced = ServerArguments.configDescribingServer(
+      ["--gpu-share", "70", "--model", "m"], base: base, lan: nil)
+    let unpaced = ServerArguments.configDescribingServer(["--model", "m"], base: base, lan: nil)
+    #expect(paced.gpuShare == 70)
+    #expect(unpaced.gpuShare == 100)
+  }
+
+  @Test("a --host matching this Mac's LAN address binds as lan, not custom")
+  func lanHostAdoptsAsLan() {
+    let base = SplashConfig()
+    let lan = ServerArguments.configDescribingServer(
+      ["--host", "192.0.2.10", "--model", "m"], base: base, lan: "192.0.2.10")
+    #expect(lan.bindScope == "lan")
+    #expect(lan.bindHost == nil)
+    let unknown = ServerArguments.configDescribingServer(
+      ["--host", "192.0.2.10", "--model", "m"], base: base, lan: nil)
+    #expect(unknown.bindScope == "custom")
+    #expect(unknown.bindHost == "192.0.2.10")
+  }
+}

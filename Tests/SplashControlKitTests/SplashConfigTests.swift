@@ -380,3 +380,15 @@ func bindScopeUnknownIsLoopback() throws {
     SplashConfig.self, from: Data(#"{"bindScope":"everything"}"#.utf8))
   #expect(cfg.bindScope == "loopback")
 }
+
+@Test("lora adapter: stored per model, adopted from the listener argv")
+func loraAdapterPerModel() throws {
+  let cfg = try JSONDecoder().decode(
+    SplashConfig.self,
+    from: Data(#"{"profilesByModel":{"m1":{"loraAdapter":"/adapters/one"}}}"#.utf8))
+  #expect(cfg.profilesByModel["m1"]?.loraAdapter == "/adapters/one")
+  let adopted = ServerArguments.configDescribingServer(
+    ["--lora", "/adapters/two", "--model", "m"], base: SplashConfig(), lan: nil)
+  #expect(adopted.loraAdapter == "/adapters/two")
+  #expect(adopted.extraArgs == nil)
+}
