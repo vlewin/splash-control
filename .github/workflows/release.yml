@@ -32,6 +32,11 @@ jobs:
           bash Scripts/check_agent_status.sh
 
       - name: Run Swift Testing suite
+        # Same isolation as the Makefile's TEST_ENV; TestEnvironmentTests fails without it.
+        env:
+          SPLASH_CONTROL_LOG_DIR: ${{ github.workspace }}/.build/test-logs
+          SPLASH_CONTROL_CONFIG: ${{ github.workspace }}/.build/test-config.json
+          SPLASH_CONTROL_NO_SPAWN: "1"
         run: |
           swift --version
           # Tests read Tests/Fixtures only; the Testing module comes from the
