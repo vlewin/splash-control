@@ -49,7 +49,7 @@ fmt: ## rewrite Swift sources with the formatter (same rules make lint checks)
 	xcrun swift-format format --in-place --recursive Sources
 
 verify: ## all hard gates: check + test + lint, every one green
-	make check && make test && make lint
+	bash Scripts/verify.sh
 
 scan: ## security scan: semgrep + qlty + shellcheck + gitleaks, mandatory before opening a PR
 	bash Scripts/scan.sh

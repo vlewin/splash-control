@@ -2559,12 +2559,12 @@ print(failures == 0 ? "\nall checks passed" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
 SWIFT
 
-swiftc -O -module-name SplashControlKit -wmo \
+swiftc -Onone -module-name SplashControlKit -wmo \
   -emit-module -emit-module-path "$work/SplashControlKit.swiftmodule" \
   -c Sources/SplashControlKit/StatusDTO.swift Sources/SplashControlKit/SplashClient.swift \
   -o "$work/kit.o"
 
-swiftc -O -o "$work/check" \
+swiftc -Onone -o "$work/check" \
   -I "$work" \
   "$work/kit.o" \
   Sources/SplashControl/PowerMode.swift \
