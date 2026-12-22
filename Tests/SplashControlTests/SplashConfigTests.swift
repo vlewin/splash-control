@@ -78,21 +78,27 @@ func missingPortFallsBackToDefault() throws {
   #expect(cfg.port == 8000)
 }
 
-// Issue #8: the context window picker. The row set, the 64 GiB gate on the
-// 256K cap, and the hardware-aware fresh default — a small Mac must not be
-// handed a window its own preset card says it cannot afford.
+// Issue #102: every host is offered every context row; a configured window
+// above 128K on a host under 64 GiB shows a warning instead of being hidden.
 
-@Test("picker rows are 32K/64K/128K on hosts below the 256K gate")
-func contextRowsBelowGate() {
-  #expect(SplashConfig.contextChoices(physicalGiB: 24) == ["32K", "64K", "128K"])
-  #expect(SplashConfig.contextChoices(physicalGiB: 48) == ["32K", "64K", "128K"])
+@Test("issue #102: every host is offered every context row")
+func contextRowsAllHosts() {
+  let all = ["32K", "64K", "128K", "256K", "512K", "1M"]
+  for gib in [24.0, 48, 63.9, 64, 128] { #expect(SplashConfig.contextChoices(physicalGiB: gib) == all) }
+  #expect(SplashConfig.contextChoices(physicalGiB: nil) == all)
 }
 
-@Test("the 256K cap row is offered only to 64 GiB hosts and up")
-func contextRowGate() {
-  #expect(SplashConfig.contextChoices(physicalGiB: 63.9) == ["32K", "64K", "128K"])
-  #expect(SplashConfig.contextChoices(physicalGiB: 64) == ["32K", "64K", "128K", "256K", "512K", "1M"])
-  #expect(SplashConfig.contextChoices(physicalGiB: 128) == ["32K", "64K", "128K", "256K", "512K", "1M"])
+@Test("issue #102: above 128K on a host under 64 GiB warns")
+func contextHostWarning() {
+  #expect(SplashConfig.contextHostWarning("256K", physicalGiB: 24) == "Above 128K needs 64 GiB+; this 24 GiB Mac may spill to SSD or fail to load")
+  #expect(SplashConfig.contextHostWarning("1M", physicalGiB: 48) != nil)
+  #expect(SplashConfig.contextHostWarning("262144", physicalGiB: 24) != nil)
+  #expect(SplashConfig.contextHostWarning("128K", physicalGiB: 24) == nil)
+  #expect(SplashConfig.contextHostWarning("131072", physicalGiB: 24) == nil)
+  #expect(SplashConfig.contextHostWarning(nil, physicalGiB: 24) == nil)
+  #expect(SplashConfig.contextHostWarning("1M", physicalGiB: 64) == nil)
+  #expect(SplashConfig.contextHostWarning("1M", physicalGiB: nil) == nil)
+  #expect(SplashConfig.contextHostWarning("junk", physicalGiB: 24) == nil)
 }
 
 @Test("fresh default follows the recommended preset tier")

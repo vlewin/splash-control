@@ -380,15 +380,35 @@ struct SplashConfig: Codable, Equatable {
     Self.dashboardScaleValues.contains(dashboardScale) ? Double(dashboardScale) / 100 : 1
   }
 
-  /// The context windows a picker can offer. The base rows always exist;
-  /// 256K is the server's native cap, so it and the YaRN-stretched rows above
-  /// it are offered only where it fits — hosts with 64 GiB of unified memory
-  /// or more (issue #8). It stays opt-in: the recommended tier is never above
-  /// 128K.
+  /// The context windows a picker can offer. Every host gets every row:
+  /// issue #102 replaced the issue #8 64 GiB gate with a warning (see
+  /// `contextHostWarning`). It stays opt-in: the recommended tier is never
+  /// above 128K.
   static func contextChoices(physicalGiB: Double?) -> [String] {
-    var ids = ["32K", "64K", "128K"]
-    if let physicalGiB, physicalGiB >= 64 { ids += ["256K", "512K", "1M"] }
-    return ids
+    ["32K", "64K", "128K", "256K", "512K", "1M"]
+  }
+
+  /// Issue #102: a window above 128K on a host under 64 GiB may spill or fail
+  /// to load. nil = no warning (unknown host, unparseable value, or it fits).
+  static func contextHostWarning(_ maxContext: String?, physicalGiB: Double?) -> String? {
+    guard let physicalGiB, physicalGiB < 64, let maxContext else { return nil }
+    let value = maxContext.trimmingCharacters(in: .whitespaces).lowercased()
+    let tokens: Double
+    if value.hasSuffix("k") {
+      guard let n = Double(value.dropLast()) else { return nil }
+      tokens = n * 1024
+    } else if value.hasSuffix("m") {
+      guard let n = Double(value.dropLast()) else { return nil }
+      tokens = n * 1_000_000
+    } else {
+      guard let n = Double(value) else { return nil }
+      tokens = n
+    }
+    if tokens > 131072 {
+      return "Above 128K needs 64 GiB+; this \(Int(physicalGiB)) GiB Mac may "
+        + "spill to SSD or fail to load"
+    }
+    return nil
   }
 
   /// A fresh install's context window: the recommended preset's tier, so a
