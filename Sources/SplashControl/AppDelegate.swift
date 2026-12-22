@@ -704,6 +704,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // desktop image (Desktop Tinting), which tinted this UI brown. Dynamic, so
     // light mode keeps the system colour.
     window.backgroundColor = Surfaces.window
+    // The unified toolbar draws its own material in dark mode, so the navy
+    // backgroundColor never reached the titlebar strip. Transparent titlebar
+    // lets it show through. No .fullSizeContentView: that would zero the
+    // chrome term in resizeDashboardToContent and break window sizing.
+    window.titlebarAppearsTransparent = true
     window.titleVisibility = .hidden
     window.toolbarStyle = .unified
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

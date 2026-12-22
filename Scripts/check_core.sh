@@ -208,6 +208,13 @@ lint_check "window/card backgrounds go through Surfaces, not the system styles" 
     "! grep -rnE 'secondarySystemBackground|\.background\.secondary' Sources \
 --include='*.swift' | grep -v 'Sources/SplashControl/Surfaces.swift' | grep -q ."
 
+# The unified toolbar draws its own material in dark mode, so the navy
+# Surfaces.window never reached the header strip; a transparent titlebar is
+# what lets it through. Pinned so a refactor cannot drop it and bring the
+# grey header back (see AppDelegate showDashboard).
+lint_check "dashboard titlebar is transparent so Surfaces.window reaches the toolbar" \
+    "grep -q 'titlebarAppearsTransparent = true' Sources/SplashControl/AppDelegate.swift"
+
 # 12. Sub-tab bars (DESIGN.md § 2.1): 8 pt above and below, set on the bar
 #     itself. The old 4-pt-top/12-pt-bottom split read as a centred bar with
 #     a dead band under it; the lint pins the current shape.
