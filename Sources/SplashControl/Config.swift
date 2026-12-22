@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import Security
@@ -270,6 +271,9 @@ struct SplashConfig: Codable, Equatable {
   var stopOnQuit: Bool = true
   /// Launch the monitor app itself at macOS login (SMAppService)
   var startOnLogin: Bool = false
+  /// App window theme ("auto" | "light" | "dark"); "auto" follows macOS.
+  /// Applied via `ThemeChoice.appearanceName`, no server restart needed.
+  var theme: String = "auto"
   /// Status poll cadence in seconds (1, 2 or 5)
   var pollIntervalSec: Double = 2
   /// Chart rolling window in minutes (15 / 30 / 60 = 15 min / 30 min / 1 h)
@@ -347,6 +351,10 @@ struct SplashConfig: Codable, Equatable {
 
   /// Closed set for `bindScope`, from `serve --help`'s `--host` forms.
   static let bindScopeValues = ["loopback", "lan", "all", "custom"]
+
+  /// Closed value set for `theme` (Settings → App): the Theme segments and
+  /// the tolerant decode both read this.
+  static let themeValues = ["auto", "light", "dark"]
 
   /// Closed range for `--gpu-share`, from `serve --help`. A value outside it is
   /// an exit-2 startup failure, so a hand-edited config is clamped, never passed.
@@ -438,7 +446,7 @@ struct SplashConfig: Codable, Equatable {
       loraAdapter,
       loopAdaptersByModel,
       computeMode, profilesByModel,
-      showTrayTps, dashboardScale, dashboardFullScreen, autoStart, stopOnQuit, startOnLogin,
+      showTrayTps, dashboardScale, dashboardFullScreen, autoStart, stopOnQuit, startOnLogin, theme,
       pollIntervalSec,
       windowMinutes,
       persistentCache, cacheDir, idleRelease,
@@ -541,9 +549,26 @@ struct SplashConfig: Codable, Equatable {
     autoStart = try c.decodeIfPresent(Bool.self, forKey: .autoStart) ?? d.autoStart
     stopOnQuit = try c.decodeIfPresent(Bool.self, forKey: .stopOnQuit) ?? d.stopOnQuit
     startOnLogin = try c.decodeIfPresent(Bool.self, forKey: .startOnLogin) ?? d.startOnLogin
+    // Same guard as bindScope: an out-of-set value would leave the Theme
+    // segments showing nothing selected, so fall back to the default.
+    let themeValue = try c.decodeIfPresent(String.self, forKey: .theme) ?? d.theme
+    theme = SplashConfig.themeValues.contains(themeValue) ? themeValue : "auto"
     pollIntervalSec =
       try c.decodeIfPresent(Double.self, forKey: .pollIntervalSec) ?? d.pollIntervalSec
     windowMinutes = try c.decodeIfPresent(Int.self, forKey: .windowMinutes) ?? d.windowMinutes
+  }
+}
+
+/// Maps the stored `theme` to an `NSAppearance.Name`; nil = follow macOS.
+/// The capture-only `debug_theme_override` UserDefaults key (written by
+/// tooling, never by the app) wins over the stored choice while it is set.
+enum ThemeChoice {
+  nonisolated static func appearanceName(config: String, override: String?) -> NSAppearance.Name? {
+    switch override ?? config {
+    case "light": return .aqua
+    case "dark": return .darkAqua
+    default: return nil
+    }
   }
 }
 

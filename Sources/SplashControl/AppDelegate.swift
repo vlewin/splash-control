@@ -169,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           }
         }
         self.applyLoginItem(cfg.startOnLogin)
+        self.applyTheme(cfg)
         // Fill Screen is a mode, not a step: toggling it does not change
         // `dashboardScaleFactor`, so the change guard in applyDashboardZoom
         // would swallow the frame update. Tell it the mode moved.
@@ -180,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       .store(in: &cancellables)
 
     applyLoginItem(config.config.startOnLogin)
+    applyTheme(config.config)
 
     // Watch the model directory instead of rescanning it whenever the tray
     // menu opens. Skipped harmlessly when the directory does not exist yet —
@@ -498,6 +500,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
     } catch {
       NSLog("SplashControl: login item: \(error)")
+    }
+  }
+
+  /// Settings → App → Theme: pin the app appearance, nil = follow macOS.
+  /// The capture-only `debug_theme_override` key wins while set; the app
+  /// reads it, never writes it (tooling writes it for screenshots).
+  private func applyTheme(_ cfg: SplashConfig) {
+    let override = UserDefaults.standard.string(forKey: "debug_theme_override")
+    if let name = ThemeChoice.appearanceName(config: cfg.theme, override: override) {
+      NSApp.appearance = NSAppearance(named: name)
+    } else {
+      NSApp.appearance = nil
     }
   }
 

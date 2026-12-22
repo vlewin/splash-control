@@ -6,6 +6,7 @@ TAB="${2:-}"    # optional: 1/live, 2/metrics, 3/stats, 4/logs, 5/clients, 6/set
 SUB="${3:-}"    # optional sub-tab title, e.g. Benchmark (Statistics) or Memory (Settings) — persisted @AppStorage
 CARD="${4:-}"   # optional: crop to one Settings card() by slug, e.g. memory-concurrency
 STATE="${5:-}"  # optional named UI state: lora-menu, model-menu, lora-catalog
+THEME="${6:-}"  # optional capture-only theme pin: light|dark (never the user's choice)
 FRAMES=/tmp/splash-card-frames.json
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -64,9 +65,26 @@ if [ -n "$CARD" ]; then
     rm -f "$FRAMES"
 fi
 
+# THEME=light|dark pins the app appearance for this capture only: write the
+# debug_theme_override key the app reads at launch, reload the UI so it takes
+# effect, and the EXIT trap removes the key and reloads again (also on
+# failure) so the user's theme comes back. Without THEME nothing changes.
+if [ -n "$THEME" ]; then
+    case "$THEME" in
+        light|dark) ;;
+        *) echo "screenshot: unknown THEME '$THEME' (light, dark)" >&2; exit 4 ;;
+    esac
+    defaults write com.vlewin.splash-control debug_theme_override -string "$THEME"
+    "$DIR/reload-ui.sh" >/dev/null 2>&1 || { echo "screenshot: reload-ui failed for THEME" >&2; exit 4; }
+fi
+
 # Normal launches must open on Live: drop the hook keys whatever the capture does.
 trap 'defaults delete com.vlewin.splash-control dashboard_tab 2>/dev/null || true
-defaults delete com.vlewin.splash-control card_frames_debug 2>/dev/null || true' EXIT
+defaults delete com.vlewin.splash-control card_frames_debug 2>/dev/null || true
+if [ -n "$THEME" ]; then
+    defaults delete com.vlewin.splash-control debug_theme_override 2>/dev/null || true
+    "$DIR/reload-ui.sh" >/dev/null 2>&1 || true
+fi' EXIT
 
 # 1. Bring SplashControl to front and ensure Dashboard window is open if requested
 #

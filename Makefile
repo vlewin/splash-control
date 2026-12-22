@@ -73,8 +73,9 @@ reload-ui:
 	@bash Scripts/reload-ui.sh
 
 VIEW ?= live
-screenshot: ## capture tab (VIEW=settings, default: live; SUB=/CARD=/STATE= optional)
-	./Scripts/screenshot.sh /tmp/shot-$(VIEW).png $(VIEW) "$(SUB)" "$(CARD)" "$(STATE)"
+THEME ?=
+screenshot: ## capture tab (VIEW=settings, default: live; SUB=/CARD=/STATE= optional; THEME=light|dark pins the capture theme)
+	./Scripts/screenshot.sh /tmp/shot-$(VIEW).png $(VIEW) "$(SUB)" "$(CARD)" "$(STATE)" "$(THEME)"
 
 ax-check: ## prove System Events may drive the app (0 ok · 2 denied · 3 not running)
 	./Scripts/ax-check.sh

@@ -1662,6 +1662,18 @@ struct SettingsView: View {
   private var lifecycleCard: some View {
     card("Application & lifecycle") {
       VStack(alignment: .leading, spacing: 11) {
+        formRow(
+          "Theme", "Auto follows macOS · Dark uses the navy window",
+          help:
+            "The app window appearance. Auto follows the macOS appearance; Light and Dark pin it. Applies immediately — no server restart."
+        ) {
+          FixedSegmented(
+            width: 180, titles: ["Auto", "Light", "Dark"], values: ["auto", "light", "dark"],
+            selection: $config.config.theme
+          )
+          .fixedSize()
+        }
+
         toggleRow(
           "Launch at login", "Open SplashControl automatically when you log in",
           isOn: $config.config.startOnLogin)

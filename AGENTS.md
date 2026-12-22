@@ -185,7 +185,7 @@ Steps (rebuild, `reload-ui`, pid proof, capture): the `ui-verify` skill. Report 
 ### Screenshots
 
 ```bash
-make screenshot VIEW=settings   # live|metrics|stats|logs|settings|info (default: live)
+make screenshot VIEW=settings   # live|metrics|stats|logs|settings|info (default: live); THEME=light|dark
 ```
 
 Window-targeted; inspect the PNG. A capture settles **appearance** only
