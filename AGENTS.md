@@ -287,6 +287,7 @@ Reply with these eight sections, in this order. Do not reorder or omit:
 - Do not leave changes uncommitted upon completing a task.
 - Do not commit or merge unless `make verify` is green — check, test, lint, no exceptions.
 - Do not open a pull request before `make scan` is green (semgrep + qlty + gitleaks).
+- Do not open a pull request that touches server start, stop, restart, quit or the model picker before `make ui-vm-test` is green.
 - Do not commit on `main` — feature branches + PR; the agent may push its branch for review only with explicit user approval, and only a human merges to `main`. Direct or force-push to `main` needs explicit approval.
 - Do not report a change as visible until `dist/Splash.app` is rebuilt **and** relaunched.
 - Do not parse `splash serve` console lines for data `/status` provides.
