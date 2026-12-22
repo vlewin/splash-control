@@ -133,4 +133,26 @@ struct ServerArgvConfigTests {
     #expect(unknown.bindScope == "custom")
     #expect(unknown.bindHost == "192.0.2.10")
   }
+
+  @Test("an unverified extra flag is dropped with its value")
+  func dropsUnverifiedExtraArgs() {
+    let tokens = ["--allowed-origin", "app://obsidian.md", "--keep=true", "positional"]
+    let kept = LaunchArguments.verifiedExtraArgs(tokens, supports: ["--keep"], log: { _ in })
+    #expect(kept == ["--keep=true", "positional"])
+  }
+  @Test("a failed capability probe keeps extra args untouched")
+  func failedProbeKeepsExtraArgs() {
+    let tokens = ["--allowed-origin", "app://obsidian.md"]
+    #expect(LaunchArguments.verifiedExtraArgs(tokens, supports: [], log: { _ in }) == tokens)
+  }
+  @Test("an unsupported extra flag is dropped and its line reaches the log")
+  func dropsUnverifiedExtraArgsAndLogs() {
+    var logged: [String] = []
+    let tokens = ["--allowed-origin", "app://obsidian.md", "--keep=true", "positional"]
+    let kept = LaunchArguments.verifiedExtraArgs(
+      tokens, supports: ["--keep"], log: { logged.append($0) })
+    // Same drop as the no-log path, and the line names the flag that went.
+    #expect(kept == ["--keep=true", "positional"])
+    #expect(logged == ["extra_args_dropped unverified=--allowed-origin reason=not in --help"])
+  }
 }

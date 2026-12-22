@@ -406,7 +406,7 @@ struct SettingsView: View {
     // Auto-detected from the path: a folder whose manifest validates is the
     // loop being on, and clearing the folder turns it off. A manual
     // toggle-off keeps the folder so the loop returns without retyping.
-    let enabled = SplashProcess.sanitizedLoopAdapter(path) != nil
+    let enabled = LaunchArguments.sanitizedLoopAdapter(path) != nil
     config.config.loopAdapterEnabled = enabled
     config.config.profilesByModel[config.config.model]?.loopAdapter = path
     config.config.profilesByModel[config.config.model]?.loopAdapterEnabled = enabled
@@ -450,7 +450,7 @@ struct SettingsView: View {
     guard let raw = config.config.loopAdapter, !raw.isEmpty else {
       return "Loop is on but no folder is set"
     }
-    if SplashProcess.sanitizedLoopAdapter(raw) == nil {
+    if LaunchArguments.sanitizedLoopAdapter(raw) == nil {
       return "Folder must contain loop_adapter_mlx.json"
     }
     if !process.launchArgs.contains("--loop-adapter") {
@@ -2082,14 +2082,14 @@ enum SettingsValidator {
   }
 
   /// `--expert-memory`, `--ple-memory` and `--sparse-kv-memory`. The verdict
-  /// comes from `SplashProcess.sanitizedStoreSize`, the same function the
+  /// comes from `LaunchArguments.sanitizedStoreSize`, the same function the
   /// launcher uses, so the UI cannot disagree with what gets passed.
   static func storeSize(_ value: String?, allowOff: Bool) -> Verdict? {
     guard let value, !value.isEmpty else { return nil }
     if value.trimmingCharacters(in: .whitespaces).lowercased() == "auto" {
       return Verdict(ok: true, text: "Auto — engine plans the store")
     }
-    guard SplashProcess.sanitizedStoreSize(value, allowOff: allowOff) != nil else {
+    guard LaunchArguments.sanitizedStoreSize(value, allowOff: allowOff) != nil else {
       return Verdict(ok: false, text: "Expected a size like 12G, or auto")
     }
     return Verdict(ok: true, text: "RAM reserved for the store")

@@ -392,3 +392,222 @@ func loraAdapterPerModel() throws {
   #expect(adopted.loraAdapter == "/adapters/two")
   #expect(adopted.extraArgs == nil)
 }
+
+@Test("a cached model launched from disk gets --model-dir, gated on the binary")
+func buildLaunchArgsModelDir() {
+  var cfg = SplashConfig()
+  cfg.model = "mlx-community/Inkling-2-Mini-oQ4e-mtp"
+  cfg.modelDir = "/models/inkling"
+  let args = LaunchArguments.buildLaunchArgs(cfg, supports: ["--model-dir"], lan: nil, log: { _ in })
+  #expect(args.contains("--model-dir"))
+  #expect(args.contains("/models/inkling"))
+  // A binary predating the flag refuses it outright, so it is never passed.
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: [], lan: nil, log: { _ in }).contains("--model-dir"))
+  cfg.modelDir = nil
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: ["--model-dir"], lan: nil, log: { _ in }).contains("--model-dir"))
+}
+
+@Test("buildLaunchArgs passes --max-cache-disk for auto, explicit size, and 0")
+func buildLaunchArgsMaxCacheDisk() {
+  var cfg = SplashConfig()
+  cfg.maxCacheDisk = "auto"
+  #expect(LaunchArguments.buildLaunchArgs(cfg, lan: nil, log: { _ in }).contains("auto"))
+
+  cfg.maxCacheDisk = "16G"
+  #expect(LaunchArguments.buildLaunchArgs(cfg, lan: nil, log: { _ in }).contains("16G"))
+
+  cfg.maxCacheDisk = "0"
+  #expect(LaunchArguments.buildLaunchArgs(cfg, lan: nil, log: { _ in }).contains("0"))
+
+  cfg.maxCacheDisk = ""
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, lan: nil, log: { _ in }).contains("--max-cache-disk"))
+}
+
+// splash 1.4.0: streaming stores (--expert-memory, --ple-memory,
+// --sparse-kv-memory), draft verification, and the 1M context ceiling.
+@Test("store sizes that splash accepts pass the launcher's sanitizer")
+func storeSizesThatSplashAccepts() {
+  #expect(LaunchArguments.sanitizedStoreSize("16G", allowOff: true) == "16G")
+  #expect(LaunchArguments.sanitizedStoreSize("2.5G", allowOff: true) == "2.5G")
+  #expect(LaunchArguments.sanitizedStoreSize("1200M", allowOff: false) == "1200M")
+  #expect(LaunchArguments.sanitizedStoreSize("512K", allowOff: false) == "512K")
+  #expect(LaunchArguments.sanitizedStoreSize("off", allowOff: true) == "off")
+  #expect(LaunchArguments.sanitizedStoreSize("auto", allowOff: true) == nil)
+}
+
+@Test("store sizes splash would reject are dropped, not forwarded")
+func storeSizesThatSplashRejects() {
+  // Each of these is an argparse exit 2: a dead server, not a warning.
+  #expect(LaunchArguments.sanitizedStoreSize("16Gx", allowOff: true) == nil)
+  #expect(LaunchArguments.sanitizedStoreSize(".5G", allowOff: true) == nil)
+  #expect(LaunchArguments.sanitizedStoreSize("0", allowOff: true) == nil)
+  #expect(LaunchArguments.sanitizedStoreSize("16 G", allowOff: true) == nil)
+  #expect(LaunchArguments.sanitizedStoreSize("off", allowOff: false) == nil)
+}
+
+@Test("the 1.4.0 flags are gated on the probed binary like every other one")
+func streamingFlagsGate() {
+  var cfg = SplashConfig()
+  cfg.expertMemory = "16G"
+  cfg.verifyRows = "all"
+  let supports: Set<String> = ["--expert-memory", "--verify-rows"]
+  let args = LaunchArguments.buildLaunchArgs(cfg, supports: supports, lan: nil, log: { _ in })
+  #expect(args.contains("--expert-memory"))
+  #expect(args.contains("16G"))
+  #expect(args.contains("--verify-rows"))
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: [], lan: nil, log: { _ in }).contains("--expert-memory"))
+  cfg.verifyRows = "turbo"
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: supports, lan: nil, log: { _ in }).contains("--verify-rows"))
+}
+
+@Test("1.7.x precision and concurrency flags gate and validate safely")
+func splash175LaunchFlagsGate() throws {
+  var cfg = SplashConfig()
+  cfg.weights = "auto"
+  cfg.cachedStates = "exact"
+  cfg.maxConcurrentRequests = 6
+
+  let supports: Set<String> = ["--weights", "--cached-states", "--max-concurrent-requests"]
+  let args = LaunchArguments.buildLaunchArgs(cfg, supports: supports, lan: nil, log: { _ in })
+  #expect(args.contains("--weights"))
+  #expect(args.contains("auto"))
+  #expect(args.contains("--cached-states"))
+  #expect(args.contains("exact"))
+  #expect(args.contains("--max-concurrent-requests"))
+  #expect(args.contains("6"))
+
+  let unsupported = LaunchArguments.buildLaunchArgs(cfg, supports: [], lan: nil, log: { _ in })
+  #expect(!unsupported.contains("--weights"))
+  #expect(!unsupported.contains("--cached-states"))
+  #expect(!unsupported.contains("--max-concurrent-requests"))
+
+  cfg.weights = "int4"
+  cfg.cachedStates = "fp16"
+  cfg.maxConcurrentRequests = 9
+  let rejected = LaunchArguments.buildLaunchArgs(cfg, supports: supports, lan: nil, log: { _ in })
+  #expect(!rejected.contains("--weights"))
+  #expect(!rejected.contains("--cached-states"))
+  #expect(!rejected.contains("--max-concurrent-requests"))
+
+  var saved = SplashConfig()
+  saved.weights = "auto"
+  saved.cachedStates = "exact"
+  saved.maxConcurrentRequests = 6
+  let back = try JSONDecoder().decode(SplashConfig.self, from: try JSONEncoder().encode(saved))
+  #expect(back == saved)
+}
+
+@Test("allowedHost splits spaces, tabs, and newlines cleanly")
+func allowedHostMultilineWhitespaceSplit() {
+  var cfg = SplashConfig()
+  cfg.allowedHost = "localhost  host.docker.internal\nMacbook.local\t"
+  let args = LaunchArguments.buildLaunchArgs(cfg, lan: nil, log: { _ in })
+  let pairs = zip(args, args.dropFirst()).filter { $0.0 == "--allowed-host" }.map(\.1)
+  #expect(pairs == ["localhost", "host.docker.internal", "Macbook.local"])
+}
+
+@Test("NVFP4 reaches argv only for Qwen4 on a binary that advertises it")
+func nvfp4ArgGate() {
+  var cfg = SplashConfig()
+  cfg.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+  cfg.kvFormat = "nvfp4"
+  #expect(LaunchArguments.buildLaunchArgs(cfg, supportsNVFP4: true, lan: nil, log: { _ in }).contains("nvfp4"))
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, lan: nil, log: { _ in }).contains("nvfp4"))
+  cfg.model = "other/model"
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supportsNVFP4: true, lan: nil, log: { _ in }).contains("nvfp4"))
+}
+
+@Test("strict thinking and PLE file cache are gated on the binary's flags")
+func newServeFlagGates() {
+  var cfg = SplashConfig()
+  cfg.strictThinking = "on"
+  cfg.pleFileCache = true
+  let plain = LaunchArguments.buildLaunchArgs(cfg, lan: nil, log: { _ in })
+  #expect(!plain.contains("--strict-thinking"))
+  #expect(!plain.contains("--ple-file-cache"))
+  let gated = LaunchArguments.buildLaunchArgs(
+    cfg, supports: ["--strict-thinking", "--ple-file-cache"], lan: nil, log: { _ in })
+  #expect(gated.contains("--strict-thinking"))
+  #expect(gated.contains("--ple-file-cache"))
+  #expect(gated.contains("on"))
+}
+
+@Test("strict thinking: off emits nothing, on emits the bare flag, auto needs 1.8.1")
+func strictThinkingModes() {
+  var cfg = SplashConfig()
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: ["--strict-thinking"], lan: nil, log: { _ in }).contains("--strict-thinking"))
+  cfg.strictThinking = "on"
+  let on = LaunchArguments.buildLaunchArgs(cfg, supports: ["--strict-thinking"], lan: nil, log: { _ in })
+  #expect(on.contains("--strict-thinking"))
+  #expect(!on.contains("auto"))
+  cfg.strictThinking = "auto"
+  let legacy = LaunchArguments.buildLaunchArgs(cfg, supports: ["--strict-thinking"], lan: nil, log: { _ in })
+  #expect(!legacy.contains("--strict-thinking"))
+  let modern = LaunchArguments.buildLaunchArgs(
+    cfg, supports: ["--strict-thinking"], supportsStrictThinkingModes: true, lan: nil, log: { _ in })
+  #expect(modern.contains("--strict-thinking"))
+  #expect(modern.contains("auto"))
+}
+
+@Test("gpu share: 100 emits nothing, 80 emits the flag only when the binary advertises it")
+func gpuShareEmission() {
+  var cfg = SplashConfig()
+  #expect(cfg.gpuShare == 100)
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: ["--gpu-share"], lan: nil, log: { _ in }).contains("--gpu-share"))
+  cfg.gpuShare = 80
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: [], lan: nil, log: { _ in }).contains("--gpu-share"))
+  let args = LaunchArguments.buildLaunchArgs(cfg, supports: ["--gpu-share"], lan: nil, log: { _ in })
+  #expect(args.contains("--gpu-share"))
+  #expect(args.contains("80"))
+}
+
+@Test("lora adapter: only an existing folder, only on a binary that advertises the flag")
+func loraAdapterGating() {
+  var cfg = SplashConfig()
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: ["--lora"], lan: nil, log: { _ in }).contains("--lora"))
+  cfg.loraAdapter = "/nope/does-not-exist"
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: ["--lora"], lan: nil, log: { _ in }).contains("--lora"))
+  let dir = FileManager.default.temporaryDirectory.path
+  cfg.loraAdapter = dir
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: [], lan: nil, log: { _ in }).contains("--lora"))
+  let args = LaunchArguments.buildLaunchArgs(cfg, supports: ["--lora"], lan: nil, log: { _ in })
+  #expect(args.contains("--lora"))
+  #expect(args.contains(dir))
+  // Exactly once: a duplicated flag reaches strict parse_args twice.
+  #expect(args.filter { $0 == "--lora" }.count == 1)
+}
+
+@Test("bind host: loopback passes nothing, all is 0.0.0.0, lan needs a live address")
+func bindHostResolves() {
+  #expect(LaunchArguments.bindHost("loopback", custom: nil, lan: "10.1.2.3") == nil)
+  #expect(LaunchArguments.bindHost("all", custom: nil, lan: nil) == "0.0.0.0")
+  #expect(LaunchArguments.bindHost("lan", custom: nil, lan: "10.1.2.3") == "10.1.2.3")
+  // A stale lease must not become an exit-2 startup failure: no address, no flag.
+  #expect(LaunchArguments.bindHost("lan", custom: nil, lan: nil) == nil)
+  #expect(LaunchArguments.bindHost("custom", custom: "192.0.2.9", lan: nil) == "192.0.2.9")
+  #expect(LaunchArguments.bindHost("custom", custom: "  ", lan: nil) == nil)
+  #expect(LaunchArguments.bindHost("nonsense", custom: nil, lan: nil) == nil)
+}
+
+@Test("bind scope: all emits --host only when advertised, and adoption reads it back")
+func bindScopeEmissionAndAdoption() {
+  var cfg = SplashConfig()
+  #expect(cfg.bindScope == "loopback")
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: ["--host"], lan: nil, log: { _ in }).contains("--host"))
+  cfg.bindScope = "all"
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supports: [], lan: nil, log: { _ in }).contains("--host"))
+  // No key is a warning, not a refusal: exposure is the user's call.
+  let args = LaunchArguments.buildLaunchArgs(cfg, supports: ["--host"], lan: nil, log: { _ in })
+  #expect(args.contains("--host"))
+  #expect(args.contains("0.0.0.0"))
+  let base = SplashConfig()
+  #expect(
+    ServerArguments.configDescribingServer(["--host", "0.0.0.0", "--model", "m"], base: base, lan: nil)
+      .bindScope == "all")
+  #expect(
+    ServerArguments.configDescribingServer(["--model", "m"], base: base, lan: nil).bindScope == "loopback")
+  let adopted = ServerArguments.configDescribingServer(
+    ["--host", "192.0.2.9", "--model", "m"], base: base, lan: nil)
+  #expect(adopted.bindScope == "custom")
+  #expect(adopted.bindHost == "192.0.2.9")
+}

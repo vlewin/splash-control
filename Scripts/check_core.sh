@@ -157,7 +157,7 @@ lint_check "no SwiftUI segmented Picker (use FixedSegmented)" \
 #     older splash rejects them under strict parse_args (crash-loop), so
 #     nothing may pass them without the --help probe advertising them.
 lint_check "streaming store flags are probe-gated" \
-    "grep -q 'supports.contains(\"--expert-memory\")' Sources/SplashControl/SplashProcess.swift"
+    "grep -q 'supports.contains(\"--expert-memory\")' Sources/SplashControlKit/LaunchArguments.swift"
 
 # 13. Restart Splash Control is a UI-only restart: the quit must keep the
 #     server (and clear the launch record), and the relaunch must wait for the
@@ -1378,7 +1378,7 @@ check("languageOnly survives a save/load round-trip",
                                         supports: effort)
               .filter { $0 == "--default-reasoning-effort" || $0 == "none" },
           ["--default-reasoning-effort", "none"])
-    func store(_ v: String?, _ off: Bool) -> String? { SplashProcess.sanitizedStoreSize(v, allowOff: off) }
+    func store(_ v: String?, _ off: Bool) -> String? { LaunchArguments.sanitizedStoreSize(v, allowOff: off) }
     check("store size: units, fractions and bytes all pass",
           [store("16G", true), store("2.5G", true), store("1200M", false), store("512K", false), store("12GB", true)].map { $0! },
           ["16G", "2.5G", "1200M", "512K", "12GB"])
@@ -2609,6 +2609,7 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/BenchPreset.swift \
   Sources/SplashControlKit/AutoPurge.swift \
   Sources/SplashControlKit/MeasuredBudgets.swift \
+  Sources/SplashControlKit/LaunchArguments.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \

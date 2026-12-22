@@ -97,7 +97,7 @@ func resolveLoopHappyPath() throws {
     aneSupported: false)
   #expect(r.skip == nil)
   #expect(r.knobs.loopAdapterEnabled == true)
-  #expect(r.knobs.loopAdapter == SplashProcess.sanitizedLoopAdapter(dir.path))
+  #expect(r.knobs.loopAdapter == LaunchArguments.sanitizedLoopAdapter(dir.path))
 }
 
 // MARK: - Per-model knob gates
