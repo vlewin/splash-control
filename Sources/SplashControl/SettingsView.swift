@@ -1066,7 +1066,7 @@ struct SettingsView: View {
         "Sparse KV RAM", $config.config.sparseKvMemory, placeholder: "Auto", allowOff: false,
         flags: ["--sparse-kv-memory"],
         help:
-          "RAM cache of the KV blocks a block-sparse model reads back from the SSD tier (--sparse-kv-memory). splash 1.4.0+ · e.g. 1200M."
+          "RAM cache of the KV blocks a block-sparse model reads back from the SSD cache (--sparse-kv-memory). splash 1.4.0+ · e.g. 1200M."
       )
     }
   }

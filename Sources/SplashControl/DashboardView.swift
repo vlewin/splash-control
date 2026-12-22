@@ -678,6 +678,7 @@ private struct Tile: View {
   @Environment(\.uiScale) private var uiScale
   private var f: ScaledFont { ScaledFont(s: uiScale) }
   let title: String
+  var info: String? = nil
   let value: String
   var warning: Bool = false
   var caption: String? = nil
@@ -707,6 +708,14 @@ private struct Tile: View {
           .foregroundStyle(.secondary)
           .lineLimit(1)
           .truncationMode(.tail)
+          .help(info ?? "")
+        if let info {
+          Image(systemName: "info.circle")
+            .font(f(.caption2))
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(info)
+            .help(info)
+        }
         Spacer(minLength: 4)
         if let alert {
           Image(systemName: "exclamationmark.triangle.fill")
@@ -1693,6 +1702,8 @@ struct DashboardView: View {
       tileGroup("Cache & KV pool") {
         Tile(
           title: "KV pool",
+          info:
+            "Conversation tokens held in memory, ready to use at once. The limit is what fits in the memory budget; one request can use at most its context window.",
           value: stats.kvPoolTokens.map { String(format: "%.1fK", Double($0) / 1000) } ?? "—",
           caption: kv.text,
           captionWarning: kv.warning)
@@ -1706,11 +1717,15 @@ struct DashboardView: View {
         // The DTO mapping is kept and still tested - this is a display
         // decision, not a schema one.
         Tile(
-          title: "File cache",
+          title: "State cache",
+          info:
+            "Saved points in conversations that the model can continue from, held in memory. Evicted: points removed from memory to make room.",
           value: fmt(s?.state?.residentBytes.map { Double($0) / 1_073_741_824 }, "%.1f") + " GiB",
-          caption: "\(s?.state?.evictions.map(String.init) ?? "0") evict · squeezed first")
+          caption: "\(s?.state?.evictions.map(String.init) ?? "0") evicted")
         Tile(
           title: "Tokens reused",
+          info:
+            "Prompt tokens taken from the cache instead of computed again since the server started. Higher is better. SSD: how many of them came from the SSD cache.",
           value: s?.cache?.reusedTokens.map { fmtTok($0) + " tok" } ?? "—",
           caption: s?.cache.map { c in
             var parts = [
@@ -1749,31 +1764,32 @@ struct DashboardView: View {
                 Button("Cancel", role: .cancel) {}
               } message: {
                 Text(
-                  "Deletes the on-disk SSD tier and restarts the server. "
+                  "Deletes the on-disk SSD cache and restarts the server. "
                     + "Warm conversation prefixes are dropped, so the next "
                     + "long-context request prefills from scratch.")
               }
             )
           }
           : nil
-        let ssdDamage =
-          ((s?.disk?.damage?.checksumFailures ?? 0) + (s?.disk?.damage?.cutCopies ?? 0)) > 0
         Tile(
-          title: "SSD tier",
+          title: "SSD cache",
+          info:
+            "Processed conversation text kept on the SSD, so it can be loaded instead of computed again. Full is normal: the least useful data is deleted to make room. Refused: data that was not saved because nothing could be deleted. It may need computing again later.",
           value: s?.disk.map { d in
             fmtGiB(d.usedBytes ?? 0) + " / " + fmtGiB(d.capacityBytes) + " GiB"
           } ?? "—",
-          warning: (s?.disk?.saturation ?? 0) >= 0.9 || ssdDamage,
+          warning: s?.disk?.isWarning ?? false,
           caption: s?.disk.map { d in
             if let off = d.offReason, !off.isEmpty { return "off: \(off)" }
-            let sat = d.saturation.map { String(format: "%.1f%%", $0 * 100) } ?? "—"
+            let sat =
+              d.saturation.map {
+                $0 >= 0.99
+                  ? "Full, replacing old data" : String(format: "%.1f%% used", $0 * 100)
+              } ?? "—"
             let refused =
               (d.kvDemotionsRefused ?? 0) > 0
-              ? " · \(d.kvDemotionsRefused!) refused"
-              : " · \(d.kvDemotions.map(String.init) ?? "0") demoted"
-            let streamed = (d.spilledKvReadBytes ?? 0) + (d.weightsReadBytes ?? 0)
-            let readSuffix = streamed > 0 ? " · \(fmtGiB(streamed)) GiB read" : ""
-            return sat + refused + readSuffix
+              ? " · \(d.kvDemotionsRefused!) refused" : ""
+            return sat + refused
           } ?? "no disk tier reported",
           action: ssdReset)
       }

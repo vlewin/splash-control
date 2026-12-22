@@ -909,6 +909,8 @@ public struct StatusDTO: Codable, Equatable {
     /// full", which a used-bytes figure alone cannot show.
     public var kvDemotions: Int?
     public var kvDemotionsRefused: Int?
+    public var kvDemotionFailures: Int?
+    public var kvCopyFailures: Int?
     public var kvRestoreFailures: Int?
     /// splash 1.3.2+: dynamic disk limit and volume availability
     public var limitBytes: UInt64?
@@ -940,6 +942,8 @@ public struct StatusDTO: Codable, Equatable {
       case readBytes = "read_bytes"
       case kvDemotions = "kv_demotions"
       case kvDemotionsRefused = "kv_demotions_refused"
+      case kvDemotionFailures = "kv_demotion_failures"
+      case kvCopyFailures = "kv_copy_failures"
       case kvRestoreFailures = "kv_restore_failures"
       case limitBytes = "limit_bytes"
       case volumeAvailableBytes = "volume_available_bytes"
@@ -964,6 +968,17 @@ public struct StatusDTO: Codable, Equatable {
         let used = usedBytes
       else { return nil }
       return Double(used) / Double(capacity)
+    }
+
+    public var isWarning: Bool {
+      let refused = kvDemotionsRefused ?? 0
+      let demotions = kvDemotions ?? 0
+      return (damage?.checksumFailures ?? 0) > 0
+        || (damage?.cutCopies ?? 0) > 0
+        || (kvDemotionFailures ?? 0) > 0
+        || (kvCopyFailures ?? 0) > 0
+        || (kvRestoreFailures ?? 0) > 0
+        || (refused > 0 && Double(refused) / Double(demotions + refused) >= 0.1)
     }
   }
 
