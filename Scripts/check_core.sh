@@ -188,11 +188,11 @@ unlabelled_rows=""
 unowned_flags=""
 for flag in $labelled_flags; do
     case " $rowless_labels " in *" $flag "*) continue ;; esac
-    printf '%s\n' "$row_flags" | grep -qx -- "$flag" || unowned_flags="$unowned_flags $flag"
+    grep -qx -- "$flag" <<<"$row_flags" || unowned_flags="$unowned_flags $flag"
 done
 unlabelled_found=""
 for flag in $row_flags; do
-    if printf '%s\n' "$labelled_flags" | grep -qx -- "$flag"; then continue; fi
+    if grep -qx -- "$flag" <<<"$labelled_flags"; then continue; fi
     case " $unlabelled_rows " in *" $flag "*) continue ;; esac
     unlabelled_found="$unlabelled_found $flag"
 done
