@@ -25,10 +25,6 @@ enum Surfaces {
   }
 }
 
-extension Color {
-  static let surface = Color(nsColor: Surfaces.window)
-}
-
 /// Container card fill (DESIGN.md `surface-card`). Resolved from the SwiftUI
 /// colour scheme, not from the system appearance: light is exactly the
 /// `.background.secondary` it replaces, dark is the fixed navy. An `NSColor`

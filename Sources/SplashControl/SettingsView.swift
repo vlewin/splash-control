@@ -59,6 +59,8 @@ struct SettingsView: View {
   // Measured sub-tab bar height (DESIGN.md § 2.1): folded into the window
   // report below so the window fits the whole tab body, bar included.
   @State private var subTabBarHeight: CGFloat = 0
+  /// The docked RestartBar (0 while hidden) also sits outside the ScrollView.
+  @State private var restartBarHeight: CGFloat = 0
   // Cards + bar, the last report published to DashboardView.
   @State private var reportedContent: ContentReport? = nil
 
@@ -136,18 +138,24 @@ struct SettingsView: View {
       // (RestartBar), so a hidden bar reserves no space.
       .safeAreaBar(edge: .top, spacing: 0) {
         RestartBar(config: config, stats: stats, process: process, changes: changes)
+          .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+          } action: {
+            restartBarHeight = $0
+          }
       }
     }
     .frame(minWidth: 760)
-    // The window report must cover the whole tab body — sub-tab bar included:
-    // cards + measured bar height. The ScrollView reports only the cards, so
+    // The window report must cover the whole tab body — sub-tab bar and the
+    // docked restart bar included: cards + both measured bar heights. The ScrollView reports only the cards, so
     // without this the window opens the bar too short and the last row of the
     // content stays hidden. Source tag stays "settings-<tab>" so
     // DashboardView's owner check keeps matching this tab.
     .onPreferenceChange(ContentHeightKey.self) { report in
       guard let report, report.source == "settings-\(subTab.rawValue)-cards" else { return }
       reportedContent = ContentReport(
-        height: report.height + subTabBarHeight, source: "settings-\(subTab.rawValue)")
+        height: report.height + subTabBarHeight + restartBarHeight,
+        source: "settings-\(subTab.rawValue)")
     }
     .background(
       ContentHeightPublisher(report: reportedContent ?? ContentReport(height: 0, source: ""))

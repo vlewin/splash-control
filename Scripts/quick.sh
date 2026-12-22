@@ -9,7 +9,7 @@ if [ -n "${TESTS:-}" ]; then
   status=0
   # shellcheck disable=SC2086
   swift test ${TESTING_PLUGIN_FLAGS:-} --filter "$TESTS" >.build/quick.log 2>&1 || status=$? # nosemgrep -- flag list, split on purpose
-  grep -E 'recorded an issue|error:|Test run with' .build/quick.log | cut -c1-300
+  grep -E 'recorded an issue|error:|Test run with' .build/quick.log | cut -c1-300 || true
   [ "$status" -eq 0 ] || exit "$status"
 fi
 changed=$(git diff --name-only HEAD -- 'Sources/*.swift'; git ls-files --others --exclude-standard -- 'Sources/*.swift')

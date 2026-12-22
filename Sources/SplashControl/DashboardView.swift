@@ -878,7 +878,8 @@ struct DashboardView: View {
       if new == 3 { resizeDashboard(new) }
     }
     .onPreferenceChange(ContentHeightKey.self) { report in
-      guard let report else { return }
+      // "-cards" is SettingsView's inner report; it republishes cards + bars.
+      guard let report, !report.source.hasSuffix("-cards") else { return }
       let source = report.source
       let owner: Int? = {
         if source.hasPrefix("live") { return 0 }

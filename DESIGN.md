@@ -9,8 +9,8 @@ colors:
   success: "#30D158"              # macOS System Green (decoding, healthy, benchmark winner)
   warning: "#FF9F0A"              # macOS System Orange (queued, budget capped, memory pressure)
   danger: "#FF453A"               # macOS System Red (error, stopped, failed)
-  surface: "#17212B dark / systemBackground light"    # base window background
-  surface-card: "#1E2D3B dark / secondarySystemBackground light"  # container card
+  surface: "#17212B dark / windowBackgroundColor light"    # base window background
+  surface-card: "#1E2D3B dark / .background.secondary light"  # container card
   surface-tile: "Color.primary.opacity(0.04)"  # inner stat tile / table row
   surface-control: "Color.primary.opacity(0.10)" # interactive chips and menus: must read as clickable
   border-subtle: "Color.primary.opacity(0.06)" # card and tile strokes

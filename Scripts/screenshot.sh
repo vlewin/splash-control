@@ -65,6 +65,14 @@ if [ -n "$CARD" ]; then
     rm -f "$FRAMES"
 fi
 
+# Normal launches must open on Live: drop the hook keys whatever the capture does.
+trap 'defaults delete com.vlewin.splash-control dashboard_tab 2>/dev/null || true
+defaults delete com.vlewin.splash-control card_frames_debug 2>/dev/null || true
+if [ -n "$THEME" ]; then
+    defaults delete com.vlewin.splash-control debug_theme_override 2>/dev/null || true
+    "$DIR/reload-ui.sh" >/dev/null 2>&1 || true
+fi' EXIT
+
 # THEME=light|dark pins the app appearance for this capture only: write the
 # debug_theme_override key the app reads at launch, reload the UI so it takes
 # effect, and the EXIT trap removes the key and reloads again (also on
@@ -77,14 +85,6 @@ if [ -n "$THEME" ]; then
     defaults write com.vlewin.splash-control debug_theme_override -string "$THEME"
     "$DIR/reload-ui.sh" >/dev/null 2>&1 || { echo "screenshot: reload-ui failed for THEME" >&2; exit 4; }
 fi
-
-# Normal launches must open on Live: drop the hook keys whatever the capture does.
-trap 'defaults delete com.vlewin.splash-control dashboard_tab 2>/dev/null || true
-defaults delete com.vlewin.splash-control card_frames_debug 2>/dev/null || true
-if [ -n "$THEME" ]; then
-    defaults delete com.vlewin.splash-control debug_theme_override 2>/dev/null || true
-    "$DIR/reload-ui.sh" >/dev/null 2>&1 || true
-fi' EXIT
 
 # 1. Bring SplashControl to front and ensure Dashboard window is open if requested
 #
