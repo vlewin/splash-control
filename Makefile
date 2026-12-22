@@ -30,17 +30,20 @@ app: ## assemble dist/Splash.app
 	bash Scripts/make-app.sh
 
 check: ## script suites (core + agent-status)
-	bash Scripts/check_core.sh && bash Scripts/check_agent_status.sh
+	$(TEST_ENV) bash Scripts/check_core.sh && $(TEST_ENV) bash Scripts/check_agent_status.sh
 
 test: ## swift-testing suite
-	swift test $(TESTING_PLUGIN_FLAGS)
+	$(TEST_ENV) swift test $(TESTING_PLUGIN_FLAGS)
+
+# Tests never touch the user's logs, config or server (Scripts: no spawn).
+TEST_ENV := SPLASH_CONTROL_LOG_DIR=$(CURDIR)/.build/test-logs SPLASH_CONTROL_CONFIG=$(CURDIR)/.build/test-config.json SPLASH_CONTROL_NO_SPAWN=1
 
 FILTER ?= Bench
 test-bench: ## agent inner loop: matching tests only, failures + summary
-	@set -o pipefail; swift test $(TESTING_PLUGIN_FLAGS) --filter '$(FILTER)' 2>&1 | grep -E '✘|error:|Test run with'
+	@set -o pipefail; $(TEST_ENV) swift test $(TESTING_PLUGIN_FLAGS) --filter '$(FILTER)' 2>&1 | grep -E '✘|error:|Test run with'
 
 quick: ## inner loop per edit: build + TESTS= suite + lint changed files (verify once at the end)
-	@TESTING_PLUGIN_FLAGS='$(TESTING_PLUGIN_FLAGS)' TESTS='$(TESTS)' bash Scripts/quick.sh
+	@$(TEST_ENV) TESTING_PLUGIN_FLAGS='$(TESTING_PLUGIN_FLAGS)' TESTS='$(TESTS)' bash Scripts/quick.sh
 
 lint: ## formatter gate, zero warnings (strict)
 	xcrun swift-format lint --strict --recursive Sources

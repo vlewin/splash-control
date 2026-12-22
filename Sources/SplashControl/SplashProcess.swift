@@ -1090,6 +1090,12 @@ final class SplashProcess: ObservableObject {
     // that spawns, so restart, sleep/wake recovery and the memory guard all
     // get it. Recorded in the tray channel because the server log it resets
     // cannot say so itself.
+    // `make test` sets SPLASH_CONTROL_NO_SPAWN: a test that reaches here must
+    // never launch the real splash binary (it loads the user's model).
+    if ProcessInfo.processInfo.environment["SPLASH_CONTROL_NO_SPAWN"] != nil {
+      SplashLog.shared.log("spawn_refused SPLASH_CONTROL_NO_SPAWN")
+      return "spawn disabled (SPLASH_CONTROL_NO_SPAWN)"
+    }
     SplashLog.shared.rotateNow(.server)
     SplashLog.shared.log("server_log_reset before_start port=\(config.port)")
 
