@@ -198,7 +198,7 @@ struct BenchSection: View {
     // A floor, so clearing the results cannot collapse the window from a full
     // page of cards to a single caption.
     .frame(maxWidth: .infinity, minHeight: 280)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
@@ -309,7 +309,7 @@ struct BenchSection: View {
     }
     .padding(16)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)

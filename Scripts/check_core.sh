@@ -201,6 +201,13 @@ done
 lint_check "restart bar: labelled flags and Settings rows agree both ways" \
     "[ -z '$unowned_flags' ] && [ -z '$unlabelled_found' ]"
 
+# The dark surfaces are pinned in Surfaces.swift: macOS tints the system window
+# background with the desktop image in dark mode, which read brown behind this
+# UI. Anything outside that file must not reach for the tinted system styles.
+lint_check "window/card backgrounds go through Surfaces, not the system styles" \
+    "! grep -rnE 'secondarySystemBackground|\.background\.secondary' Sources \
+--include='*.swift' | grep -v 'Sources/SplashControl/Surfaces.swift' | grep -q ."
+
 if [ "$lint_failures" -ne 0 ]; then
     echo ""
     echo "$lint_failures layout safety lint(s) FAILED. Aborting."
@@ -2563,6 +2570,7 @@ swiftc -O -o "$work/check" \
   Sources/SplashControl/PowerMode.swift \
   Sources/SplashControl/Config.swift \
   Sources/SplashControl/ScaledFonts.swift \
+  Sources/SplashControl/Surfaces.swift \
   Sources/SplashControl/ModelCatalog.swift \
   Sources/SplashControl/ModelSwitchConfirm.swift \
   Sources/SplashControl/ModelPreset.swift \

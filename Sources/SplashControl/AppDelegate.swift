@@ -686,6 +686,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let hosting = NSHostingController(rootView: view)
     let window = NSWindow(contentViewController: hosting)
     window.title = "Splash"
+    // Fixed navy in dark mode: the default window background follows the
+    // desktop image (Desktop Tinting), which tinted this UI brown. Dynamic, so
+    // light mode keeps the system colour.
+    window.backgroundColor = Surfaces.window
     window.titleVisibility = .hidden
     window.toolbarStyle = .unified
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

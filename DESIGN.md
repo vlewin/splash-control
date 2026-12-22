@@ -9,8 +9,8 @@ colors:
   success: "#30D158"              # macOS System Green (decoding, healthy, benchmark winner)
   warning: "#FF9F0A"              # macOS System Orange (queued, budget capped, memory pressure)
   danger: "#FF453A"               # macOS System Red (error, stopped, failed)
-  surface: "systemBackground"     # base window background
-  surface-card: "secondarySystemBackground"   # container card — .background.secondary
+  surface: "#17212B dark / systemBackground light"    # base window background
+  surface-card: "#1E2D3B dark / secondarySystemBackground light"  # container card
   surface-tile: "Color.primary.opacity(0.04)"  # inner stat tile / table row
   surface-control: "Color.primary.opacity(0.10)" # interactive chips and menus: must read as clickable
   border-subtle: "Color.primary.opacity(0.06)" # card and tile strokes
@@ -84,7 +84,10 @@ that is how this file drifted out of sync with the code three times.
    differ only by blinking, one of them is wrong. The tray dot's own rules live
    in ARCHITECTURE.md § 3 and are not restated here.
 4. **Depth by surface layering, never shadow.** Window background → card
-   (radius `lg`, hairline border) → tile/row (radius `md`, no border).
+   (radius `lg`, hairline border) → tile/row (radius `md`, no border). Dark
+   pins `surface` and `surface-card` to fixed navy, because macOS tints the
+   system window background with the desktop image in dark mode and that read
+   brown here.
 5. **Numbers align.** Any figure in a table or that changes over time uses
    monospaced digits and a pinned width, so nothing jitters between updates.
    **Monospace is for numbers only** — model names, labels, chips and captions
@@ -115,7 +118,7 @@ one endless scroll. Use a segmented `Picker`:
 
 ### 2.2 Container cards
 
-Radius `lg`, `.background.secondary`, hairline `border-subtle` stroke. Title is
+Radius `lg`, `surface-card`, hairline `border-subtle` stroke. Title is
 an uppercase bold section header. Every view file carries its own copy of the
 ~12-line `cardChrome`/`card`/`twoUp` block rather than sharing one helper —
 extracting it would be a cross-cutting refactor of eight call sites for no

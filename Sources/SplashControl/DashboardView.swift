@@ -124,7 +124,7 @@ private struct HeroPanel: View {
     // scales with it — a fixed 108 would clip the value at 175–200 %.
     .frame(maxWidth: .infinity, minHeight: heroHeight, maxHeight: heroHeight, alignment: .leading)
     .padding()
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
@@ -663,7 +663,7 @@ private struct SeriesChart: View {
       }
     }
     .padding(12)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
@@ -1928,7 +1928,7 @@ struct DashboardView: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(12)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)

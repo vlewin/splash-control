@@ -152,7 +152,7 @@ struct StatsView: View {
       .foregroundStyle(.tertiary)
     }
     .padding(16)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
@@ -319,7 +319,7 @@ struct StatsView: View {
     }
     .frame(maxWidth: .infinity)
     .padding(.vertical, 48)
-    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
     .overlay(
       RoundedRectangle(cornerRadius: 12)
         .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)

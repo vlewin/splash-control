@@ -138,7 +138,7 @@ struct CodingBenchSaveCard: View {
     content()
       .padding(16)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+      .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
       .overlay(
         RoundedRectangle(cornerRadius: 12)
           .stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
