@@ -44,7 +44,7 @@ fi
 
 semgrep scan --config "$tmp/rules" --error .
 qlty check --all
-shellcheck Scripts/*.sh
+shellcheck Scripts/*.sh Tests/UI/*.sh
 # Two different surfaces: history catches a secret that was committed then
 # deleted (still leaked), the tree catches one in a file not yet committed.
 # Scope history to publishable refs + HEAD (preserving gitleaks's default

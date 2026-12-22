@@ -1,4 +1,4 @@
-.PHONY: help quick build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check release-local
+.PHONY: help quick build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check ui-test ui-fake-test ui-vm-test release-local
 
 help: ## show targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -84,6 +84,22 @@ release-local: ## exception: publish locally when the release run got no macOS r
 
 ax-check: ## prove System Events may drive the app (0 ok · 2 denied · 3 not running)
 	./Scripts/ax-check.sh
+
+# Read-only UI assertions against the running app (Tests/UI). Deliberately not
+# part of check/verify/quick/pre-pr: it needs the app open, Accessibility
+# granted, and the splash server up. switch-model.sh is left out: its menus grab
+# the user's mouse and keyboard, and it can restart the server.
+ui-test: ## run the read-only UI flows (verify-verdict; needs peekaboo + jq + timeout)
+	@for t in peekaboo jq timeout; do \
+	  command -v "$$t" >/dev/null 2>&1 || { echo "missing $$t: run brew bundle" >&2; exit 2; }; \
+	done
+	bash Tests/UI/verify-verdict.sh
+
+ui-fake-test: ## test the fake splash CLI and local HTTP status server
+	bash Tests/UI/fake-splash-test.sh
+
+ui-vm-test: app ## switch the model with real clicks in a throwaway macOS VM (needs tart)
+	bash Tests/UI/vm.sh
 
 snap-view: ## offscreen render of one view case (SNAP=select-widths)
 	./dist/Splash.app/Contents/MacOS/SplashControl --snap $(SNAP) --out /tmp/snap-$(SNAP).png $(if $(DARK),--dark,)

@@ -5,52 +5,99 @@ import Foundation
 // agent/context.py): every key may be absent or null, so the parser is
 // hand-rolled over JSONSerialization and never throws on a missing field.
 
-struct CodingBenchTrial: Codable, Equatable, Identifiable {
-  var id: String { task }
-  let task: String  // Harbor task_name
-  let status: String  // "passed" | "failed" | "running"
-  let elapsedSeconds: Double?
-  let tokensIn: Int?  // agent_result.n_input_tokens
-  let tokensOut: Int?  // agent_result.n_output_tokens
-  let failure: String?
-  let finishedAt: Double?  // unix seconds from finished_at; nil while running
+public struct CodingBenchTrial: Codable, Equatable, Identifiable {
+  public var id: String { task }
+  public let task: String  // Harbor task_name
+  public let status: String  // "passed" | "failed" | "running"
+  public let elapsedSeconds: Double?
+  public let tokensIn: Int?  // agent_result.n_input_tokens
+  public let tokensOut: Int?  // agent_result.n_output_tokens
+  public let failure: String?
+  public let finishedAt: Double?  // unix seconds from finished_at; nil while running
+
+  // Explicit: the synthesized memberwise init is internal, so cross-module
+  // callers need this one.
+  public init(
+    task: String, status: String, elapsedSeconds: Double?, tokensIn: Int?, tokensOut: Int?,
+    failure: String?, finishedAt: Double?
+  ) {
+    self.task = task
+    self.status = status
+    self.elapsedSeconds = elapsedSeconds
+    self.tokensIn = tokensIn
+    self.tokensOut = tokensOut
+    self.failure = failure
+    self.finishedAt = finishedAt
+  }
 }
 
-struct CodingBenchRecord: Codable, Equatable {
-  var dataset: String  // echoed caller value
-  var agent: String  // echoed caller value
-  var model: String  // echoed caller value
+public struct CodingBenchRecord: Codable, Equatable {
+  public var dataset: String  // echoed caller value
+  public var agent: String  // echoed caller value
+  public var model: String  // echoed caller value
   /// Harbor job directory the run wrote to. Optional so history files written
   /// before it existed still decode; nil means "no directory to verify".
-  var jobDir: String? = nil
-  var total: Int  // root n_total_trials
-  var passed: Int
-  var failed: Int
-  var running: Int
-  var pending: Int  // max(total - passed - failed - running, 0)
-  var tokensIn: Int  // sum of trial tokensIn (nil counts 0)
-  var tokensOut: Int
-  var startedAt: Double?  // unix seconds from root started_at
-  var finishedAt: Double?  // unix seconds from root finished_at; nil while running
-  var wallSeconds: Double?  // finishedAt - startedAt when both non-nil
+  public var jobDir: String? = nil
+  public var total: Int  // root n_total_trials
+  public var passed: Int
+  public var failed: Int
+  public var running: Int
+  public var pending: Int  // max(total - passed - failed - running, 0)
+  public var tokensIn: Int  // sum of trial tokensIn (nil counts 0)
+  public var tokensOut: Int
+  public var startedAt: Double?  // unix seconds from root started_at
+  public var finishedAt: Double?  // unix seconds from root finished_at; nil while running
+  public var wallSeconds: Double?  // finishedAt - startedAt when both non-nil
   /// Median of elapsedSeconds over trials with elapsed != nil; nil when none.
-  var medianTaskSeconds: Double?
-  var trials: [CodingBenchTrial]
+  public var medianTaskSeconds: Double?
+  public var trials: [CodingBenchTrial]
   /// Effort the run was recorded with. Optional so history files written
   /// before it existed still decode.
-  var effort: String? = nil
+  public var effort: String? = nil
   /// LoRA adapter folder and server default effort active during the run.
   /// Optional so older history files still decode; nil = none / model default.
-  var lora: String? = nil
-  var serverEffort: String? = nil
+  public var lora: String? = nil
+  public var serverEffort: String? = nil
   /// True when the run started against a freshly wiped server. Optional so
   /// older history files still decode; nil = unknown.
-  var freshStart: Bool? = nil
+  public var freshStart: Bool? = nil
 
-  var recordedEffort: String { effort ?? "none" }
+  // Explicit: the synthesized memberwise init is internal, so cross-module
+  // callers need this one. Declaration order, optionals defaulted, so the
+  // call sites that already pass a subset keep working.
+  public init(
+    dataset: String, agent: String, model: String, jobDir: String? = nil, total: Int,
+    passed: Int, failed: Int, running: Int, pending: Int, tokensIn: Int, tokensOut: Int,
+    startedAt: Double? = nil, finishedAt: Double? = nil, wallSeconds: Double? = nil,
+    medianTaskSeconds: Double? = nil, trials: [CodingBenchTrial], effort: String? = nil,
+    lora: String? = nil, serverEffort: String? = nil, freshStart: Bool? = nil
+  ) {
+    self.dataset = dataset
+    self.agent = agent
+    self.model = model
+    self.jobDir = jobDir
+    self.total = total
+    self.passed = passed
+    self.failed = failed
+    self.running = running
+    self.pending = pending
+    self.tokensIn = tokensIn
+    self.tokensOut = tokensOut
+    self.startedAt = startedAt
+    self.finishedAt = finishedAt
+    self.wallSeconds = wallSeconds
+    self.medianTaskSeconds = medianTaskSeconds
+    self.trials = trials
+    self.effort = effort
+    self.lora = lora
+    self.serverEffort = serverEffort
+    self.freshStart = freshStart
+  }
+
+  public var recordedEffort: String { effort ?? "none" }
 
   /// "effort X", the server default when the agent sends none, plus the adapter.
-  var contextLabel: String {
+  public var contextLabel: String {
     let shown = recordedEffort == "omitted" ? "server \(serverEffort ?? "default")" : recordedEffort
     let adapter = lora.map { " · LoRA \(($0 as NSString).lastPathComponent)" } ?? ""
     let fresh = freshStart == true ? " · fresh" : ""
@@ -58,11 +105,11 @@ struct CodingBenchRecord: Codable, Equatable {
   }
 }
 
-enum CodingBenchParser {
+public enum CodingBenchParser {
   /// nil when data is not a JSON object or has no numeric n_total_trials.
   /// `jobDir` is the job's own directory: harbor 0.28+ omits `trial_results`
   /// from the job result, so per-task rows are read from `<jobDir>/<trial>/result.json`.
-  static func parse(
+  public static func parse(
     _ data: Data, model: String, dataset: String, agent: String, jobDir: String? = nil,
     effort: String = "none"
   ) -> CodingBenchRecord? {
@@ -102,7 +149,7 @@ enum CodingBenchParser {
   /// running trial, its elapsed from the directory creation time. Aggregates
   /// match parse(); startedAt/finishedAt stay nil until the job result lands.
   /// nil only when the job directory does not exist.
-  static func parseLive(
+  public static func parseLive(
     _ jobDir: String, total: Int, model: String, dataset: String, agent: String,
     effort: String = "none"
   ) -> CodingBenchRecord? {
@@ -173,7 +220,7 @@ enum CodingBenchParser {
   /// Most recently closed failed trial → "<exception_type> — <task>, closed
   /// HH:mm" (local zone); reward failures carry no ": ", so the whole cell
   /// text ("reward 0") is the summary. nil when no failed trial.
-  static func lastErrorSummary(_ trials: [CodingBenchTrial]) -> String? {
+  public static func lastErrorSummary(_ trials: [CodingBenchTrial]) -> String? {
     let failed = trials.filter { $0.status == "failed" && $0.finishedAt != nil }
     guard
       let latest = failed.max(by: { ($0.finishedAt ?? 0) < ($1.finishedAt ?? 0) }),

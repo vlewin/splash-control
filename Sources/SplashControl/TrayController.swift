@@ -908,13 +908,13 @@ final class TrayController: NSObject, NSMenuDelegate {
   /// alone cannot tell an idle tier from a full one — and refusals are the part
   /// that says which it is.
   private func statDisk(_ _: String) -> String {
-    guard let d = stats.latest?.disk else { return "SSD tier — not reported" }
+    guard let d = stats.latest?.disk else { return "SSD cache — not reported" }
     // `used_bytes` is the whole quota use, KV included; adding `kv_bytes` shows >100%.
     let used = d.usedBytes ?? 0
     let g = Double(used) / 1_073_741_824
     let quota = d.capacityBytes.map { String(format: "%.1f", Double($0) / 1_073_741_824) } ?? "?"
     let refused = d.kvDemotionsRefused ?? 0
-    return String(format: "SSD tier %.1f / %@ GiB", g, quota)
+    return String(format: "SSD cache %.1f / %@ GiB", g, quota)
       + (refused > 0 ? " (\(refused) refused)" : "")
   }
 

@@ -1,7 +1,6 @@
 import Foundation
+import SplashControlKit
 import Testing
-
-@testable import SplashControl
 
 // CodingBenchEffort contract: Harbor 0.28.0 per-agent --effort menus, the
 // default (first option), and argv emission. Pure policy: no process, no I/O.

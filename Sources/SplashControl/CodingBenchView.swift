@@ -1,4 +1,5 @@
 import AppKit
+import SplashControlKit
 import SwiftUI
 
 /// Statistics sub-tab three: the Harbor coding benchmark (10 pass/fail

@@ -1,3 +1,4 @@
+import SplashControlKit
 import SwiftUI
 
 // Two-axis benchmark setup: one row per selected model — the model's chip,

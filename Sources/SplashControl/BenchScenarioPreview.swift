@@ -1,4 +1,5 @@
 import AppKit
+import SplashControlKit
 import SwiftUI
 
 // The collapsible scenario preview — prompt, badges, model output — split out

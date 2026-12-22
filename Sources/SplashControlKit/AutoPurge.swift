@@ -1,17 +1,17 @@
 import Foundation
 
 /// Decides when to free the model's weights under macOS memory pressure.
-struct AutoPurge {
+public struct AutoPurge {
   /// How long a "warning" must persist before it counts. macOS can sit at
   /// warning for hours with RAM to spare; critical acts at once.
-  static let warningHold: TimeInterval = 60
+  public static let warningHold: TimeInterval = 60
 
-  static func isWarning(_ p: String?) -> Bool { p == "warning" || p == "warn" }
+  public static func isWarning(_ p: String?) -> Bool { p == "warning" || p == "warn" }
 
   /// True when enabled, nothing is in flight, weights are not already
   /// released, and pressure qualifies: "critical" acts at once, "warning"
   /// only after it has lasted `warningHold` seconds uninterrupted.
-  static func shouldPurge(
+  public static func shouldPurge(
     enabled: Bool, pressure: String?, warningSince: Date?, now: Date,
     active: Bool, released: Bool
   ) -> Bool {

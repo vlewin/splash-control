@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import SplashControlKit
 import Testing
 
 @testable import SplashControl

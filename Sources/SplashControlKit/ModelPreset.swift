@@ -1,24 +1,24 @@
 import Foundation
 
 /// A named expert-memory / loop-adapter combination for one model family.
-struct ModelPreset: Identifiable, Equatable {
-  enum Kind: String, CaseIterable {
+public struct ModelPreset: Identifiable, Equatable {
+  public enum Kind: String, CaseIterable {
     case maxSpeed
     case lowMemory
     case maxQuality
   }
 
-  let kind: Kind
-  var id: String { kind.rawValue }
-  let title: String
-  let icon: String
-  let spec: String
-  let gain: String
-  let cost: String
-  let measured: Bool
-  let minMaxMemoryGiB: Int
-  let expertMemory: String?
-  let loopAdapterEnabled: Bool
+  public let kind: Kind
+  public var id: String { kind.rawValue }
+  public let title: String
+  public let icon: String
+  public let spec: String
+  public let gain: String
+  public let cost: String
+  public let measured: Bool
+  public let minMaxMemoryGiB: Int
+  public let expertMemory: String?
+  public let loopAdapterEnabled: Bool
 
   private static let display: [Kind: (String, String)] = [
     .maxSpeed: ("Max Speed", "bolt.fill"),
@@ -38,22 +38,22 @@ struct ModelPreset: Identifiable, Equatable {
   }
 
   /// SF Symbol for a kind, also drawn (muted) on a card that is unavailable.
-  static func icon(for kind: Kind) -> String { display[kind]!.1 }
+  public static func icon(for kind: Kind) -> String { display[kind]!.1 }
 
   /// GGUF quant tag after the colon in a model id ("org/repo:Q4_K_XL" → "Q4_K_XL").
-  static func quant(for modelId: String) -> String? {
+  public static func quant(for modelId: String) -> String? {
     guard let tag = modelId.split(separator: ":", maxSplits: 1).dropFirst().first, !tag.isEmpty
     else { return nil }
     return String(tag)
   }
 
-  static func family(for modelId: String) -> String? {
+  public static func family(for modelId: String) -> String? {
     if modelId.lowercased().contains("flash-next") { return "Qwen3.8 Flash-Next" }
     if SplashConfig.isQwen4Family(modelId) { return "Qwen4-35B-A3B" }
     return nil
   }
 
-  static func presets(for config: SplashConfig) -> [Kind: ModelPreset] {
+  public static func presets(for config: SplashConfig) -> [Kind: ModelPreset] {
     switch family(for: config.model) {
     case "Qwen3.8 Flash-Next":
       return [
@@ -84,7 +84,7 @@ struct ModelPreset: Identifiable, Equatable {
     }
   }
 
-  static func unavailableReason(_ kind: Kind, config: SplashConfig) -> String {
+  public static func unavailableReason(_ kind: Kind, config: SplashConfig) -> String {
     if presets(for: config)[kind] != nil { return "" }
     switch family(for: config.model) {
     case "Qwen3.8 Flash-Next": return "No loop adapter for Qwen3.8 Flash-Next"
@@ -93,12 +93,12 @@ struct ModelPreset: Identifiable, Equatable {
     }
   }
 
-  func matches(_ config: SplashConfig) -> Bool {
+  public func matches(_ config: SplashConfig) -> Bool {
     Self.normalised(expertMemory) == Self.normalised(config.expertMemory)
       && loopAdapterEnabled == config.loopAdapterEnabled
   }
 
-  func set(on config: inout SplashConfig) {
+  public func set(on config: inout SplashConfig) {
     config.expertMemory = expertMemory
     config.loopAdapterEnabled = loopAdapterEnabled
   }

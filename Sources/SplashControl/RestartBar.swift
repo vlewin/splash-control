@@ -1,4 +1,5 @@
 import AppKit
+import SplashControlKit
 import SwiftUI
 
 /// The sticky restart bar (DESIGN.md § 2.6 shape 11, docs/mockups/restart-bar.html):
@@ -63,7 +64,8 @@ struct RestartBar: View {
               config.deferRestart = true
               config.setModel(runningModel)
             }
-            config.config = PendingRestart.discarded(config: config.config, running: running)
+            config.config = PendingRestart.discarded(
+              config: config.config, running: running, lan: SplashProcess.lanIPv4Address())
           }
           Button("Restart Server") { restart() }
             .buttonStyle(.borderedProminent)

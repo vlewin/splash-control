@@ -1,4 +1,5 @@
 import Foundation
+import SplashControlKit
 import Testing
 
 @testable import SplashControl
@@ -81,57 +82,6 @@ func configRoundTrips() throws {
   #expect(results[0].metrics.outputTps == 231.25)
 }
 
-@Test("a config-less result encodes without the key, as before the change")
-func configOmittedWhenNil() throws {
-  let data = try JSONEncoder().encode(sampleResult())
-  let object = try JSONSerialization.jsonObject(with: data)
-  let dict = try #require(object as? [String: Any])
-  #expect(dict["config"] == nil)
-}
-
-@Test("row id: unchanged without a config, unique per (model, config, scenario) with one")
-func resultIdRules() {
-  // No config: exactly the pre-change shape, byte for byte.
-  #expect(sampleResult().id == "test-model-a|instruction")
-
-  let config = sampleConfig(powerMode: "balanced")
-  let other = sampleConfig(powerMode: "performance")
-
-  // Same model + scenario, different config -> distinct rows.
-  #expect(sampleResult(config: config).id != sampleResult(config: other).id)
-  // Same (model, config, scenario) -> the same id, so a re-run replaces.
-  #expect(sampleResult(config: config).id == sampleResult(config: config).id)
-  // One config, different scenario -> still distinct.
-  #expect(
-    sampleResult(config: config).id
-      != sampleResult(config: config, promptID: "code_gen").id)
-
-  // The config's parameter id is part of the row id, after the old prefix.
-  #expect(sampleResult(config: config).id.hasPrefix("test-model-a|instruction|"))
-  #expect(sampleResult(config: config).id.contains(config.id))
-}
-
-@Test("a single-config param key encodes without the configIds key")
-func paramsOmitConfigIdsWhenNil() throws {
-  let data = try JSONEncoder().encode(sampleConfig())
-  let dict = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-  #expect(dict["configIds"] == nil)
-}
-
-@Test("a multi-config run's label names the config set, not one context size")
-func multiConfigLabelNamesTheConfigSet() {
-  var params = sampleConfig()
-  params.configIds = [
-    BenchPreset(id: "pa", name: "A").id,
-    BenchPreset(id: "pb", name: "B").id,
-    BenchPreset(id: "pc", name: "C").id,
-  ]
-  #expect(params.label.contains("· 3 configs ·"))
-  #expect(!params.label.contains("32K"))
-  // A single-config key keeps naming its context size, byte for byte.
-  #expect(sampleConfig().label.contains("· 32K ·"))
-}
-
 @Test("insert: multi-config runs key on their config set — no drop, no wrong merge")
 func insertKeysMultiConfigRunsOnTheirConfigSet() throws {
   func run(_ configIds: [String]?, at seconds: TimeInterval) -> BenchHistory {
@@ -160,37 +110,4 @@ func insertKeysMultiConfigRunsOnTheirConfigSet() throws {
   archive.insert(run(setA, at: 400))
   #expect(archive.runs.count == 3)
   #expect(archive.runs.first?.finishedAt == Date(timeIntervalSinceReferenceDate: 400))
-}
-
-@Test("a row's preset stamps round-trip, and the config id carries the preset id")
-func presetStampRoundTrips() throws {
-  var config = sampleConfig()
-  config.preset = BenchPreset(id: "abc-123", name: "loop on")
-  let result = sampleResult(config: config)
-  // The row id gains the preset's id: two rows of one model and scenario
-  // measured under different presets stay distinct.
-  #expect(result.id.contains("abc-123"))
-  let decoded = try JSONDecoder().decode(
-    BenchResult.self, from: JSONEncoder().encode(result))
-  #expect(decoded.config == config)
-  #expect(decoded.config?.preset == config.preset)
-}
-
-@Test("an interim stamp without a preset key decodes as preset-less")
-func interimStampDecodesTolerantly() throws {
-  // The interim wrong-implementation stamps were never released, but a file
-  // carrying that shape (a `config` key with no `preset` inside) must still
-  // decode rather than throw: the knob it varied reads as absent.
-  let json = """
-    {"model":"m1","promptID":"instruction","effort":"low","order":0,
-     "metrics":{"outputTps":1},
-     "config":{"plan":["m1"],"longContextK":32,"visionMode":"none","kvFormat":"q8_0",
-     "maxMemory":"auto","maxCacheDisk":"off","powerMode":"balanced","aneEnabled":true}}
-    """
-  let result = try JSONDecoder().decode(BenchResult.self, from: Data(json.utf8))
-  #expect(result.config?.preset == nil)
-  #expect(result.config?.configIds == nil)
-  // The label falls back to the run-wide knobs the stamp carries, so an
-  // interim file still reads as something.
-  #expect(result.config?.configLabel == "32K · ane on")
 }

@@ -366,12 +366,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// server this just adopted.
   private func syncConfigFromAdoptedServer() {
     guard let args = process.adoptedArgs, !args.isEmpty else { return }
-    let synced = SplashProcess.configDescribingServer(args, base: config.config)
+    let synced = ServerArguments.configDescribingServer(
+      args, base: config.config, lan: SplashProcess.lanIPv4Address())
     guard synced != config.config else { return }
     lastModel = synced.model
     lastRestartedCache = CacheSpawnFlags(synced)
     config.config = synced
-    let unknown = SplashProcess.unmappedFlagNames(args).joined(separator: ",")
+    let unknown = ServerArguments.unmappedFlagNames(args).joined(separator: ",")
     SplashLog.shared.log(
       "config_synced_from_server model=\(synced.model) unknown_flags=\(unknown)")
   }

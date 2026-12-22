@@ -1,7 +1,6 @@
 import Foundation
+import SplashControlKit
 import Testing
-
-@testable import SplashControl
 
 @Test("PendingRestart: identical argv produces no changes")
 func pendingRestartIdentical() {
@@ -102,7 +101,8 @@ func pendingRestartDiscarded() {
     config: config,
     running: [
       "serve", "--model", "b/running", "--model-dir", "/models/running", "--max-context", "256K",
-    ]
+    ],
+    lan: nil
   )
 
   #expect(discarded.maxContext == "256K")
@@ -118,23 +118,6 @@ func pendingRestartRunningOnlyRepeated() {
     changes == [
       .init(flag: "--allowed-host", label: "Allowed Hosts", running: "a, b", saved: nil)
     ])
-}
-
-@Test("PendingRestart: a model-dir-only running argv has no Model change to discard")
-func pendingRestartModelDirOnlyRunning() {
-  var config = SplashConfig()
-  config.model = "a/saved"
-  let running = ["serve", "--model-dir", "/models/running"]
-  #expect(
-    PendingRestart.changes(saved: ["serve", "--model", "a/saved"], running: running).isEmpty)
-
-  // Discard cannot name a running model, so it keeps the saved id — and the
-  // Model change must not survive it.
-  let discarded = PendingRestart.discarded(config: config, running: running)
-  #expect(discarded.model == "a/saved")
-  let after = PendingRestart.changes(
-    saved: SplashProcess.buildLaunchArgs(discarded), running: running)
-  #expect(!after.contains { $0.flag == "--model" })
 }
 
 @Test("PendingRestart: 262144 and 256K are the same value")
@@ -160,5 +143,23 @@ func pendingRestartRunningModelLastWins() {
   let running = ["serve", "--model", "a/one", "--max-context", "8K", "--model", "b/two"]
   #expect(PendingRestart.runningModel(running) == "b/two")
   #expect(
-    PendingRestart.runningModel(running) == SplashProcess.flagValue("--model", in: running))
+    PendingRestart.runningModel(running) == ServerArguments.flagValue("--model", in: running))
+}
+
+
+@Test("PendingRestart: a model-dir-only running argv has no Model change to discard")
+func pendingRestartModelDirOnlyRunning() {
+  var config = SplashConfig()
+  config.model = "a/saved"
+  let running = ["serve", "--model-dir", "/models/running"]
+  #expect(
+    PendingRestart.changes(saved: ["serve", "--model", "a/saved"], running: running).isEmpty)
+
+  // Discard cannot name a running model, so it keeps the saved id — and the
+  // Model change must not survive it.
+  let discarded = PendingRestart.discarded(config: config, running: running, lan: nil)
+  #expect(discarded.model == "a/saved")
+  let after = PendingRestart.changes(
+    saved: LaunchArguments.buildLaunchArgs(discarded, lan: nil, log: { _ in }), running: running)
+  #expect(!after.contains { $0.flag == "--model" })
 }

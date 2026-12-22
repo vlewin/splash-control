@@ -1,3 +1,4 @@
+import SplashControlKit
 import Testing
 
 @testable import SplashControl

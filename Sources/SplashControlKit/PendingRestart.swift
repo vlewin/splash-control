@@ -1,9 +1,20 @@
-enum PendingRestart {
-  struct Change: Equatable {
-    let flag: String
-    let label: String
-    let running: String?
-    let saved: String?
+import Foundation
+
+public enum PendingRestart {
+  public struct Change: Equatable {
+    public let flag: String
+    public let label: String
+    public let running: String?
+    public let saved: String?
+
+    // Explicit: the synthesized memberwise init is internal, so cross-module
+    // callers need this one.
+    public init(flag: String, label: String, running: String?, saved: String?) {
+      self.flag = flag
+      self.label = label
+      self.running = running
+      self.saved = saved
+    }
   }
 
   /// Flags the bar never reports. `--port` is the app's own polling target: a
@@ -55,21 +66,21 @@ enum PendingRestart {
   /// One flag's value in the form Settings shows, so `262144` and `256K`
   /// (or `48G` and `48GB`) compare equal; repeated flags (`--allowed-host`)
   /// keep every value, sorted, instead of only the last.
-  static func merged(_ existing: String?, _ pair: (name: String, value: String?)) -> String {
+  public static func merged(_ existing: String?, _ pair: (name: String, value: String?)) -> String {
     var value = pair.value ?? "on"
     switch pair.name {
-    case "--max-context": value = SplashProcess.normalizedMaxContext(value)
+    case "--max-context": value = ServerArguments.normalizedMaxContext(value)
     case "--max-memory": value = SplashConfig.normalizedMaxMemory(value)
-    case "--idle-release": value = SplashProcess.normalizedIdleRelease(value)
+    case "--idle-release": value = ServerArguments.normalizedIdleRelease(value)
     default: break
     }
     guard let existing else { return value }
     return (existing.components(separatedBy: ", ") + [value]).sorted().joined(separator: ", ")
   }
 
-  static func changes(saved: [String], running: [String]) -> [Change] {
-    let savedPairs = SplashProcess.flagPairs(saved)
-    let runningPairs = SplashProcess.flagPairs(running)
+  public static func changes(saved: [String], running: [String]) -> [Change] {
+    let savedPairs = ServerArguments.flagPairs(saved)
+    let runningPairs = ServerArguments.flagPairs(running)
     var savedValues: [String: String] = [:]
     var savedNames: [String] = []
     for pair in savedPairs where !ignoredFlags.contains(pair.name) {
@@ -113,21 +124,24 @@ enum PendingRestart {
   /// none (a model served from `--model-dir` only). Later duplicates win, like
   /// `flagValue` (argparse takes the last). Pure so the discard path is
   /// assertable without a live process.
-  static func runningModel(_ running: [String]) -> String? {
-    SplashProcess.flagValue("--model", in: running)
+  public static func runningModel(_ running: [String]) -> String? {
+    ServerArguments.flagValue("--model", in: running)
   }
 
   /// The config that describes the running server, for Discard. The model
   /// identity is kept: a running argv that names no model has no id to restore,
-  /// and `changes` reports no Model change for it.
-  static func discarded(config: SplashConfig, running: [String]) -> SplashConfig {
-    var restored = SplashProcess.configDescribingServer(running, base: config)
+  /// and `changes` reports no Model change for it. `lan` goes straight to
+  /// `configDescribingServer`; the caller reads it off this Mac.
+  public static func discarded(
+    config: SplashConfig, running: [String], lan: String?
+  ) -> SplashConfig {
+    var restored = ServerArguments.configDescribingServer(running, base: config, lan: lan)
     restored.model = config.model
     restored.modelDir = config.modelDir
     return restored
   }
 
-  static func summary(_ changes: [Change]) -> String? {
+  public static func summary(_ changes: [Change]) -> String? {
     guard !changes.isEmpty else { return nil }
     let phrase = changes.count == 1 ? "change needs" : "changes need"
     return "\(changes.count) \(phrase) a restart"

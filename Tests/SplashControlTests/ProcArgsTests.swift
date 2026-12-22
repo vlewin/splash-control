@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import SplashControlKit
 import Testing
 
 @testable import SplashControl
@@ -16,7 +17,7 @@ func ProcArgsSyntheticBuffer() throws {
   push("/Users/example/Library/Application Support/a.bin")
   let args = try #require(SplashProcess.parseProcArgs(buf))
   #expect(args == ["python3", "--loop-adapter", "/Users/example/Library/Application Support/a.bin"])
-  #expect(SplashProcess.memoryFlags(args)["--loop-adapter"]
+  #expect(ServerArguments.memoryFlags(args)["--loop-adapter"]
     == "/Users/example/Library/Application Support/a.bin")
 }
 

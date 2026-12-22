@@ -2,8 +2,6 @@ import Foundation
 import SplashControlKit
 import Testing
 
-@testable import SplashControl
-
 @Test("critical pressure fires at once, even with warningSince nil")
 func criticalFiresImmediately() {
   let now = Date()

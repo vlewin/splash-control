@@ -141,9 +141,9 @@ lint_check "Info declares the supported splash range" \
 #     card says it cannot afford one. Pin the base row set, the 64 GiB gate
 #     on the 256K cap, and the Settings control being a Picker.
 lint_check "context rows keep the base 32/64/128K set" \
-    "grep -q '\"32K\", \"64K\", \"128K\"' Sources/SplashControl/Config.swift"
+    "grep -q '\"32K\", \"64K\", \"128K\"' Sources/SplashControlKit/SplashConfig.swift"
 lint_check "context above 128K warns on hosts under 64 GiB" \
-    "grep -q 'physicalGiB < 64' Sources/SplashControl/Config.swift"
+    "grep -q 'physicalGiB < 64' Sources/SplashControlKit/SplashConfig.swift"
 lint_check "context row in Settings is a select (SelectField), not a free-text field" \
     "grep -A 14 '\"Context Window\"' Sources/SplashControl/SettingsView.swift | grep -q 'SelectField('"
 
@@ -157,7 +157,7 @@ lint_check "no SwiftUI segmented Picker (use FixedSegmented)" \
 #     older splash rejects them under strict parse_args (crash-loop), so
 #     nothing may pass them without the --help probe advertising them.
 lint_check "streaming store flags are probe-gated" \
-    "grep -q 'supports.contains(\"--expert-memory\")' Sources/SplashControl/SplashProcess.swift"
+    "grep -q 'supports.contains(\"--expert-memory\")' Sources/SplashControlKit/LaunchArguments.swift"
 
 # 13. Restart Splash Control is a UI-only restart: the quit must keep the
 #     server (and clear the launch record), and the relaunch must wait for the
@@ -187,7 +187,7 @@ lint_check "formRow control slot holds one control (no VStack)" \
 #     labelled or allowlisted with a reason (reverse allowlist below).
 #     Comment lines are ignored; flags may contain digits and underscores.
 code_only() { grep -vE '^[[:space:]]*//' "$1"; }
-labelled_flags=$(code_only Sources/SplashControl/PendingRestart.swift \
+labelled_flags=$(code_only Sources/SplashControlKit/PendingRestart.swift \
     | sed -n '/private static let labels/,/^  \]/p' \
     | grep -oE '"--[a-z0-9_-]+"' | tr -d '"')
 row_flags=$(code_only "$SETTINGS" | tr '\n' ' ' \
@@ -1403,7 +1403,7 @@ check("languageOnly survives a save/load round-trip",
                                         supports: effort)
               .filter { $0 == "--default-reasoning-effort" || $0 == "none" },
           ["--default-reasoning-effort", "none"])
-    func store(_ v: String?, _ off: Bool) -> String? { SplashProcess.sanitizedStoreSize(v, allowOff: off) }
+    func store(_ v: String?, _ off: Bool) -> String? { LaunchArguments.sanitizedStoreSize(v, allowOff: off) }
     check("store size: units, fractions and bytes all pass",
           [store("16G", true), store("2.5G", true), store("1200M", false), store("512K", false), store("12GB", true)].map { $0! },
           ["16G", "2.5G", "1200M", "512K", "12GB"])
@@ -1417,7 +1417,7 @@ check("languageOnly survives a save/load round-trip",
     // startup with exit 2 (measured against the installed binary). A typo is a
     // dead server, so a malformed value must never reach the command line --
     // the Settings verdict warns, and buildLaunchArgs refuses.
-    func idle(_ v: String?) -> String? { SplashProcess.sanitizedIdleRelease(v) }
+    func idle(_ v: String?) -> String? { ServerArguments.sanitizedIdleRelease(v) }
     check("idle-release: off is accepted", idle("off"), "off")
     check("idle-release: suffixed durations pass",
           [idle("90s"), idle("30m"), idle("2h")].map { $0! }, ["90s", "30m", "2h"])
@@ -1452,12 +1452,12 @@ check("languageOnly survives a save/load round-trip",
     check("verdict is absent for an unset value", SettingsValidator.idleRelease(nil) == nil, true)
 
     // The resolved-interval reader, in seconds.
-    check("idle seconds: 90s", SplashProcess.idleReleaseSeconds("90s"), 90.0)
-    check("idle seconds: 30m", SplashProcess.idleReleaseSeconds("30m"), 1800.0)
-    check("idle seconds: 2h", SplashProcess.idleReleaseSeconds("2h"), 7200.0)
-    check("idle seconds: a bare number is seconds", SplashProcess.idleReleaseSeconds("600"), 600.0)
-    check("idle seconds: off has no interval", SplashProcess.idleReleaseSeconds("off") == nil, true)
-    check("idle seconds: junk has no interval", SplashProcess.idleReleaseSeconds("abc") == nil, true)
+    check("idle seconds: 90s", ServerArguments.idleReleaseSeconds("90s"), 90.0)
+    check("idle seconds: 30m", ServerArguments.idleReleaseSeconds("30m"), 1800.0)
+    check("idle seconds: 2h", ServerArguments.idleReleaseSeconds("2h"), 7200.0)
+    check("idle seconds: a bare number is seconds", ServerArguments.idleReleaseSeconds("600"), 600.0)
+    check("idle seconds: off has no interval", ServerArguments.idleReleaseSeconds("off") == nil, true)
+    check("idle seconds: junk has no interval", ServerArguments.idleReleaseSeconds("abc") == nil, true)
 
     // What the server actually took. The disagreement case is the whole point:
     // the capability gate omits the flag on a binary older than 1.2.1 and the
@@ -2254,16 +2254,16 @@ do {
 // the auto-restart refusal that make that impossible now.
 @MainActor func adoptionChecks() {
     check("model parsed from separate argv entries",
-          SplashProcess.parseModel(["/opt/homebrew/bin/splash", "serve", "--model",
+          ServerArguments.parseModel(["/opt/homebrew/bin/splash", "serve", "--model",
                                     "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0"]),
           "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0")
     check("model parsed from --model=",
-          SplashProcess.parseModel(["splash", "serve", "--model=incoai/Qwen3.6-35B-A3B-Splash"]),
+          ServerArguments.parseModel(["splash", "serve", "--model=incoai/Qwen3.6-35B-A3B-Splash"]),
           "incoai/Qwen3.6-35B-A3B-Splash")
-    checkNil("no --model in argv", SplashProcess.parseModel(["splash", "serve", "--port", "9000"]))
+    checkNil("no --model in argv", ServerArguments.parseModel(["splash", "serve", "--port", "9000"]))
     checkNil("truncated argv is not read past the end",
-             SplashProcess.parseModel(["splash", "serve", "--model"]))
-    checkNil("no args at all", SplashProcess.parseModel(nil))
+             ServerArguments.parseModel(["splash", "serve", "--model"]))
+    checkNil("no args at all", ServerArguments.parseModel(nil))
 
     // curl snippet names the SERVING model, not the configured one.
     var cfg = SplashConfig()
@@ -2625,6 +2625,19 @@ SWIFT
 swiftc -Onone -module-name SplashControlKit -wmo \
   -emit-module -emit-module-path "$work/SplashControlKit.swiftmodule" \
   -c Sources/SplashControlKit/StatusDTO.swift Sources/SplashControlKit/SplashClient.swift \
+  Sources/SplashControlKit/MemoryBudget.swift \
+  Sources/SplashControlKit/SplashConfig.swift \
+  Sources/SplashControlKit/HardwarePreset.swift \
+  Sources/SplashControlKit/ServerArguments.swift \
+  Sources/SplashControlKit/PendingRestart.swift \
+  Sources/SplashControlKit/ModelPreset.swift \
+  Sources/SplashControlKit/BenchPreset.swift \
+  Sources/SplashControlKit/AutoPurge.swift \
+  Sources/SplashControlKit/MeasuredBudgets.swift \
+  Sources/SplashControlKit/LaunchArguments.swift \
+  Sources/SplashControlKit/CodingBench.swift \
+  Sources/SplashControlKit/BenchmarkData.swift \
+  Sources/SplashControlKit/BenchCompare.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \
@@ -2636,13 +2649,9 @@ swiftc -Onone -o "$work/check" \
   Sources/SplashControl/Surfaces.swift \
   Sources/SplashControl/ModelCatalog.swift \
   Sources/SplashControl/ModelSwitchConfirm.swift \
-  Sources/SplashControl/ModelPreset.swift \
   Sources/SplashControl/ModelPresetsCard.swift \
-  Sources/SplashControl/MemoryBudget.swift \
-  Sources/SplashControl/MeasuredBudgets.swift \
   Sources/SplashControl/MemoryBudgetBar.swift \
   Sources/SplashControl/HatchPattern.swift \
-  Sources/SplashControl/AutoPurge.swift \
   Sources/SplashControl/ModelStats.swift \
   Sources/SplashControl/LogsView.swift \
   Sources/SplashControl/LogTextView.swift \
@@ -2657,15 +2666,12 @@ swiftc -Onone -o "$work/check" \
   Sources/SplashControl/SnapView.swift \
   Sources/SplashControl/FixedSegmented.swift \
   Sources/SplashControl/LiteralTextEditor.swift \
-  Sources/SplashControl/PendingRestart.swift \
   Sources/SplashControl/RestartBar.swift \
   Sources/SplashControl/SettingsView.swift \
   Sources/SplashControl/HardwareTelemetry.swift \
   Sources/SplashControl/StatsModel.swift \
   Sources/SplashControl/ModelBenchmark.swift \
-  Sources/SplashControl/BenchPreset.swift \
   Sources/SplashControl/BenchmarkArchive.swift \
-  Sources/SplashControl/BenchCompare.swift \
   Sources/SplashControl/SplashLog.swift \
   Sources/SplashControl/SplashProcess.swift \
   Sources/SplashControl/UpdateManager.swift \

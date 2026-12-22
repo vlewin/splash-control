@@ -1,6 +1,5 @@
+import SplashControlKit
 import Testing
-
-@testable import SplashControl
 
 @Suite("server argv to config")
 struct ServerArgvConfigTests {
@@ -30,7 +29,7 @@ struct ServerArgvConfigTests {
     var base = SplashConfig()
     base.port = 9000
     base.autoStart = true
-    let cfg = SplashProcess.configDescribingServer(Self.listenerArgv, base: base)
+    let cfg = ServerArguments.configDescribingServer(Self.listenerArgv, base: base, lan: nil)
 
     #expect(cfg.model == "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M")
     #expect(cfg.maxMemory == "48G")
@@ -51,9 +50,9 @@ struct ServerArgvConfigTests {
 
   @Test("a raw token count becomes the config's K form")
   func canonicalContext() {
-    var base = SplashConfig()
+    let base = SplashConfig()
     func ctx(_ raw: String) -> String? {
-      SplashProcess.configDescribingServer(["--max-context", raw], base: base).maxContext
+      ServerArguments.configDescribingServer(["--max-context", raw], base: base, lan: nil).maxContext
     }
     #expect(ctx("262144") == "256K")
     #expect(ctx(" 524288 ") == "512K")
@@ -66,9 +65,9 @@ struct ServerArgvConfigTests {
 
   @Test("a byte memory limit becomes the config's GiB form")
   func canonicalMaxMemory() {
-    var base = SplashConfig()
+    let base = SplashConfig()
     func mem(_ raw: String) -> String? {
-      SplashProcess.configDescribingServer(["--max-memory", raw], base: base).maxMemory
+      ServerArguments.configDescribingServer(["--max-memory", raw], base: base, lan: nil).maxMemory
     }
     #expect(mem("51539607552") == "48G")
     #expect(mem(" 68719476736 ") == "64G")
@@ -79,9 +78,9 @@ struct ServerArgvConfigTests {
 
   @Test("the server's seconds become the config's duration form")
   func canonicalIdleRelease() {
-    var base = SplashConfig()
+    let base = SplashConfig()
     func idle(_ raw: String) -> String? {
-      SplashProcess.configDescribingServer(["--idle-release", raw], base: base).idleRelease
+      ServerArguments.configDescribingServer(["--idle-release", raw], base: base, lan: nil).idleRelease
     }
     #expect(idle("1800.0") == "30m")
     #expect(idle("7200") == "2h")
@@ -97,7 +96,7 @@ struct ServerArgvConfigTests {
     base.kvFormat = "nvfp4"
     base.maxCacheDisk = "32G"
     base.persistentCache = true
-    let cfg = SplashProcess.configDescribingServer(["--model", "some/model"], base: base)
+    let cfg = ServerArguments.configDescribingServer(["--model", "some/model"], base: base, lan: nil)
 
     #expect(cfg.model == "some/model")
     #expect(cfg.kvFormat == nil)
@@ -106,31 +105,54 @@ struct ServerArgvConfigTests {
     #expect(cfg.extraArgs == nil)
   }
 
-  @Test("an unverified extra flag is dropped with its value")
-  func dropsUnverifiedExtraArgs() {
-    let tokens = ["--allowed-origin", "app://obsidian.md", "--keep=true", "positional"]
-    let kept = SplashProcess.verifiedExtraArgs(tokens, supports: ["--keep"])
-    #expect(kept == ["--keep=true", "positional"])
-  }
-
-  @Test("a failed capability probe keeps extra args untouched")
-  func failedProbeKeepsExtraArgs() {
-    let tokens = ["--allowed-origin", "app://obsidian.md"]
-    #expect(SplashProcess.verifiedExtraArgs(tokens, supports: []) == tokens)
-  }
-
   @Test("unmapped flags are named")
   func namesUnmappedFlags() {
     let args = ["--model", "m", "--port", "9000", "--allowed-origin=app://x", "--fancy"]
-    #expect(SplashProcess.unmappedFlagNames(args) == ["--allowed-origin", "--fancy"])
+    #expect(ServerArguments.unmappedFlagNames(args) == ["--allowed-origin", "--fancy"])
   }
 
   @Test("gpu share is adopted from the listener argv, and absent means no pacing")
   func gpuShareAdopts() {
     let base = SplashConfig()
-    #expect(
-      SplashProcess.configDescribingServer(["--gpu-share", "70", "--model", "m"], base: base)
-        .gpuShare == 70)
-    #expect(SplashProcess.configDescribingServer(["--model", "m"], base: base).gpuShare == 100)
+    let paced = ServerArguments.configDescribingServer(
+      ["--gpu-share", "70", "--model", "m"], base: base, lan: nil)
+    let unpaced = ServerArguments.configDescribingServer(["--model", "m"], base: base, lan: nil)
+    #expect(paced.gpuShare == 70)
+    #expect(unpaced.gpuShare == 100)
+  }
+
+  @Test("a --host matching this Mac's LAN address binds as lan, not custom")
+  func lanHostAdoptsAsLan() {
+    let base = SplashConfig()
+    let lan = ServerArguments.configDescribingServer(
+      ["--host", "192.0.2.10", "--model", "m"], base: base, lan: "192.0.2.10")
+    #expect(lan.bindScope == "lan")
+    #expect(lan.bindHost == nil)
+    let unknown = ServerArguments.configDescribingServer(
+      ["--host", "192.0.2.10", "--model", "m"], base: base, lan: nil)
+    #expect(unknown.bindScope == "custom")
+    #expect(unknown.bindHost == "192.0.2.10")
+  }
+
+  @Test("an unverified extra flag is dropped with its value")
+  func dropsUnverifiedExtraArgs() {
+    let tokens = ["--allowed-origin", "app://obsidian.md", "--keep=true", "positional"]
+    let kept = LaunchArguments.verifiedExtraArgs(tokens, supports: ["--keep"], log: { _ in })
+    #expect(kept == ["--keep=true", "positional"])
+  }
+  @Test("a failed capability probe keeps extra args untouched")
+  func failedProbeKeepsExtraArgs() {
+    let tokens = ["--allowed-origin", "app://obsidian.md"]
+    #expect(LaunchArguments.verifiedExtraArgs(tokens, supports: [], log: { _ in }) == tokens)
+  }
+  @Test("an unsupported extra flag is dropped and its line reaches the log")
+  func dropsUnverifiedExtraArgsAndLogs() {
+    var logged: [String] = []
+    let tokens = ["--allowed-origin", "app://obsidian.md", "--keep=true", "positional"]
+    let kept = LaunchArguments.verifiedExtraArgs(
+      tokens, supports: ["--keep"], log: { logged.append($0) })
+    // Same drop as the no-log path, and the line names the flag that went.
+    #expect(kept == ["--keep=true", "positional"])
+    #expect(logged == ["extra_args_dropped unverified=--allowed-origin reason=not in --help"])
   }
 }

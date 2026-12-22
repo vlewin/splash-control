@@ -1,3 +1,4 @@
+import SplashControlKit
 import SwiftUI
 
 // The variant chip's editor: a popover anchored to the chip — the row's

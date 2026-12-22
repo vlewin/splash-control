@@ -461,14 +461,14 @@ final class BenchmarkEngine: ObservableObject {
   var supportsNVFP4: Bool { process.supportsNVFP4 }
 
   /// The loop adapter folders the editor offers — never one the server would
-  /// crash on: every entry passes `SplashProcess.sanitizedLoopAdapter`, the
+  /// crash on: every entry passes `LaunchArguments.sanitizedLoopAdapter`, the
   /// same gate Settings and the launch path use. Two places the app knows
   /// adapters live: the folder Settings has set, and the download directory
   /// Settings' instructions point at. A folder that no longer validates
   /// drops out of the list.
   var knownLoopAdapters: [String] {
     var found: [String] = []
-    if let current = SplashProcess.sanitizedLoopAdapter(config.config.loopAdapter) {
+    if let current = LaunchArguments.sanitizedLoopAdapter(config.config.loopAdapter) {
       found.append(current)
     }
     let root = FileManager.default.homeDirectoryForCurrentUser
@@ -503,7 +503,7 @@ final class BenchmarkEngine: ObservableObject {
           collect(entry, depth: depth - 1)
           continue
         }
-        if let valid = SplashProcess.sanitizedLoopAdapter(entry.path), !found.contains(valid) {
+        if let valid = LaunchArguments.sanitizedLoopAdapter(entry.path), !found.contains(valid) {
           found.append(valid)
         }
       }
@@ -823,7 +823,7 @@ final class BenchmarkEngine: ObservableObject {
   /// The gates follow the app's own: the loop adapter exists only over a
   /// Looped-Qwen4 target (`SplashConfig.isQwen4Family`, the family gate the
   /// Settings row uses) over a folder the launch path accepts
-  /// (`SplashProcess.sanitizedLoopAdapter`), on a binary that advertises the
+  /// (`LaunchArguments.sanitizedLoopAdapter`), on a binary that advertises the
   /// flag — and a preset that asks for `nvfp4` KV needs a binary and
   /// target that carry it, and an ANE knob a binary that takes
   /// `--disable-ane` (1.3.0+; the per-model family gate lives in
@@ -843,7 +843,7 @@ final class BenchmarkEngine: ObservableObject {
       guard SplashConfig.isQwen4Family(model) else {
         return (base, "loop adapter needs a Looped-Qwen4 target")
       }
-      guard SplashProcess.sanitizedLoopAdapter(preset.loopAdapter ?? base.loopAdapter) != nil
+      guard LaunchArguments.sanitizedLoopAdapter(preset.loopAdapter ?? base.loopAdapter) != nil
       else {
         return (base, "loop adapter folder is missing or has no manifest")
       }

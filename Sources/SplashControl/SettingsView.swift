@@ -406,7 +406,7 @@ struct SettingsView: View {
     // Auto-detected from the path: a folder whose manifest validates is the
     // loop being on, and clearing the folder turns it off. A manual
     // toggle-off keeps the folder so the loop returns without retyping.
-    let enabled = SplashProcess.sanitizedLoopAdapter(path) != nil
+    let enabled = LaunchArguments.sanitizedLoopAdapter(path) != nil
     config.config.loopAdapterEnabled = enabled
     config.config.profilesByModel[config.config.model]?.loopAdapter = path
     config.config.profilesByModel[config.config.model]?.loopAdapterEnabled = enabled
@@ -450,7 +450,7 @@ struct SettingsView: View {
     guard let raw = config.config.loopAdapter, !raw.isEmpty else {
       return "Loop is on but no folder is set"
     }
-    if SplashProcess.sanitizedLoopAdapter(raw) == nil {
+    if LaunchArguments.sanitizedLoopAdapter(raw) == nil {
       return "Folder must contain loop_adapter_mlx.json"
     }
     if !process.launchArgs.contains("--loop-adapter") {
@@ -1066,7 +1066,7 @@ struct SettingsView: View {
         "Sparse KV RAM", $config.config.sparseKvMemory, placeholder: "Auto", allowOff: false,
         flags: ["--sparse-kv-memory"],
         help:
-          "RAM cache of the KV blocks a block-sparse model reads back from the SSD tier (--sparse-kv-memory). splash 1.4.0+ · e.g. 1200M."
+          "RAM cache of the KV blocks a block-sparse model reads back from the SSD cache (--sparse-kv-memory). splash 1.4.0+ · e.g. 1200M."
       )
     }
   }
@@ -1913,74 +1913,6 @@ private struct EditorChrome: ViewModifier {
   }
 }
 
-// MARK: - Hardware Presets
-
-/// The host-derived default sizing. The three numbers move together because that
-/// is how they interact — a bigger cache is only affordable if the engine budget
-/// leaves host headroom — so the default is a coherent set rather than three
-/// independent fields.
-///
-/// **The recommended preset is derived from this Mac's memory, not from a table
-/// of machine names.** A fixed "64 GB Mac" button is a claim about hardware the
-/// user may not own, and on a 24 GB machine it offers a budget that does not fit.
-///
-/// The arithmetic is headroom, not authority: each tier leaves 8–12 GiB for
-/// macOS and the rest of the session, which is what keeps the OS from paging the
-/// model out mid-request (`docs/performance.md`: splash gives cached memory back
-/// under pressure, but *a request in service still takes the memory it needs*
-/// within `--max-memory`). Two upstream facts anchor it and are the only ones
-/// claimed — `incoai/splash` README § Models states the 4-bit examples need at
-/// least 36 GB, 48 GB recommended, and a live server's own auto budget on a
-/// 64 GiB host is `memory_plan.device.recommended_max_working_set_bytes`
-/// = 51.85 GiB, which is where the 52G below comes from.
-struct HardwarePreset {
-  let maxMemory: String
-  let maxContext: String
-  let maxCacheDisk: String?
-
-  /// The host-derived default. Sizing for a host with
-  /// `gib` GiB of unified memory; `nil` takes the smallest documented tier
-  /// rather than guessing a large one.
-  static func recommended(physicalGiB gib: Double?) -> HardwarePreset {
-    let (memory, context): (String, String)
-    let host = gib ?? 24
-    switch host {
-    case ..<32:
-      memory = "\(Int(host - 8))G"
-      context = "64K"
-    case ..<48:
-      memory = "24G"
-      context = "64K"
-    case ..<60:
-      memory = "36G"
-      context = "128K"
-    case ..<80:
-      memory = "52G"
-      context = "128K"
-    default:
-      memory = "80G"
-      context = "128K"
-    }
-    // Disk stays Auto: the server sizes it from free space (≤ 32G); a fixed tier only shrank it.
-    return HardwarePreset(maxMemory: memory, maxContext: context, maxCacheDisk: nil)
-  }
-
-  /// The write. `check_core.sh` asserts through this: `SplashLog.shared` is
-  /// process-global, so a check suite that logged would rotate a running
-  /// install's real logs.
-  func set(on config: inout SplashConfig) {
-    config.maxMemory = maxMemory
-    config.maxContext = maxContext
-    config.maxCacheDisk = maxCacheDisk
-  }
-
-  func matches(_ config: SplashConfig) -> Bool {
-    config.maxMemory == maxMemory
-      && config.maxContext == maxContext
-      && (config.maxCacheDisk ?? nil) == maxCacheDisk
-  }
-}
-
 // MARK: - Validation
 
 /// Field-level checks for the values that otherwise fail late.
@@ -1998,7 +1930,7 @@ enum SettingsValidator {
   /// with one `s`/`m`/`h` suffix. The server's parser is strict — `abc`, `15x`
   /// and `1h30m` all abort startup with exit 2 — so a typo here is a dead
   /// server, not a warning. The accept/reject decision comes from
-  /// `SplashProcess.sanitizedIdleRelease`, the same function the launcher uses,
+  /// `ServerArguments.sanitizedIdleRelease`, the same function the launcher uses,
   /// so this verdict cannot disagree with what actually gets passed.
   ///
   /// The trap it exists to name: a bare number is **seconds**. `15` means
@@ -2009,7 +1941,7 @@ enum SettingsValidator {
     let raw = value.trimmingCharacters(in: .whitespaces)
     if raw.isEmpty { return Verdict(ok: true, text: "Server default · 10m") }
 
-    guard let sanitized = SplashProcess.sanitizedIdleRelease(value) else {
+    guard let sanitized = ServerArguments.sanitizedIdleRelease(value) else {
       return Verdict(ok: false, text: "Not a duration — try 90s, 30m, 2h, or off")
     }
     if sanitized == "off" {
@@ -2059,14 +1991,14 @@ enum SettingsValidator {
     }
     let shown = interval(seconds)
 
-    guard let sanitized = SplashProcess.sanitizedIdleRelease(configured) else {
+    guard let sanitized = ServerArguments.sanitizedIdleRelease(configured) else {
       return Verdict(ok: true, text: "Server: \(shown)")
     }
     if sanitized == "off" {
       return Verdict(
         ok: false, text: "Server: \(shown) — you set off, so weights are being released")
     }
-    guard let wanted = SplashProcess.idleReleaseSeconds(configured) else {
+    guard let wanted = ServerArguments.idleReleaseSeconds(configured) else {
       return Verdict(ok: true, text: "Server: \(shown)")
     }
     if abs(wanted - seconds) < 1 { return Verdict(ok: true, text: "Server: \(shown)") }
@@ -2150,14 +2082,14 @@ enum SettingsValidator {
   }
 
   /// `--expert-memory`, `--ple-memory` and `--sparse-kv-memory`. The verdict
-  /// comes from `SplashProcess.sanitizedStoreSize`, the same function the
+  /// comes from `LaunchArguments.sanitizedStoreSize`, the same function the
   /// launcher uses, so the UI cannot disagree with what gets passed.
   static func storeSize(_ value: String?, allowOff: Bool) -> Verdict? {
     guard let value, !value.isEmpty else { return nil }
     if value.trimmingCharacters(in: .whitespaces).lowercased() == "auto" {
       return Verdict(ok: true, text: "Auto — engine plans the store")
     }
-    guard SplashProcess.sanitizedStoreSize(value, allowOff: allowOff) != nil else {
+    guard LaunchArguments.sanitizedStoreSize(value, allowOff: allowOff) != nil else {
       return Verdict(ok: false, text: "Expected a size like 12G, or auto")
     }
     return Verdict(ok: true, text: "RAM reserved for the store")
