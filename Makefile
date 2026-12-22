@@ -1,4 +1,4 @@
-.PHONY: help quick build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check
+.PHONY: help quick build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check release-local
 
 help: ## show targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -29,8 +29,8 @@ build: ## compile inner loop
 app: ## assemble dist/Splash.app
 	bash Scripts/make-app.sh
 
-check: ## script suites (core + agent-status)
-	$(TEST_ENV) bash Scripts/check_core.sh && $(TEST_ENV) bash Scripts/check_agent_status.sh
+check: ## script suites (core + agent-status + release-local guards)
+	$(TEST_ENV) bash Scripts/check_core.sh && $(TEST_ENV) bash Scripts/check_agent_status.sh && $(TEST_ENV) bash Scripts/check_release_local.sh
 
 test: ## swift-testing suite
 	$(TEST_ENV) swift test $(TESTING_PLUGIN_FLAGS)
@@ -76,6 +76,11 @@ VIEW ?= live
 THEME ?=
 screenshot: ## capture tab (VIEW=settings, default: live; SUB=/CARD=/STATE= optional; THEME=light|dark pins the capture theme)
 	./Scripts/screenshot.sh /tmp/shot-$(VIEW).png $(VIEW) "$(SUB)" "$(CARD)" "$(STATE)" "$(THEME)"
+
+# Exception only: a Release run that was assigned no macOS runner. The script
+# refuses on anything else; CONFIRM=<tag> is what makes it publish.
+release-local: ## exception: publish locally when the release run got no macOS runner (CONFIRM=<tag>)
+	CONFIRM="$(CONFIRM)" bash Scripts/release-local.sh
 
 ax-check: ## prove System Events may drive the app (0 ok · 2 denied · 3 not running)
 	./Scripts/ax-check.sh
