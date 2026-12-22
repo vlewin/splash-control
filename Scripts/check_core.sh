@@ -2600,6 +2600,7 @@ SWIFT
 swiftc -Onone -module-name SplashControlKit -wmo \
   -emit-module -emit-module-path "$work/SplashControlKit.swiftmodule" \
   -c Sources/SplashControlKit/StatusDTO.swift Sources/SplashControlKit/SplashClient.swift \
+  Sources/SplashControlKit/MemoryBudget.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \
@@ -2613,7 +2614,6 @@ swiftc -Onone -o "$work/check" \
   Sources/SplashControl/ModelSwitchConfirm.swift \
   Sources/SplashControl/ModelPreset.swift \
   Sources/SplashControl/ModelPresetsCard.swift \
-  Sources/SplashControl/MemoryBudget.swift \
   Sources/SplashControl/MeasuredBudgets.swift \
   Sources/SplashControl/MemoryBudgetBar.swift \
   Sources/SplashControl/HatchPattern.swift \

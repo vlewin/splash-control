@@ -1,4 +1,5 @@
 import Foundation
+import SplashControlKit
 
 /// Last measured memory plan per floor-flag combination (UserDefaults JSON).
 /// Lets the budget bar show measured numbers while the server is stopped or

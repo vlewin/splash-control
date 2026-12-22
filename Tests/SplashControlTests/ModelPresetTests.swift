@@ -84,3 +84,9 @@ func ModelPresetMatchesAutoAsEqual() {
   config.expertMemory = "16G"
   #expect(!maxSpeed.matches(config))
 }
+
+@Test func modelQuantTag() {
+  #expect(ModelPreset.quant(for: "ukisai/Swift-Qwen4-35B-A3B-GGUF:Q4_K_XL") == "Q4_K_XL")
+  #expect(ModelPreset.quant(for: "org/repo") == nil)
+  #expect(ModelPreset.quant(for: "org/repo:") == nil)
+}
