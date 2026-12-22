@@ -15,7 +15,19 @@ struct ContentReport: Equatable {
 struct ContentHeightKey: PreferenceKey {
   static var defaultValue: ContentReport? { nil }
   static func reduce(value: inout ContentReport?, nextValue: () -> ContentReport?) {
-    value = nextValue() ?? value
+    let next = nextValue()
+    // The republished whole-tab report (SettingsView folds the sub-tab and
+    // restart bar heights into the cards) must win over the inner cards-only
+    // report whichever order the fold visits them in: a plain
+    // `nextValue() ?? value` let the cards report overwrite the republished
+    // one, and DashboardView's `-cards` filter then dropped every Settings
+    // report — the tab never refit after launch and stayed at its fallback
+    // height until a tab switch produced a fresh report.
+    if let next, !next.source.hasSuffix("-cards") {
+      value = next
+    } else if value == nil {
+      value = next
+    }
   }
 }
 
