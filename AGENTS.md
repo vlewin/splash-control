@@ -121,8 +121,9 @@ Metrics, Statistics, Logs, Clients, Settings, Info). **No backend of our own:**
 the runtime lives in `incoai/splash` — never edit it here. Tag upstream findings.
 
 ### Locked stack
-- **Language**: Swift 5.10; `SplashControl` app + `SplashControlKit` DTO library
-  (test target; SPM 5.5+ allows test→executable deps, keeping tests cross-platform).
+- **Language**: Swift 5.10; `SplashControl` app + `SplashControlKit` logic library.
+  **New logic goes into the kit** (Foundation only, PR-tested on Linux);
+  the app holds only UI and macOS integration.
 - **Platform floor**: `Package.swift` declares `.macOS("26.4")`, mirroring the
   runtime's Apple M3+ / macOS 26.4+ floor; keep Info.plist's
   `LSMinimumSystemVersion` in sync.
@@ -144,14 +145,14 @@ No transient checklist file is kept in this repo. Session state lives in git his
 
 ## 11. Verifying your work
 
-The **DTO mirror** (`StatusDTO`, `SplashClient` completion types) and **app logic** (`SplashConfig` etc.) are covered by Swift Testing (`make test`, macOS-gated; SPM 5.5+ allows test→executable deps). CLT lacks `Testing`, so the Makefile defaults to Homebrew Swift (`SWIFT_TOOLCHAIN=…` overrides). The **rendering layer** has no runner (no `xctest`; XCUITest breaks zero-SPM-deps); it is defended by construction plus static lints.
+Kit and app logic are covered by Swift Testing (`make test`; PRs run only the kit tests, on Linux). CLT lacks `Testing`, so the Makefile defaults to Homebrew Swift (`SWIFT_TOOLCHAIN=…` overrides). The **rendering layer** has no runner (no `xctest`; XCUITest breaks zero-SPM-deps); it is defended by construction plus static lints.
 
 ### Checks
 
 ```bash
 make quick    # inner loop per edit: build + TESTS=<suite> + lint changed files
 make check    # script suites (core + agent-status)
-make test     # swift-testing suite (DTO mirror + app logic)
+make test     # swift-testing suites (kit + app)
 make lint     # formatter gate (strict, zero warnings)
 make fmt      # rewrite Sources with that same formatter
 make verify   # all hard gates: check + test + lint, every one green
