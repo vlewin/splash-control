@@ -762,6 +762,11 @@ struct DashboardView: View {
   // re-renders this view at the new factor. Children keep the environment.
   private var uiScale: CGFloat { CGFloat(config.config.dashboardScaleFactor) }
   private var f: ScaledFont { ScaledFont(s: uiScale) }
+  /// Read here on the root view, not inside the toolbar: a ToolbarItem's own
+  /// environment does not reliably reach its content (the `uiScale` trap
+  /// above), so the `.sharedBackgroundVisibility` branch in `.toolbar` below
+  /// captures this value instead of reading the environment there.
+  @Environment(\.colorScheme) private var colorScheme
   /// Tag the dashboard opens on. Named because `AppDelegate.showDashboard`
   /// sizes the window from it: the window has to be at the right height before
   /// the view's `onAppear` could report anything, and by then the view has
@@ -909,8 +914,14 @@ struct DashboardView: View {
           width: 600,
           titles: ["Live", "Metrics", "Statistics", "Logs", "Clients", "Settings", "Info"],
           values: [0, 1, 2, 3, 6, 4, 5], selection: $navigation.selectedTab,
-          scale: uiScale, bold: true
+          scale: uiScale, bold: true, selectedBezel: true
         )
+        // Dark mode drops the system glass (see `.sharedBackgroundVisibility`
+        // below) and draws the pill itself: `surface-card` navy fill with a
+        // hairline stroke. Both colours are `.clear` in light, so light keeps
+        // exactly the system look it has today.
+        .background(Capsule().fill(Color(nsColor: Surfaces.pillBackground)))
+        .overlay(Capsule().strokeBorder(Color(nsColor: Surfaces.pillHairline), lineWidth: 1))
         // The pill rides the zoom step like every other control. `scale:` is
         // passed explicitly rather than left to `.environment(\\.uiScale)`:
         // a ToolbarItem's environment does not reliably reach the
@@ -927,6 +938,14 @@ struct DashboardView: View {
         .fixedSize()
         .id(uiScale)
       }
+      // macOS 26 (API: `ToolbarContent.sharedBackgroundVisibility`, macOS
+      // 26.0+): dark hides the shared glass background the toolbar gives the
+      // item and puts it in its own grouping, so the navy Capsule inside is
+      // the pill and nothing else paints behind it. Light keeps `.automatic`
+      // - the system glass pill around all seven tabs, exactly as before the
+      // navy toolbar branch; `.hidden` there stripped the bar of its container
+      // and left only the selected segment.
+      .sharedBackgroundVisibility(colorScheme == .dark ? .hidden : .automatic)
     }
   }
 

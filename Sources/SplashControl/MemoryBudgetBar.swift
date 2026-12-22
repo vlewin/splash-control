@@ -87,11 +87,11 @@ struct MemoryBudgetBar<Rows: View>: View {
           .font(f(size: 10))
           .foregroundStyle(.secondary)
           .lineLimit(1)
+        verdictBox(verdict, parts(b, gib), summary)
         VStack(alignment: .leading, spacing: 10) {
           rows(summary)
         }
         .padding(.top, 2)
-        verdictBox(verdict, parts(b, gib), summary)
       }
     }
   }
@@ -417,6 +417,7 @@ struct MemoryBudgetBar<Rows: View>: View {
     }
     .padding(.vertical, 8)
     .padding(.horizontal, 10)
+    .frame(maxWidth: .infinity, alignment: .leading)
     .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
   }
 

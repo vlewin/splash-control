@@ -119,6 +119,16 @@ lint_check "allowedHost is a multiline editor, last multiline row of its card" \
 lint_check "announce toggle is paired to the alias name" \
     "grep -q 'announceServedName' Sources/SplashControl/SettingsView.swift"
 
+# The Memory Budget verdict box belongs in the card summary, not as a footer
+# under the rows (DESIGN.md § 2.6 shape 8): full-width, directly under the
+# KV-room line and above the rows' hairline. A refactor that drops it back
+# below the rows re-breaks the summary; pin the source order — the call site
+# must precede rows(summary). Anchored on the call (`verdictBox(verdict,`),
+# never the definition (`verdictBox(_ verdict:`).
+MBB=Sources/SplashControl/MemoryBudgetBar.swift
+lint_check "MemoryBudgetBar: verdict box sits above the rows (§2.6 shape 8)" \
+    "awk '/verdictBox\\(verdict,/{v=NR} /rows\\(summary\\)/{r=NR} END{exit !(v && r && v<r)}' '$MBB'"
+
 # 9. Info declares the tested splash range (issue #4). The adjacent live
 #    "Inference engine" row shows whatever is running; without the declared
 #    window a mismatched server renders silently incomplete data.
@@ -209,6 +219,21 @@ lint_check "restart bar: labelled flags and Settings rows agree both ways" \
 lint_check "window/card backgrounds go through Surfaces, not the system styles" \
     "! grep -rnE 'secondarySystemBackground|\.background\.secondary' Sources \
 --include='*.swift' | grep -v 'Sources/SplashControl/Surfaces.swift' | grep -q ."
+
+# The unified toolbar draws its own material in dark mode, so the navy
+# Surfaces.window never reached the header strip; a transparent titlebar is
+# what lets it through. Pinned so a refactor cannot drop it and bring the
+# grey header back (see AppDelegate showDashboard).
+lint_check "dashboard titlebar is transparent so Surfaces.window reaches the toolbar" \
+    "grep -q 'titlebarAppearsTransparent = true' Sources/SplashControl/AppDelegate.swift"
+
+# The dark toolbar pill hides the macOS 26 shared glass behind its item and
+# draws a navy Capsule instead; light keeps the system glass via `.automatic`
+# (see DashboardView toolbar). Pinned so a refactor cannot hide the glass in
+# light too, or drop the dark hide and bring the grey glass back.
+lint_check "toolbar pill hides the system shared background in dark only" \
+    "grep -qF 'sharedBackgroundVisibility(colorScheme == .dark ? .hidden : .automatic)' \
+Sources/SplashControl/DashboardView.swift"
 
 # 12. Sub-tab bars (DESIGN.md § 2.1): 8 pt above and below, set on the bar
 #     itself. The old 4-pt-top/12-pt-bottom split read as a centred bar with
