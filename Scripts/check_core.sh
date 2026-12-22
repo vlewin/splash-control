@@ -154,6 +154,8 @@ lint_check "streaming store flags are probe-gated" \
 #     old pid before `open -n`, or the single-instance guard kills the new copy.
 lint_check "Restart Splash Control keeps the server and relaunches the UI" \
     "grep -q 'Restart Splash Control' Sources/SplashControl/TrayController.swift && grep -q 'keepServerOnQuit = true' Sources/SplashControl/AppDelegate.swift && grep -q 'kill -0' Sources/SplashControl/AppDelegate.swift && grep -q '/usr/bin/open -n' Sources/SplashControl/AppDelegate.swift"
+lint_check "reload-ui waits for menu bar 2 before clicking (#107)" \
+    "grep -q 'exists menu bar item 1 of menu bar 2' Scripts/reload-ui.sh"
 
 # 14. `used_bytes` already includes KV. The tray used to add `kv_bytes` on top
 #     of it and reported >100% of a 64 GiB quota.
