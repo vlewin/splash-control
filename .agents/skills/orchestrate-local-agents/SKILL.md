@@ -23,6 +23,19 @@ long threads, and repeat expensive checks. Design every task for that.
   `isolation: "worktree"`. Read-only reviewers that run no `make` may run
   alongside; docs-only edits may run beside a builder.
 
+## 1b. Pick the model by task shape (owner-approved, 2026-12-22)
+- Mechanical, many files (replace a token at 20 call sites, rename, docs
+  sweep): a fast hosted model the owner approved (`opencode/deepseek-v4.1-flash-free`,
+  Antigravity `gemini-4-hydrogen`). Local splash/default took 26 min for one.
+- Small, focused logic or UI with a mockup: `splash/default` (free, local).
+- Read-only reviews: a different model family than the one that wrote the code.
+- Quota hit: fall back to `splash/default`, never silently to another provider.
+
+## 1c. Make the brief do the searching
+Paste the `rg` hits (file:line) and the exact before/after for each site; an
+agent that has to discover call sites spends most of its time reading.
+Screenshots only for views the change touches.
+
 ## 2. Brief template (~15 lines)
 1. Goal in one sentence, plus "done when" (observable).
 2. Files you own / files you must not touch.
