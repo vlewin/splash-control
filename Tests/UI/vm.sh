@@ -6,11 +6,13 @@
 # deleted at the end, also after a failure or Ctrl-C.
 #
 # Needs Tart (`brew install openai/tools/tart`); the first run downloads the
-# base image (about 30 GB). UI_VM_IMAGE and UI_VM_MEMORY (MB) override defaults.
+# base image (about 40 GB). UI_VM_IMAGE and UI_VM_MEMORY (MB) override defaults.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-IMAGE=${UI_VM_IMAGE:-ghcr.io/cirruslabs/macos-tahoe-base:latest}
+# macOS 27.3, pinned: a moving tag would download 40 GB again on every update.
+IMAGE=${UI_VM_IMAGE:-ghcr.io/cirruslabs/macos-golden-gate-base@sha256:c0d35e8553bbf76548ee27eaf7399b87520ce9774c21d1872cfac3c41dee79f6}
+export TART_NO_AUTO_PRUNE=1  # tart must not delete other images to make room
 MEMORY=${UI_VM_MEMORY:-4096}
 VM="splash-control-ui-$$"
 LOG=$(mktemp)
