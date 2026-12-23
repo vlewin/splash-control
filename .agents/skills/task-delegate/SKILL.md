@@ -34,6 +34,8 @@ orchestrator does itself.
 If one is missing, say so. Do not improvise.
 
 ## 3. Before
+- Shared files are current: `sync.py . --check` from the shared repo, if it is on this machine
+  (path: project file). Behind: sync first. A copy changed here: move the change to the shared repo.
 - The task is Ready (skill `ready-done`) and not already solved.
 - No open dependency, and nobody else edits the same files. One agent writes per checkout.
 - Visible change: the user has approved the picture.
