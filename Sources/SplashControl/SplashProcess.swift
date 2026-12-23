@@ -538,11 +538,11 @@ final class SplashProcess: ObservableObject {
 
   // The no-answer messages: the operation ends, the user is told, nothing is
   // guessed ("no answer" is not "port free", not "no flags").
-  private static func noAnswerPort(_ port: Int, oldServerStopped: Bool = false) -> String {
-    "Server not started. macOS did not answer whether port \(port) is free. "
-      + (oldServerStopped ? "The old server was stopped." : "Nothing was changed.")
-      + " Please try again."
+  private static func noAnswerPort(_ port: Int, note: String = "Nothing was changed. ") -> String {
+    "Server not started. macOS did not answer whether port \(port) is free. \(note)Please try again."
   }
+
+  private static let oldServerStopped = "The old server was stopped. "
 
   private static let noAnswerHelp =
     "Server not started. splash did not answer within 10 seconds. Try again, or check your splash installation."
@@ -558,7 +558,10 @@ final class SplashProcess: ObservableObject {
   }
 
   @discardableResult
-  func start() -> String? {
+  func start() -> String? { start(note: "Nothing was changed. ") }
+
+  /// `note`: what the caller already did, for the message of a blocked start.
+  private func start(note: String) -> String? {
     // Resolve the capability set synchronously at the top of every start path,
     // before anything is stopped: a `--help` that gets no answer must end the
     // start with the user told, not with the old server stopped and nothing
@@ -586,7 +589,8 @@ final class SplashProcess: ObservableObject {
     do {
       listeners = try listenerPids(port: config.port)
     } catch {
-      return blocked(Self.noAnswerPort(config.port, oldServerStopped: ownsServer))
+      return blocked(
+        Self.noAnswerPort(config.port, note: ownsServer ? Self.oldServerStopped : note))
     }
     if !listeners.isEmpty {
       SplashLog.shared.log("adopt_listener port=\(config.port) pids=\(listeners)")
@@ -923,11 +927,14 @@ final class SplashProcess: ObservableObject {
     startTimestamp = Date()
     readyTimestamp = nil
     SplashLog.shared.log("hard_restart_begin")
+    // Empty until a server was stopped: the cache may be wiped already.
+    var note = ""
     if let proc = process, proc.isRunning {
       SplashLog.shared.log("hard_reset mode=launched pid=\(proc.processIdentifier)")
       let pid = proc.processIdentifier
       process = nil
       await Self.terminate(pid: pid)
+      note = Self.oldServerStopped
     } else {
       let pids: [pid_t]
       do {
@@ -935,12 +942,13 @@ final class SplashProcess: ObservableObject {
       } catch {
         // No answer: end the restart here, without start() — never stop
         // nothing and spawn a second server over a possibly live one.
-        blocked(Self.noAnswerPort(config.port))
+        blocked(Self.noAnswerPort(config.port, note: note))
         return
       }
       if !pids.isEmpty {
         SplashLog.shared.log("hard_reset mode=listener pids=\(pids) port=\(config.port)")
         await Self.terminateAndWait(pids: pids)
+        note = Self.oldServerStopped
       } else {
         SplashLog.shared.log(
           "hard_reset mode=listener pids=none port=\(config.port) (no listener; plain restart)")
@@ -957,7 +965,7 @@ final class SplashProcess: ObservableObject {
       do {
         pids = try listenerPids(port: config.port)
       } catch {
-        blocked(Self.noAnswerPort(config.port, oldServerStopped: true))
+        blocked(Self.noAnswerPort(config.port, note: note))
         return
       }
       guard !pids.isEmpty else { break }
@@ -968,7 +976,7 @@ final class SplashProcess: ObservableObject {
     do {
       remaining = try listenerPids(port: config.port)
     } catch {
-      blocked(Self.noAnswerPort(config.port, oldServerStopped: true))
+      blocked(Self.noAnswerPort(config.port, note: note))
       return
     }
     if !remaining.isEmpty {
@@ -981,7 +989,7 @@ final class SplashProcess: ObservableObject {
     // are actually in so the menu and dot do not read "stopped" during a
     // restart that is in fact still running.
     if case .failed = state {} else { state = .restarting }
-    _ = start()
+    _ = start(note: note)
   }
 
   /// Wipe the SSD tier's on-disk tree. `nonisolated` on purpose: unlinking a

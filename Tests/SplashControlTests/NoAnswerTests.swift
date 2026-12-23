@@ -156,6 +156,47 @@ struct NoAnswerTests {
     #expect(blockedMessages.first == Self.portMessage(Self.testPort))
   }
 
+  /// The port check stops answering in the middle of a restart: at its nth
+  /// call. The message must say what was really done by then.
+  @MainActor
+  @Test(
+    "restart blocked half-way says whether the old server was stopped",
+    arguments: [(true, 2), (true, 4), (false, 2), (false, 3), (false, 5)])
+  func restartBlockedHalfWayTellsTheTruth(ownsServer: Bool, hangAt: Int) async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let answer = try writeTool(dir, "answer-tool", "#!/bin/sh\nexit 1\n")
+    let calls = dir.appendingPathComponent("calls").path
+    let lsof = try writeTool(
+      dir, "lsof-tool",
+      "#!/bin/sh\necho x >> '\(calls)'\n[ $(wc -l < '\(calls)') -ge \(hangAt) ] && exec sleep 30\nexit 1\n")
+
+    var cfg = SplashConfig()
+    cfg.port = Self.testPort
+    let process = SplashProcess(config: cfg)
+    process.splashBinaryForTesting = answer
+    process.lsofPathForTesting = lsof
+    process.probeTimeoutForTesting = 1
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    child.arguments = ["30"]
+    if ownsServer {
+      try child.run()
+      process.setOwnedProcessForTesting(child)
+    }
+    defer { if ownsServer, child.isRunning { child.terminate() } }
+    var blockedMessages: [String] = []
+    process.onBlocked = { blockedMessages.append($0) }
+
+    await process.hardRestart()
+
+    let note = ownsServer ? "The old server was stopped. " : ""
+    #expect(
+      blockedMessages == [
+        "Server not started. macOS did not answer whether port \(Self.testPort) is free. \(note)Please try again."
+      ])
+  }
+
   /// Criterion 4: a quit with no answer — `stopForQuit` returns false, the
   /// state and the console are unchanged (no "(stopped)" line over a
   /// possibly live server), and onBlocked stays silent here: the "Try
