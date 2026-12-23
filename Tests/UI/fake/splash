@@ -27,6 +27,7 @@ if len(sys.argv) < 2 or sys.argv[1] != "serve":
 # Lets a UI flow test a server that cannot start.
 start_mode = Path.home() / ".fake-splash-start"
 if start_mode.exists() and start_mode.read_text().strip() == "fail":
+    start_mode.with_suffix(".refused").touch()  # proof that a start was tried
     raise SystemExit("error: fake start failure")
 
 args = sys.argv[2:]

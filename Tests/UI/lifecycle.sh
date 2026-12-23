@@ -82,6 +82,7 @@ press Stop
 must 15 "server stopped" server_gone
 echo fail >"$START_MODE"
 press Start
+must 10 "the failing server was really started" test -e "$START_MODE.refused"
 sleep 4
 must 10 "Live offers Start after a failed start" shows_button Start
 echo ok >"$START_MODE"

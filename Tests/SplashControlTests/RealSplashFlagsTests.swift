@@ -78,7 +78,17 @@ private func verdict(args: [String]) async -> Verdict {
     Issue.record("verdict: args carry no --model value; refusing to run")
     return Verdict()
   }
-  #expect(args[modelIndex + 1] == RealSplash.model, "only the fake model may be launched")
+  guard args[modelIndex + 1] == RealSplash.model else {
+    Issue.record("verdict: only the fake model may be launched; refusing to run")
+    return Verdict()
+  }
+  // splash records every start under ~/Library/Application Support/Splash, and
+  // no option moves that; a temporary home keeps the user's folder untouched.
+  guard let home = try? makeTempDir("home") else {
+    Issue.record("verdict: no temporary home; refusing to run")
+    return Verdict()
+  }
+  defer { try? FileManager.default.removeItem(atPath: home) }
 
   let task = Process()
   task.executableURL = URL(fileURLWithPath: binary)
@@ -92,6 +102,7 @@ private func verdict(args: [String]) async -> Verdict {
   env["PATH"] =
     "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     + (inherited.isEmpty ? "" : ":\(inherited)")
+  env["HOME"] = home
   task.environment = env
 
   let outPipe = Pipe()
