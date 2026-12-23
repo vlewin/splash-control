@@ -229,7 +229,7 @@ else
 fi
 
 step "assert Live tab shows the model"
-if ensure_selected Live; then
+if ensure_selected main.tab.live; then
   if live_shows "$NEW_MODEL"; then
     pass "Live tab shows '${NEW_MODEL##*/}'"
   else
@@ -265,7 +265,7 @@ if [ "$FINAL_MODEL" = "$ORIG_MODEL" ]; then
 else
   fail "config model not restored ($FINAL_MODEL)"
 fi
-if ensure_selected Live; then
+if ensure_selected main.tab.live; then
   if live_shows "$ORIG_MODEL"; then
     pass "Live tab shows '${ORIG_MODEL##*/}' again"
   else

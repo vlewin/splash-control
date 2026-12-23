@@ -94,7 +94,7 @@ else
   fail "(b) box edges off the Memory budget bar (x $BOX_X vs $CARD_X, w $BOX_W vs $CARD_W)"
 fi
 # (c) verdict word present (the combined box text)
-if grep -qE 'fits in RAM|spills|overflow|unknown until first start' <<<"$BOX_TEXT"; then
+if grep -qE 'fits in RAM|spill|overflow|unknown until first start' <<<"$BOX_TEXT"; then
   pass "(c) verdict text carries verdict word: '$BOX_TEXT'"
 else
   fail "(c) no verdict word in box text: '$BOX_TEXT'"
@@ -102,7 +102,11 @@ fi
 
 # --- 5. Evidence ------------------------------------------------------------
 step "evidence: window shot + verdict-area crop"
-if timeout "$SHOT_TO" peekaboo see --mode window --window-id "$WIN_ID" --no-elements \
+if [ "${UI_REAL_CLICKS:-0}" = 1 ]; then
+  # In the VM the first capture opens macOS's screen-recording prompt, which
+  # covers the app and swallows the clicks of the flows that follow.
+  echo "  no shot in the VM"
+elif timeout "$SHOT_TO" peekaboo see --mode window --window-id "$WIN_ID" --no-elements \
     --no-remote --path "$OUT_SHOT" --app "$APP" >/dev/null 2>&1 && [ -s "$OUT_SHOT" ]; then
   echo "  window shot: $OUT_SHOT"
 else

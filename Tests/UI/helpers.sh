@@ -123,30 +123,16 @@ click() {
 # Menu items and dialog buttons are system elements without identifiers and
 # stay looked up by text.
 
-# elem_id <identifier> — the opaque peekaboo .id of the first element
-# carrying this accessibility identifier; "" when absent.
-elem_id() {
+has_id() { # <identifier> — is a control with this identifier in the tree?
   # shellcheck disable=SC2016 # the filter is jq source; $id is passed via --arg
-  jqe --arg id "$1" '[.data.ui_elements[] | select((.identifier // "") == $id)] | .[0].id // empty'
+  jqe -e --arg id "$1" 'any(.data.ui_elements[]; .identifier == $id)' >/dev/null
 }
 
-# click_elem <opaque-id> — click one element by its peekaboo .id; needs a
-# fresh tree ($SNAP). The exit code is ignored on purpose, like click: a
-# click can report INTERACTION_FAILED although it landed. UI_REAL_CLICKS=1
-# moves the real mouse, for a VM nobody is using.
-click_elem() {
-  local opts=()
-  [ "${UI_REAL_CLICKS:-0}" = 1 ] && opts=(--no-remote --foreground --input-strategy synthOnly)
-  timeout "$STEP_TO" peekaboo click --on "$1" --app "$APP" --snapshot "$SNAP" ${opts[@]+"${opts[@]}"} >/dev/null 2>&1 || true
-}
-
-# click_id <identifier> — click the element with this accessibility
-# identifier. Needs a fresh tree.
+# click_id <identifier> — needs a fresh tree. Peekaboo's query matches the
+# identifier too.
 click_id() {
-  local elid
-  elid=$(elem_id "$1")
-  [ -n "$elid" ] || { fail "no element with identifier '$1' in tree"; return 1; }
-  click_elem "$elid"
+  has_id "$1" || { fail "no element with identifier '$1' in tree"; return 1; }
+  click "$1"
 }
 
 refresh() { # tree reads fail transiently while the app is busy; retry
