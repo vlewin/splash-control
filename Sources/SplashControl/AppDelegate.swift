@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Coding benchmark (Harbor): independent state machine + persisted history.
   private let codingBench = CodingBenchEngine()
   private var tray: TrayController!
+  private var iconObservation: NSKeyValueObservation?
 
   private let navigation = DashboardNavigation()
   private var dashboardWindow: NSWindow?
@@ -39,16 +40,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var lastAutoPurge: Date?
   private var pressureWarningSince: Date?
 
+  static func appIconName(dark: Bool) -> String { dark ? "AppIcon" : "AppIcon-light" }
+
+  private static func applyAppIcon() {
+    let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    guard let path = Bundle.main.path(forResource: appIconName(dark: dark), ofType: "png"),
+      let icon = NSImage(contentsOfFile: path)
+    else { return }
+    NSApp.applicationIconImage = icon
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
     // Creates the log file; logs launch for diagnosis.
     SplashLog.shared.log(
       "app_launch version=\(SplashLog.version) pid=\(ProcessInfo.processInfo.processIdentifier)")
 
-    if let iconPath = Bundle.main.path(forResource: "AppIcon", ofType: "png")
-      ?? Bundle.main.path(forResource: "AppIcon", ofType: "icns"),
-      let iconImg = NSImage(contentsOfFile: iconPath)
-    {
-      NSApp.applicationIconImage = iconImg
+    // Bright icon in light mode, navy in dark mode. A theme picked in Settings
+    // wins, because it sets the app's appearance. Closed, the app shows navy.
+    iconObservation = NSApp.observe(\.effectiveAppearance, options: .initial) { _, _ in
+      Task { @MainActor in Self.applyAppIcon() }
     }
 
     // Enforce single instance: multiple copies create duplicate tray icons,
