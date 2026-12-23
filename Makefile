@@ -98,7 +98,7 @@ ui-test: ## run the read-only UI flows (verify-verdict; needs peekaboo + jq + ti
 ui-fake-test: ## test the fake splash CLI and local HTTP status server
 	bash Tests/UI/fake-splash-test.sh
 
-ui-vm-test: app ## switch the model with real clicks in a throwaway macOS VM (needs tart)
+ui-vm-test: app ## click through model switch, stop, start, crash and quit in a throwaway macOS VM (needs tart)
 	bash Tests/UI/vm.sh
 
 snap-view: ## offscreen render of one view case (SNAP=select-widths)

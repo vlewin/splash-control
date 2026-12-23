@@ -244,18 +244,14 @@ enum ModelCatalog {
     if let known = verdicts.withLock({ $0[key] }) { return known }
     // No engine found: list the candidate rather than hiding it. `splash serve`
     // refuses an unsupported architecture itself, and the console shows why.
-    guard let engine = engineBinary else { return true }
-    let task = Process()
-    task.executableURL = engine
-    task.arguments = ["model-check", "mlx-affine", "none", config.path]
-    let out = Pipe()
-    task.standardOutput = out
-    task.standardError = FileHandle.nullDevice
-    do { try task.run() } catch { return true }
-    task.waitUntilExit()
-    // model-check prints {"family":"…"} when the architecture is one the
-    // engine loads, and nothing on stdout when it refuses.
-    let report = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    // A launch failure keeps that verdict and is not cached. model-check
+    // prints {"family":"…"} when the architecture is one the engine loads,
+    // and nothing on stdout when it refuses.
+    guard let engine = engineBinary,
+      let report =
+        try? ToolRunner.run(engine.path, ["model-check", "mlx-affine", "none", config.path])?
+        .output
+    else { return true }
     let ok = report.contains("\"family\"")
     verdicts.withLock { $0[key] = ok }
     return ok

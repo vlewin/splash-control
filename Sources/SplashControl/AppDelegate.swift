@@ -74,6 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     modelStats.load()  // long-term per-model history survives restarts
 
     process = SplashProcess(config: config.config)
+    // A probe that gets no answer ends the operation inside SplashProcess;
+    // tell the user what happened, once.
+    process.onBlocked = { [weak self] message in
+      self?.showBlocked(message)
+    }
     bench = BenchmarkEngine(config: config, process: process, stats: stats, history: modelStats)
 
     // The bench Adapter pick is a temporary server override (run-only). Once
@@ -314,7 +319,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A restarted or quit app must not leave an orphaned harbor job: the
         // next instance would spawn a second run alongside it.
         if stoppingBench { await codingBench.stopForQuit() }
-        if stoppingServer { await process.stopForQuit() }
+        if stoppingServer {
+          // No answer from the port check: never terminate over a possibly
+          // live server. Try again, or let the user quit anyway.
+          while !(await process.stopForQuit()) {
+            if Self.skipQuitConfirmation {
+              SplashLog.shared.log("quit_no_answer port=\(config.config.port) (scripted)")
+              break
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "The server may still be running."
+            alert.informativeText =
+              "macOS did not answer which program uses port \(config.config.port)."
+            alert.addButton(withTitle: "Try Again")
+            alert.addButton(withTitle: "Quit Anyway")
+            if alert.runModal() == .alertSecondButtonReturn { break }
+          }
+        }
         NSApp.reply(toApplicationShouldTerminate: true)
       }
       return .terminateLater
@@ -353,6 +375,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     alert.addButton(withTitle: "Stop Server & Quit")
     alert.addButton(withTitle: "Keep Running")
     keepServerOnQuit = alert.runModal() == .alertSecondButtonReturn
+  }
+
+  /// One alert for a no-answer block: title = first sentence, text = rest,
+  /// OK. Skipped while another modal is up, so two blocks never stack.
+  private func showBlocked(_ message: String) {
+    guard NSApp.modalWindow == nil else { return }
+    NSApp.activate(ignoringOtherApps: true)
+    let alert = NSAlert()
+    if let dot = message.firstIndex(of: ".") {
+      alert.messageText = String(message[...dot])
+      alert.informativeText =
+        String(message[message.index(after: dot)...]).trimmingCharacters(in: .whitespaces)
+    } else {
+      alert.messageText = message
+    }
+    alert.addButton(withTitle: "OK")
+    alert.runModal()
   }
 
   /// Menu-driven quit; all sources funnel through `applicationShouldTerminate`.

@@ -60,22 +60,10 @@ enum PowerMode {
   /// Exposed (not private) so check_core.sh can pin "the cache passes the
   /// live `pmset -g` answer through" without duplicating the parse.
   static func probe() -> Int? {
-    let task = Process()
-    task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-    task.arguments = ["-g"]
-    let pipe = Pipe()
-    task.standardOutput = pipe
-    task.standardError = FileHandle.nullDevice
-    do {
-      try task.run()
-    } catch {
-      return nil
-    }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    task.waitUntilExit()
-    guard task.terminationStatus == 0 else { return nil }
-    let text = String(data: data, encoding: .utf8) ?? ""
-    for line in text.split(separator: "\n") {
+    guard let result = try? ToolRunner.run("/usr/bin/pmset", ["-g"], timeout: 10),
+      result.status == 0
+    else { return nil }
+    for line in result.output.split(separator: "\n") {
       let parts = line.split(separator: " ").filter { !$0.isEmpty }
       if parts.count == 2, parts[0] == "powermode", let value = Int(parts[1]) {
         return value

@@ -34,3 +34,4 @@ open "$HERE/../../dist/Splash.app"
 sleep 2
 
 UI_REAL_CLICKS=1 bash "$HERE/switch-model.sh" --to "Beta · Q4" --allow-server-restart
+UI_REAL_CLICKS=1 bash "$HERE/lifecycle.sh"

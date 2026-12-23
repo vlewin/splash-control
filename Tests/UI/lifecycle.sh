@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# lifecycle.sh — stop, start, crash, failed start, quit and take-over, clicked in
+# the real app against fake/splash. It kills servers and quits the app, so it
+# runs only inside a VM: `make ui-vm-test`.
+# shellcheck disable=SC2329 # the conditions below are called through `must`
+set -uo pipefail
+
+[ "$(sysctl -n kern.hv_vmm_present)" = 1 ] || { echo "FAIL: only for a VM"; exit 2; }
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=helpers.sh
+# shellcheck disable=SC1091 # helpers.sh is resolved relative to this script at runtime
+. "$HERE/helpers.sh"
+BUNDLE="$HERE/../../dist/Splash.app"
+START_MODE="$HOME/.fake-splash-start"   # fake/splash refuses to start on "fail"
+
+app_pid() { pgrep -f "$APP_PAT" | head -1; }
+app_runs() { [ -n "$(app_pid)" ]; }
+app_gone() { [ -z "$(app_pid)" ]; }
+server_gone() { [ -z "$(server_pid)" ]; }
+server_ready() { server_status | jq -e .ready >/dev/null 2>&1; }
+dialog_open() { [ "$(dialog_count)" = 1 ]; }
+shows_button() {
+  refresh || return 1
+  # shellcheck disable=SC2016 # the filter is jq source; $l is passed via --arg
+  jqe -e --arg l "$1" 'any(.data.ui_elements[]; .ax_role=="AXButton" and .label==$l)' >/dev/null
+}
+
+finish() {
+  echo "=== lifecycle result: $NPASS pass, $NFAIL fail in $(el) ==="
+  [ "$NFAIL" -eq 0 ]
+  exit
+}
+
+# must <seconds> <what> <command…> — poll until the command succeeds. Every step
+# needs the one before it, so the first failure ends the run.
+must() {
+  local end=$((SECONDS+$1)) what=$2; shift 2
+  until "$@"; do
+    [ "$SECONDS" -lt "$end" ] || { fail "$what"; finish; }
+    sleep 1
+  done
+  pass "$what"
+}
+same() { # <what> <expected> <actual>
+  if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; finish; fi
+}
+
+press() { must 10 "Live offers $1" shows_button "$1"; click "$1"; }
+
+quit_with() { # <dialog button>
+  local _
+  timeout "$STEP_TO" peekaboo app quit --app "$APP" --no-remote >/dev/null 2>&1 &
+  must 10 "quit asks what to do with the server" dialog_open
+  for _ in 1 2 3; do
+    dialog_press "$1"; sleep 1
+    dialog_open || break
+  done
+  must 15 "app quit after '$1'" app_gone
+}
+
+step "preflight"
+must 20 "server ready at start" server_ready
+ensure_selected Live || finish
+
+step "Stop and Start"
+APP_PID=$(app_pid)
+press Stop
+must 15 "Stop ends the server" server_gone
+press Start
+must 20 "Start brings the server back" server_ready
+must 10 "Live offers Stop again" shows_button Stop
+
+step "server crash"
+kill -9 "$(server_pid)"
+press Start
+same "app survived the crash" "$APP_PID" "$(app_pid)"
+must 20 "server starts again after a crash" server_ready
+
+step "server that cannot start"
+press Stop
+must 15 "server stopped" server_gone
+echo fail >"$START_MODE"
+press Start
+must 10 "the failing server was really started" test -e "$START_MODE.refused"
+sleep 4
+must 10 "Live offers Start after a failed start" shows_button Start
+echo ok >"$START_MODE"
+press Start
+must 20 "server starts once the cause is gone" server_ready
+must 10 "Live offers Stop again" shows_button Stop
+
+step "start that gets no answer"
+press Stop
+must 15 "server stopped" server_gone
+echo hang >"$START_MODE"
+press Start
+# The app's --help probe has a 10 s limit; the dialog must appear within 15 s.
+must 15 "the blocked start shows its dialog" dialog_open
+dialog_press OK
+sleep 1
+must 10 "no server runs after the blocked start" server_gone
+echo ok >"$START_MODE"
+press Start
+must 20 "server starts once the hang is over" server_ready
+must 10 "Live offers Stop again" shows_button Stop
+
+step "quit and keep the server"
+SRV_PID=$(server_pid)
+quit_with "Keep Running"
+sleep 3
+same "server survived the quit" "$SRV_PID" "$(server_pid)"
+
+step "open the app while the server runs"
+open "$BUNDLE"
+must 15 "app is running" app_runs
+sleep 2
+open "$BUNDLE"   # the second open brings up the window
+must 10 "Live offers Stop" shows_button Stop
+sleep 3
+same "running server was taken over" "$SRV_PID" "$(server_pid)"
+same "only one server" 1 "$(pgrep -f 'fake/splash serve' | wc -l | tr -d ' ')"
+
+step "quit and stop the server"
+quit_with "Stop Server & Quit"
+must 15 "server stopped with the app" server_gone
+same "no server left behind" "" "$(pgrep -f 'fake/splash serve')"
+
+finish

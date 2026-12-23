@@ -306,38 +306,22 @@ final class CodingBenchEngine: ObservableObject {
 
   func refreshPreflight(port: Int, hasKey: Bool) async {
     let checks = await Task.detached {
-      // docker info: exit status only, output to null.
-      let dockerProcess = Process()
-      dockerProcess.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-      dockerProcess.arguments = ["docker", "info"]
-      dockerProcess.environment = CodingBenchEngine.toolEnvironment()
-      dockerProcess.standardOutput = FileHandle.nullDevice
-      dockerProcess.standardError = FileHandle.nullDevice
-      var dockerUp = false
-      do {
-        try dockerProcess.run()
-        dockerProcess.waitUntilExit()
-        dockerUp = dockerProcess.terminationStatus == 0
-      } catch {}
+      // docker info: exit status only, output discarded.
+      let dockerUp =
+        (try? ToolRunner.run(
+          "/usr/bin/env", ["docker", "info"],
+          environment: CodingBenchEngine.toolEnvironment(), timeout: 10
+        ))?.status == 0
 
       // harbor --version: trimmed stdout when it exits 0 and output is non-empty.
-      let versionProcess = Process()
-      versionProcess.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-      versionProcess.arguments = ["harbor", "--version"]
-      versionProcess.environment = CodingBenchEngine.toolEnvironment()
-      versionProcess.standardError = FileHandle.nullDevice
-      let pipe = Pipe()
-      versionProcess.standardOutput = pipe
-      do { try versionProcess.run() } catch { pipe.fileHandleForReading.closeFile() }
-      let versionData = pipe.fileHandleForReading.readDataToEndOfFile()
-      versionProcess.waitUntilExit()
       var version: String?
-      if versionProcess.terminationStatus == 0,
-        let text = String(data: versionData, encoding: .utf8)?
-          .trimmingCharacters(in: .whitespacesAndNewlines),
-        !text.isEmpty
+      if let result = try? ToolRunner.run(
+        "/usr/bin/env", ["harbor", "--version"],
+        environment: CodingBenchEngine.toolEnvironment(), timeout: 10
+      ),
+        result.status == 0, !result.output.isEmpty
       {
-        version = text
+        version = result.output
       }
 
       let endpointUp = await SplashClient().health(port: port)

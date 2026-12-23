@@ -19,10 +19,21 @@ if sys.argv[1:] == ["--version"]:
     print("Splash 1.9.1")
     raise SystemExit(0)
 if sys.argv[1:] == ["serve", "--help"]:
+    # "hang" in ~/.fake-splash-start: the help probe never answers, so a
+    # start blocked on it must show the dialog instead of freezing.
+    mode_file = Path.home() / ".fake-splash-start"
+    if mode_file.exists() and mode_file.read_text().strip() == "hang":
+        time.sleep(60)
     print((FIXTURE / "serve_help_1_9_1.txt").read_text(), end="")
     raise SystemExit(0)
 if len(sys.argv) < 2 or sys.argv[1] != "serve":
     raise SystemExit("usage: splash serve [flags]")
+
+# Lets a UI flow test a server that cannot start.
+start_mode = Path.home() / ".fake-splash-start"
+if start_mode.exists() and start_mode.read_text().strip() == "fail":
+    start_mode.with_suffix(".refused").touch()  # proof that a start was tried
+    raise SystemExit("error: fake start failure")
 
 args = sys.argv[2:]
 

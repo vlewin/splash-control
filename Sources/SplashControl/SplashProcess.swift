@@ -54,6 +54,11 @@ final class SplashProcess: ObservableObject {
   /// Tailing console lines ("Loading · …", "Ready · …", "Error · …").
   @Published private(set) var console: [String] = []
 
+  /// Set by AppDelegate: called once with the user-facing message when a
+  /// probe gets no answer and the operation ends. "No answer" is never
+  /// guessed around — it is not "port free" and not "no flags".
+  var onBlocked: ((String) -> Void)?
+
   /// The command line of the adopted server, from
   /// `sysctl KERN_PROCARGS2` (exact argv; `ps` only as fallback). Recorded on
   /// adoption because "what is actually running" is otherwise invisible: the
@@ -172,37 +177,58 @@ final class SplashProcess: ObservableObject {
   /// without spawning a server.
   func enterStateForTesting(_ newState: State) { state = newState }
 
+  /// Testing seam: register a live child as ours, so `start()`'s stop and the
+  /// restart paths are assertable without `SPLASH_CONTROL_NO_SPAWN` allowing
+  /// a real spawn.
+  func setOwnedProcessForTesting(_ proc: Process?) { process = proc }
+
+  /// Testing seams for the synchronous probes; nil means the production
+  /// value. Instance values, so tests running in parallel cannot see each
+  /// other's. Set only by tests, before the call under test.
+  var lsofPathForTesting: String?
+  var splashBinaryForTesting: String?
+  var probeTimeoutForTesting: TimeInterval?
+
+  /// The probe limit: 10 s per check (the owner's decision). A check that
+  /// gets no answer within it throws, never guesses.
+  private var probeLimit: TimeInterval { probeTimeoutForTesting ?? 10 }
+
   /// Runs `<binary> --version` off the main thread; publishes the parsed version.
   func refreshSplashVersion() {
     let binary = resolveBinary()
     let args: [String] = binary == "/usr/bin/env" ? ["splash", "--version"] : ["--version"]
     Task.detached {
-      let version = Self.capture(binary: binary, args: args).flatMap(Self.parseVersion)
+      let version = Self.capture(binary: binary, args: args, timeout: 10).flatMap(Self.parseVersion)
+      guard let version else { return }  // No answer: keep the version already shown.
       await MainActor.run { self.splashVersion = version }
     }
   }
 
   /// Synchronous subprocess capture with the launcher's PATH resolved, so the
   /// `splash` launcher can find its Python runtime from a launchd-spawned GUI.
-  nonisolated static func capture(binary: String, args: [String]) -> String? {
-    let task = Process()
-    task.executableURL = URL(fileURLWithPath: binary)
-    task.arguments = args
+  /// Nil when the program cannot launch, ends without output, or — only with
+  /// a `timeout` — gets no answer; callers that must tell "no answer" from
+  /// "no output" use `captureThrowing`.
+  nonisolated static func capture(
+    binary: String, args: [String], timeout: TimeInterval? = nil
+  ) -> String? {
+    try? captureThrowing(binary: binary, args: args, timeout: timeout)
+  }
+
+  /// `capture`, but a program that does not end within `timeout` throws
+  /// `ToolRunner.NoAnswer`: no answer is not a verdict, and the start path
+  /// must not read it as "no flags" or "port free".
+  nonisolated static func captureThrowing(
+    binary: String, args: [String], timeout: TimeInterval? = nil
+  ) throws -> String? {
     var env = ProcessInfo.processInfo.environment
     let inherited = env["PATH"] ?? ""
     env["PATH"] =
       "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
       + (inherited.isEmpty ? "" : ":\(inherited)")
-    task.environment = env
-    let pipe = Pipe()
-    task.standardOutput = pipe
-    task.standardError = FileHandle.nullDevice
-    do { try task.run() } catch { return nil }
-    task.waitUntilExit()
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    let output = String(data: data, encoding: .utf8)?
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    return (output?.isEmpty ?? true) ? nil : output
+    guard let result = try ToolRunner.run(binary, args, environment: env, timeout: timeout)
+    else { return nil }
+    return result.output.isEmpty ? nil : result.output
   }
 
   /// "Splash 1.2.0" → "1.2.0", or the whole trimmed output as fallback.
@@ -243,12 +269,14 @@ final class SplashProcess: ObservableObject {
   ]
 
   /// Fills `serveFlags` from the binary about to be exec'd. Runs once per spawn
-  /// and blocks for the length of one `--help` (~100 ms), which is inside the
-  /// cost `start()` already pays: it calls `stop()`, which waits on a process.
-  private func probeServeFlags(binary: String) {
+  /// and blocks for the length of one `--help` (at most `probeLimit`), which
+  /// is inside the cost `start()` already pays: it calls `stop()`, which waits
+  /// on a process. A `--help` that gets no answer throws before anything is
+  /// assigned: the known flags and both booleans stay untouched.
+  private func probeServeFlags(binary: String) throws {
     let args: [String] =
       binary == "/usr/bin/env" ? ["splash", "serve", "--help"] : ["serve", "--help"]
-    let help = Self.capture(binary: binary, args: args)
+    let help = try Self.captureThrowing(binary: binary, args: args, timeout: probeLimit)
     serveFlags = help.map(Self.longFlags) ?? []
     serveSupportsNVFP4 = help?.contains("nvfp4") ?? false
     serveSupportsStrictThinkingModes = help?.contains("auto|on|off") ?? false
@@ -508,23 +536,63 @@ final class SplashProcess: ObservableObject {
     return linkLocal
   }
 
+  // The no-answer messages: the operation ends, the user is told, nothing is
+  // guessed ("no answer" is not "port free", not "no flags").
+  private static func noAnswerPort(_ port: Int, note: String = "Nothing was changed. ") -> String {
+    "Server not started. macOS did not answer whether port \(port) is free. \(note)Please try again."
+  }
+
+  private static let oldServerStopped = "The old server was stopped. "
+
+  private static let noAnswerHelp =
+    "Server not started. splash did not answer within 10 seconds. Try again, or check your splash installation."
+
+  /// A probe that got no answer ends the operation here: the failure is
+  /// shown, the user is told once, and the message goes back to the caller.
   @discardableResult
-  func start() -> String? {
+  private func blocked(_ message: String) -> String {
+    state = .failed(message)
+    SplashLog.shared.log("blocked reason=no_answer port=\(config.port)")
+    onBlocked?(message)
+    return message
+  }
+
+  @discardableResult
+  func start() -> String? { start(note: "Nothing was changed. ") }
+
+  /// `note`: what the caller already did, for the message of a blocked start.
+  private func start(note: String) -> String? {
+    // Resolve the capability set synchronously at the top of every start path,
+    // before anything is stopped: a `--help` that gets no answer must end the
+    // start with the user told, not with the old server stopped and nothing
+    // replacing it. Doing it at launch time raced `autoStart` and silently
+    // dropped the gated flags on the first spawn after a boot, and an adopted
+    // server never reaches the spawn below at all.
+    let binary = splashBinaryForTesting ?? resolveBinary()
+    do {
+      try probeServeFlags(binary: binary)
+    } catch {
+      return blocked(Self.noAnswerHelp)
+    }
+    SplashLog.shared.log(
+      "serve_flags_probe n=\(serveFlags.count) gated=\(gatedFlags(binary).joined(separator: ","))")
     // Only stop a process we already own; when stopped, adopt a live listener
-    // below instead of killing a server that is already running.
-    if process != nil {
+    // below instead of killing a server that is already running. The port
+    // check stays *after* this stop: run first, it would adopt the app's own
+    // still-running process and start nothing.
+    let ownsServer = process != nil
+    if ownsServer {
       stop()
     }
     console = []
-    // Resolve the capability set synchronously at the top of every start path,
-    // including adopt-only restarts: doing it at launch time raced `autoStart`
-    // and silently dropped the gated flags on the first spawn after a boot,
-    // and an adopted server never reaches the spawn below at all.
-    let binary = resolveBinary()
-    probeServeFlags(binary: binary)
-    SplashLog.shared.log(
-      "serve_flags_probe n=\(serveFlags.count) gated=\(gatedFlags(binary).joined(separator: ","))")
-    if let listeners = Self.listenerPids(port: config.port), !listeners.isEmpty {
+    let listeners: [pid_t]
+    do {
+      listeners = try listenerPids(port: config.port)
+    } catch {
+      return blocked(
+        Self.noAnswerPort(config.port, note: ownsServer ? Self.oldServerStopped : note))
+    }
+    if !listeners.isEmpty {
       SplashLog.shared.log("adopt_listener port=\(config.port) pids=\(listeners)")
       recordAdoption(pids: listeners)
       state = .running
@@ -624,8 +692,9 @@ final class SplashProcess: ObservableObject {
       state = .stopped
       appendConsole(["(stopped)"])
     } else if isPortListening(port: config.port) {
-      stopListener()
-      appendConsole(["(stopped)"])
+      if stopListener() {
+        appendConsole(["(stopped)"])
+      }
     }
   }
 
@@ -666,31 +735,61 @@ final class SplashProcess: ObservableObject {
   /// Fire-and-forget on purpose: its callers (the tray stop, the quit flow)
   /// never spawn afterwards, so nothing can race the shutdown it starts.
   /// Restarts use `terminateAndWait(pids:)` before spawning.
-  func stopListener() {
-    if let pids = Self.listenerPids(port: config.port), !pids.isEmpty {
+  ///
+  /// Returns false when the port check gets no answer: nothing was stopped,
+  /// the state is untouched and the user is told to try again — never a
+  /// "(stopped)" line over a possibly live server.
+  @discardableResult
+  func stopListener() -> Bool {
+    let pids: [pid_t]
+    do {
+      pids = try listenerPids(port: config.port)
+    } catch {
+      SplashLog.shared.log("stop_listener no_answer port=\(config.port)")
+      onBlocked?(
+        "Server not stopped. macOS did not answer which program uses port \(config.port). Please try again."
+      )
+      return false
+    }
+    if !pids.isEmpty {
       SplashLog.shared.log("stop_listener pids=\(pids) port=\(config.port)")
       for pid in pids { kill(pid, SIGTERM) }
     } else {
       SplashLog.shared.log("stop_listener pids=none port=\(config.port) (no listener found)")
     }
     state = .stopped
+    return true
   }
 
   /// Quit path: stop everything and WAIT for exit. SIGTERM, then SIGKILL
   /// after `terminate`'s grace. Unlike `stop()`/`stopListener()`, this is
   /// async and returns only once the server is gone.
-  func stopForQuit() async {
+  ///
+  /// Returns false when the port check gets no answer: nothing was stopped
+  /// and the state is untouched — the caller must not terminate over a
+  /// possibly live server (AppDelegate asks again, or lets the user quit
+  /// anyway). A server the app started itself is stopped without that check.
+  func stopForQuit() async -> Bool {
     if let proc = process, proc.isRunning {
       let pid = proc.processIdentifier
       process = nil
       proc.terminate()  // SIGTERM; splash flushes
       await Self.waitForChildExit(pid)  // bounded wait + reap; SIGKILL only past grace
-    } else {
-      let pids = (Self.listenerPids(port: config.port) ?? []).filter { Self.isSplashProcess($0) }
-      for pid in pids { await Self.terminate(pid: pid) }  // SIGTERM + SIGKILL fallback
+      state = .stopped
+      appendConsole(["(stopped)"])
+      return true
     }
+    let splashPids: [pid_t]
+    do {
+      splashPids = try listenerPids(port: config.port).filter { Self.isSplashProcess($0) }
+    } catch {
+      SplashLog.shared.log("stop_for_quit no_answer port=\(config.port)")
+      return false
+    }
+    for pid in splashPids { await Self.terminate(pid: pid) }  // SIGTERM + SIGKILL fallback
     state = .stopped
     appendConsole(["(stopped)"])
+    return true
   }
 
   /// Startup reconciliation: adopt an existing listener or spawn when
@@ -761,6 +860,24 @@ final class SplashProcess: ObservableObject {
     await enqueueRestart(serving: serving, wipeCache: false, force: force)
   }
 
+  /// The two probes a restart depends on, run before anything changes. Nil
+  /// when both answer; otherwise the no-answer message of the one that did
+  /// not. State is untouched by design: only `performRestart` sets
+  /// `.restarting`, and this gates it.
+  private func restartPreflight() -> String? {
+    do {
+      try probeServeFlags(binary: splashBinaryForTesting ?? resolveBinary())
+    } catch {
+      return Self.noAnswerHelp
+    }
+    do {
+      _ = try listenerPids(port: config.port)
+    } catch {
+      return Self.noAnswerPort(config.port)
+    }
+    return nil
+  }
+
   /// Queues one restart behind every restart already in flight, and lets later
   /// callers queue behind this one. The tail is assigned before the first
   /// suspension, so no second call can slip between two queued restarts.
@@ -784,6 +901,16 @@ final class SplashProcess: ObservableObject {
         SplashLog.shared.log(
           "hard_restart_model_change serving=\(serving) configured=\(configured)")
       }
+      // Both probes once, before the wipe and before anything is stopped: a
+      // no-answer here must leave the old server, the cache and the state
+      // exactly as they are — the restart simply does not happen, and the
+      // user is told. One attempt never calls `onBlocked` twice: every gate
+      // below returns right after it.
+      if let message = restartPreflight() {
+        SplashLog.shared.log("restart_blocked reason=no_answer port=\(config.port)")
+        onBlocked?(message)
+        return
+      }
       if wipeCache {
         let cacheDir = config.cacheDir
         await Task.detached { Self.wipeDiskCache(cacheDir: cacheDir) }.value
@@ -800,17 +927,32 @@ final class SplashProcess: ObservableObject {
     startTimestamp = Date()
     readyTimestamp = nil
     SplashLog.shared.log("hard_restart_begin")
+    // Empty until a server was stopped: the cache may be wiped already.
+    var note = ""
     if let proc = process, proc.isRunning {
       SplashLog.shared.log("hard_reset mode=launched pid=\(proc.processIdentifier)")
       let pid = proc.processIdentifier
       process = nil
       await Self.terminate(pid: pid)
-    } else if let pids = Self.listenerPids(port: config.port), !pids.isEmpty {
-      SplashLog.shared.log("hard_reset mode=listener pids=\(pids) port=\(config.port)")
-      await Self.terminateAndWait(pids: pids)
+      note = Self.oldServerStopped
     } else {
-      SplashLog.shared.log(
-        "hard_reset mode=listener pids=none port=\(config.port) (no listener; plain restart)")
+      let pids: [pid_t]
+      do {
+        pids = try listenerPids(port: config.port)
+      } catch {
+        // No answer: end the restart here, without start() — never stop
+        // nothing and spawn a second server over a possibly live one.
+        blocked(Self.noAnswerPort(config.port, note: note))
+        return
+      }
+      if !pids.isEmpty {
+        SplashLog.shared.log("hard_reset mode=listener pids=\(pids) port=\(config.port)")
+        await Self.terminateAndWait(pids: pids)
+        note = Self.oldServerStopped
+      } else {
+        SplashLog.shared.log(
+          "hard_reset mode=listener pids=none port=\(config.port) (no listener; plain restart)")
+      }
     }
     // kill(2) is async: give the kernel a moment to release the LISTEN
     // socket so the immediate start() port check doesn't re-trip.
@@ -818,12 +960,28 @@ final class SplashProcess: ObservableObject {
     // from a main-actor method re-enters event delivery, so menu clicks and
     // timers kept firing while the app sat in this half-finished state.
     var waited = 0.0
-    while let pids = Self.listenerPids(port: config.port), !pids.isEmpty, waited < 3.0 {
+    while waited < 3.0 {
+      let pids: [pid_t]
+      do {
+        pids = try listenerPids(port: config.port)
+      } catch {
+        blocked(Self.noAnswerPort(config.port, note: note))
+        return
+      }
+      guard !pids.isEmpty else { break }
       try? await Task.sleep(for: .milliseconds(100))
       waited += 0.1
     }
-    if let pids = Self.listenerPids(port: config.port), !pids.isEmpty {
-      SplashLog.shared.log("hard_reset port=\(config.port) still occupied after wait pids=\(pids)")
+    let remaining: [pid_t]
+    do {
+      remaining = try listenerPids(port: config.port)
+    } catch {
+      blocked(Self.noAnswerPort(config.port, note: note))
+      return
+    }
+    if !remaining.isEmpty {
+      SplashLog.shared.log(
+        "hard_reset port=\(config.port) still occupied after wait pids=\(remaining)")
     }
     SplashLog.shared.log("hard_restart_wait_complete")
     // The awaits above let `reconcile` run, and it flips `.restarting` to
@@ -831,7 +989,7 @@ final class SplashProcess: ObservableObject {
     // are actually in so the menu and dot do not read "stopped" during a
     // restart that is in fact still running.
     if case .failed = state {} else { state = .restarting }
-    _ = start()
+    _ = start(note: note)
   }
 
   /// Wipe the SSD tier's on-disk tree. `nonisolated` on purpose: unlinking a
@@ -881,8 +1039,11 @@ final class SplashProcess: ObservableObject {
       if healthy {
         if state != .running { state = .running }
         // Adoption can be detected by reconciliation rather than by a
-        // failed `start()`, so record the command line here too.
-        recordAdoption(pids: Self.listenerPids(port: config.port) ?? [])
+        // failed `start()`, so record the command line here too. A no-answer
+        // skips the record: today's nil recorded nothing either.
+        if let pids = try? listenerPids(port: config.port) {
+          recordAdoption(pids: pids)
+        }
       } else if state != .stopped {
         // Only fall back to stopped if we never launched it ourselves.
         if case .running = state { state = .stopped }
@@ -935,31 +1096,57 @@ final class SplashProcess: ObservableObject {
   // MARK: - Port helpers
 
   func isPortListening(port: Int) -> Bool {
-    return !(Self.listenerPids(port: port) ?? []).isEmpty
+    do {
+      let pids = try listenerPids(port: port)
+      return !pids.isEmpty
+    } catch {
+      // No answer: assume in use — nobody takes the port as free.
+      return true
+    }
   }
 
   /// Cached "something is listening on the configured port", refreshed once
-  /// per poll tick — never from a view getter. `runTool` blocks in
-  /// `waitUntilExit()`, which pumps the CFRunLoop; forking it during SwiftUI
-  /// view evaluation re-entered rendering and segfaulted the app (BUG-17).
+  /// per poll tick — never from a view getter. `runTool` blocks
+  /// until `lsof` ends, which would stall rendering; its earlier
+  /// `waitUntilExit()` even re-entered it and crashed the app (BUG-17).
   /// Views read this; the verdict lags the editable port field by at most
   /// one tick, which is irrelevant for a warning badge.
   @Published private(set) var portListening = false
 
   /// Re-probe the listener set off the main thread and publish the result.
+  /// A no-answer keeps the last published value: the badge must not flip to
+  /// "port free" on a probe that never came back.
   func refreshPortListening(port: Int) async {
-    let inUse = await Task.detached(priority: .utility) {
-      !(Self.listenerPids(port: port) ?? []).isEmpty
+    let lsof = lsofPathForTesting ?? "/usr/sbin/lsof"
+    let limit = probeLimit
+    let inUse = await Task.detached(priority: .utility) { () -> Bool? in
+      do {
+        let pids = try Self.listenerPids(port: port, lsof: lsof, timeout: limit)
+        return !pids.isEmpty
+      } catch {
+        return nil
+      }
     }.value
+    guard let inUse else { return }
     portListening = inUse
   }
 
-  private nonisolated static func listenerPids(port: Int) -> [pid_t]? {
+  /// The configured port's listeners, through the test seam if set. Empty
+  /// means nobody listens or lsof could not launch, as before.
+  private func listenerPids(port: Int) throws -> [pid_t] {
+    try Self.listenerPids(
+      port: port, lsof: lsofPathForTesting ?? "/usr/sbin/lsof", timeout: probeLimit)
+  }
+
+  private nonisolated static func listenerPids(
+    port: Int, lsof: String, timeout: TimeInterval
+  ) throws -> [pid_t] {
     // Note: the port needs a colon (`-i :8000`). A bare number makes lsof
     // fail with "unknown protocol name" and print nothing.
-    guard let output = runTool("/usr/sbin/lsof", ["-nP", "-i", ":\(port)", "-t", "-sTCP:LISTEN"])
-    else {
-      return nil
+    let result = try ToolRunner.run(
+      lsof, ["-nP", "-i", ":\(port)", "-t", "-sTCP:LISTEN"], timeout: timeout)
+    guard let output = result?.output, !output.isEmpty else {
+      return []
     }
     return output.split(separator: "\n").compactMap {
       pid_t($0.trimmingCharacters(in: .whitespaces))
@@ -968,18 +1155,7 @@ final class SplashProcess: ObservableObject {
 
   /// Run a /usr tool, capture trimmed stdout (stderr discarded). Nil on failure.
   private nonisolated static func runTool(_ path: String, _ args: [String]) -> String? {
-    let task = Process()
-    task.launchPath = path
-    task.arguments = args
-    let pipe = Pipe()
-    task.standardOutput = pipe
-    task.standardError = FileHandle.nullDevice
-    do { try task.run() } catch { return nil }
-    task.waitUntilExit()
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    let text = String(data: data, encoding: .utf8)?
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let text, !text.isEmpty else { return nil }
+    guard let text = try? ToolRunner.run(path, args)?.output, !text.isEmpty else { return nil }
     return text
   }
 }
