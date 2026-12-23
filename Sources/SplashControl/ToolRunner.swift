@@ -33,14 +33,17 @@ enum ToolRunner {
     task.terminationHandler = { _ in group.leave() }
     do { try task.run() } catch { return nil }
     let box = OutputBox()
-    DispatchQueue.global().async(group: group) {
+    // A queue of its own always gets a thread. The global queue does not: when
+    // callers block all of Swift's shared threads, the reader never starts.
+    let queue = DispatchQueue(label: "ToolRunner")
+    queue.async(group: group) {
       box.data = pipe.fileHandleForReading.readDataToEndOfFile()
     }
 
     guard group.wait(timeout: timeout.map { .now() + $0 } ?? .distantFuture) == .success else {
       // `box` stays unread: the reader may still be writing it.
       task.terminate()
-      DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+      DispatchQueue(label: "ToolRunner.kill").asyncAfter(deadline: .now() + 1) {
         if task.isRunning { kill(task.processIdentifier, SIGKILL) }
       }
       throw NoAnswer()

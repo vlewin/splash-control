@@ -32,6 +32,8 @@ jobs:
           bash Scripts/check_agent_status.sh
 
       - name: Run Swift Testing suite
+        # Normally 3 minutes. A hang ends here, with a readable log.
+        timeout-minutes: 15
         # Same isolation as the Makefile's TEST_ENV; TestEnvironmentTests fails without it.
         env:
           SPLASH_CONTROL_LOG_DIR: ${{ github.workspace }}/.build/test-logs
