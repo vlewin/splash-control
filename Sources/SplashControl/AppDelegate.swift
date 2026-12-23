@@ -40,13 +40,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var lastAutoPurge: Date?
   private var pressureWarningSince: Date?
 
-  static func appIconName(dark: Bool) -> String { dark ? "AppIcon" : "AppIcon-light" }
-
+  /// Navy is the bundle's icon as macOS draws it, in the same size and with the
+  /// same edge as every other app. It is set, not left to the Dock, which can
+  /// keep an old version's icon in memory after an update. The bright image
+  /// brings its own edge and shadow.
   private static func applyAppIcon() {
     let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-    guard let path = Bundle.main.path(forResource: appIconName(dark: dark), ofType: "png"),
-      let icon = NSImage(contentsOfFile: path)
-    else { return }
+    let icon =
+      dark
+      ? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+      : Bundle.main.path(forResource: "AppIcon-light", ofType: "png").flatMap(
+        NSImage.init(contentsOfFile:))
+    // macOS hands out a 32 pt icon, which the Dock would scale up.
+    icon?.size = NSSize(width: 512, height: 512)
     NSApp.applicationIconImage = icon
   }
 
