@@ -88,8 +88,8 @@ wait_ready() { # <expect model id> — new listener pid AND /status ready + mode
 }
 
 restore_tabs() {
-  if [ "$MAIN_SEL" = Settings ] && [ -n "$SUB_SEL" ]; then
-    { ensure_selected Settings && ensure_selected "$SUB_SEL"; } || echo "  WARN: restore sub-tab unconfirmed"
+  if [ "$MAIN_SEL" = main.tab.settings ] && [ -n "$SUB_SEL" ]; then
+    { ensure_selected main.tab.settings && ensure_selected "$SUB_SEL"; } || echo "  WARN: restore sub-tab unconfirmed"
   elif [ -n "$MAIN_SEL" ]; then
     ensure_selected "$MAIN_SEL" || echo "  WARN: restore main tab unconfirmed"
   fi
@@ -109,12 +109,12 @@ echo "config model: $ORIG_MODEL"
 refresh || { echo "FAIL: cannot read tree"; exit 2; }
 MAIN_SEL=""; for t_ in $MAIN_TABS; do [ "$(sel_of "$t_")" = 1 ] && MAIN_SEL=$t_; done
 SUB_SEL=""
-[ "$MAIN_SEL" = Settings ] && for t_ in $SUB_TABS; do [ "$(sel_of "$t_")" = 1 ] && SUB_SEL=$t_; done
+[ "$MAIN_SEL" = main.tab.settings ] && for t_ in $SUB_TABS; do [ "$(sel_of "$t_")" = 1 ] && SUB_SEL=$t_; done
 echo "initial tab: main=$MAIN_SEL sub=${SUB_SEL:-none}"
 
 # --- 2. Navigate to Settings → Model ---------------------------------------
 step "navigate to Settings → Model"
-if ensure_selected Settings && ensure_selected Model; then
+if ensure_selected main.tab.settings && ensure_selected settings.tab.model; then
   pass "on Settings → Model (is_selected confirmed)"
 else
   echo "FAIL: navigation"; restore_tabs; exit 1
@@ -218,7 +218,7 @@ echo "switching to: $NEW_MODEL"
 
 step "press 'Restart Server'"
 refresh || { fail "tree read failed before restart"; exit 1; }
-click "Restart Server"
+click_id settings.restart-server
 pass "Restart Server dispatched"
 confirm_restart || { restore_tabs; exit 1; }
 
@@ -229,7 +229,7 @@ else
 fi
 
 step "assert Live tab shows the model"
-if ensure_selected Live; then
+if ensure_selected main.tab.live; then
   if live_shows "$NEW_MODEL"; then
     pass "Live tab shows '${NEW_MODEL##*/}'"
   else
@@ -238,7 +238,7 @@ if ensure_selected Live; then
 fi
 
 step "RESTORE: back to '$PICKER_TITLE'"
-if ensure_selected Settings && ensure_selected Model && switch_to "$PICKER_TITLE"; then
+if ensure_selected main.tab.settings && ensure_selected settings.tab.model && switch_to "$PICKER_TITLE"; then
   pass "re-selected original in picker"
 else
   fail "could not re-select original model"; restore_tabs; exit 1
@@ -248,7 +248,7 @@ refresh || true
 SRV_PID=$NEW_SRV_PID   # the restore restart must replace THIS pid
 if restart_bar_present; then
   step "press 'Restart Server' (restore)"
-  click "Restart Server"
+  click_id settings.restart-server
   pass "Restart Server dispatched (restore)"
   confirm_restart || { restore_tabs; exit 1; }
 else
@@ -265,7 +265,7 @@ if [ "$FINAL_MODEL" = "$ORIG_MODEL" ]; then
 else
   fail "config model not restored ($FINAL_MODEL)"
 fi
-if ensure_selected Live; then
+if ensure_selected main.tab.live; then
   if live_shows "$ORIG_MODEL"; then
     pass "Live tab shows '${ORIG_MODEL##*/}' again"
   else

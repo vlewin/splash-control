@@ -67,7 +67,9 @@ struct RestartBar: View {
             config.config = PendingRestart.discarded(
               config: config.config, running: running, lan: SplashProcess.lanIPv4Address())
           }
+          .accessibilityIdentifier("settings.discard")
           Button("Restart Server") { restart() }
+            .accessibilityIdentifier("settings.restart-server")
             .buttonStyle(.borderedProminent)
             .foregroundStyle(.white)
         }

@@ -17,9 +17,9 @@ APP=com.vlewin.splash-control   # bundle id: Resources/Info.plist CFBundleIdenti
 APP_PAT='dist/Splash.app/Contents/MacOS/SplashControl'
 STEP_TO=${STEP_TO:-20}   # per peekaboo call timeout (s)
 # shellcheck disable=SC2034 # consumed by the flows that source this file
-MAIN_TABS='Live Metrics Statistics Logs Clients Settings Info'
+MAIN_TABS='main.tab.live main.tab.metrics main.tab.statistics main.tab.logs main.tab.clients main.tab.settings main.tab.info'
 # shellcheck disable=SC2034 # consumed by the flows that source this file
-SUB_TABS='Model Memory Compute Storage Network App CLI'
+SUB_TABS='settings.tab.model settings.tab.memory settings.tab.compute settings.tab.storage settings.tab.network settings.tab.app settings.tab.cli'
 
 T0=$SECONDS
 NPASS=0; NFAIL=0; NSKIP=0
@@ -115,40 +115,60 @@ click() {
   timeout "$STEP_TO" peekaboo click "$1" --app "$APP" --snapshot "$SNAP" ${opts[@]+"${opts[@]}"} >/dev/null 2>&1 || true
 }
 
+# --- accessibility-identifier lookups ---------------------------------------
+# Controls carry identifiers set in Swift (FixedSegmented's `identifiers:` /
+# `.accessibilityIdentifier` at the call site): the tab-bar segments
+# (main.tab.*, settings.tab.*), live.start-stop, settings.discard,
+# settings.restart-server, settings.model.picker, settings.memory.verdict.
+# Menu items and dialog buttons are system elements without identifiers and
+# stay looked up by text.
+
+has_id() { # <identifier> — is a control with this identifier in the tree?
+  # shellcheck disable=SC2016 # the filter is jq source; $id is passed via --arg
+  jqe -e --arg id "$1" 'any(.data.ui_elements[]; .identifier == $id)' >/dev/null
+}
+
+# click_id <identifier> — needs a fresh tree. Peekaboo's query matches the
+# identifier too.
+click_id() {
+  has_id "$1" || { fail "no element with identifier '$1' in tree"; return 1; }
+  click "$1"
+}
+
 refresh() { # tree reads fail transiently while the app is busy; retry
   local n
   for n in 1 2 3 4 5; do read_tree && return 0; sleep 2; done
   return 1
 }
 
-sel_of() { # <label> -> 1/0/missing  (selection is is_selected)
-  # shellcheck disable=SC2016 # the filter is jq source; $l is passed via --arg
-  jqe --arg l "$1" '
-    [.data.ui_elements[] | select(.ax_role=="AXRadioButton" and .label==$l)]
+sel_of() { # <identifier> -> 1/0/missing  (selection is is_selected)
+  # shellcheck disable=SC2016 # the filter is jq source; $id is passed via --arg
+  jqe --arg id "$1" '
+    [.data.ui_elements[] | select(.ax_role=="AXRadioButton" and (.identifier // "")==$id)]
     | if length==0 then "missing" else (if .[0].is_selected == true then 1 else 0 end | tostring) end'
 }
 
-ensure_selected() { # <label> — click a radio tab and CONFIRM via the tree
-  local label=$1 s try
-  s=$(sel_of "$label")
-  [ "$s" = missing ] && { fail "'$label' not in tree"; return 1; }
+ensure_selected() { # <identifier> — click a radio tab and CONFIRM via the tree
+  local id=$1 s try
+  s=$(sel_of "$id")
+  [ "$s" = missing ] && { fail "'$id' not in tree"; return 1; }
   [ "$s" = 1 ] && return 0
   for try in 1 2; do
-    # click-by-query needs an explicit --snapshot: in --no-remote (in-process)
-    # mode the "latest snapshot" does not persist across CLI invocations,
-    # and a fresh tree read publishes a usable one.
-    refresh || { fail "tree read failed before click '$label'"; return 1; }
-    click "$label"
-    refresh || { fail "tree read failed after click '$label'"; return 1; }
-    [ "$(sel_of "$label")" = 1 ] && return 0
+    # An element click needs an explicit --snapshot: in --no-remote
+    # (in-process) mode the "latest snapshot" does not persist across CLI
+    # invocations, and a fresh tree read publishes a usable one.
+    refresh || { fail "tree read failed before click '$id'"; return 1; }
+    click_id "$id"
+    refresh || { fail "tree read failed after click '$id'"; return 1; }
+    [ "$(sel_of "$id")" = 1 ] && return 0
   done
-  fail "tab '$label' never became selected"
+  fail "tab '$id' never became selected"
   return 1
 }
 
-# The model picker is the first identifier-less AXMenuButton on the Model tab.
+# The model picker: the element carrying settings.model.picker (SelectField).
 picker_label() {
-  jqe '[.data.ui_elements[] | select(.ax_role=="AXMenuButton" and (.identifier // "")=="")] | .[0].label // empty'
+  jqe '[.data.ui_elements[] | select((.identifier // "") == "settings.model.picker")] | .[0].label // empty'
 }
 menu_items() { jqe '[.data.ui_elements[] | select(.ax_role=="AXMenuItem") | .label] | .[]'; }
 menu_open() { [ "$(jqe '[.data.ui_elements[] | select(.ax_role=="AXMenuItem")] | length')" != 0 ]; }
@@ -166,12 +186,11 @@ close_menu() { # Escape (background press needs a fresh snapshot receipt), confi
 }
 
 open_picker() { # open the model picker menu, confirm items appeared
-  local try label
+  local try
   for try in 1 2; do
     refresh || { fail "tree read failed before opening picker"; return 1; }
-    label=$(picker_label)
-    [ -n "$label" ] || { fail "model picker (AXMenuButton) not found"; return 1; }
-    click "$label"
+    [ -n "$(picker_label)" ] || { fail "model picker (settings.model.picker) not found"; return 1; }
+    click_id settings.model.picker
     refresh || { fail "tree read failed after opening picker"; return 1; }
     menu_open && return 0
     echo "  picker open not confirmed (try $try)"
@@ -211,10 +230,10 @@ switch_to() { # <title> — select a model title (opens the picker if needed)
   select_item "$title" || return 1
 }
 
-restart_bar_present() { # "Restart Server" button = pending-change bar; poll (the bar animates in)
+restart_bar_present() { # "Restart Server" button (settings.restart-server) = pending-change bar; poll (the bar animates in)
   local try n
   for try in 1 2 3 4 5; do
-    n=$(jqe '[.data.ui_elements[] | select(.ax_role=="AXButton" and .label=="Restart Server")] | length')
+    n=$(jqe '[.data.ui_elements[] | select(.ax_role=="AXButton" and (.identifier // "")=="settings.restart-server")] | length')
     [ "${n:-0}" -ge 1 ] && return 0
     sleep 1; refresh || true
   done

@@ -26,7 +26,7 @@ echo "Stamped Info.plist with version $VERSION (build $BUILD)"
 
 if [ ! -f Resources/AppIcon.icns ]; then bash Scripts/make-icon.sh; fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
-if [ -f Resources/AppIcon.png ]; then cp Resources/AppIcon.png "$APP/Contents/Resources/"; fi
+cp Resources/AppIcon.png Resources/AppIcon-light.png "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
 
 echo "Built $APP"

@@ -35,6 +35,11 @@ struct FixedSegmented<Value: Hashable>: NSViewRepresentable {
   /// Only the main tab bar opts in; every other use keeps the system
   /// selection look.
   var selectedBezel: Bool = false
+  /// Per-segment accessibility identifiers, index-aligned with `titles`.
+  /// The UI flows (Tests/UI) look segments up by these instead of by label.
+  /// `nil` (default) = segments expose no identifier; every caller that
+  /// predates this parameter is untouched.
+  var identifiers: [String]? = nil
   @Environment(\.uiScale) private var uiScale
 
   private var step: CGFloat { scale ?? uiScale }
@@ -54,6 +59,7 @@ struct FixedSegmented<Value: Hashable>: NSViewRepresentable {
     )
     applyFontAndWidth(control)
     control.selectedSegmentBezelColor = selectedBezel ? Surfaces.pillSelection : nil
+    control.axIdentifiers = identifiers
     return control
   }
 
@@ -64,6 +70,7 @@ struct FixedSegmented<Value: Hashable>: NSViewRepresentable {
     control.isEnabled = context.environment.isEnabled
     applyFontAndWidth(control)
     control.selectedSegmentBezelColor = selectedBezel ? Surfaces.pillSelection : nil
+    control.axIdentifiers = identifiers
     context.coordinator.sync(control: control, selection: selection)
   }
 
@@ -223,6 +230,38 @@ final class ScaledSegmentedControl: NSSegmentedControl {
   /// Set when the inline fit may have measured a stale font; cleared when
   /// the post-draw re-fit runs.
   var needsLateRefit = false
+
+  /// Per-segment accessibility identifiers, index-aligned with the segments.
+  /// Setting them stamps the segments immediately (see
+  /// `stampAccessibilityIdentifiers`). `nil` (default) = the AX tree is
+  /// untouched; every caller that predates the identifiers parameter keeps
+  /// the old tree.
+  var axIdentifiers: [String]? {
+    didSet { stampAccessibilityIdentifiers() }
+  }
+
+  /// Stamp the segments' identifiers onto the cell's accessibility children.
+  /// The stamps persist in the cell: the objects vended later - including
+  /// the ones an AX client's tree walk gets - report them (pinned by
+  /// AccessibilityIdentifierTests).
+  ///
+  /// Stamping happens OUTSIDE an `accessibilityChildren()` walk on purpose:
+  /// a stamp makes AppKit re-query the control's children to register the
+  /// element specifier, so stamping inside the walk recursed until the stack
+  /// died (SIGSEGV, observed), and the registration interfered with the
+  /// stamps themselves (they came back nil).
+  func stampAccessibilityIdentifiers() {
+    guard let axIdentifiers,
+      let cell = accessibilityChildren()?.first as? NSSegmentedCell,
+      let segs = cell.accessibilityChildren(), segs.count == axIdentifiers.count
+    else { return }
+    for (child, identifier) in zip(segs, axIdentifiers) {
+      // The segments are vended as NSAccessibilityElement subclasses; the
+      // ObjC protocol name is a namespace struct in Swift, so cast to the
+      // concrete class. A child that fails the cast simply stays unstamped.
+      (child as? NSAccessibilityElement)?.setAccessibilityIdentifier(identifier)
+    }
+  }
 
   override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)

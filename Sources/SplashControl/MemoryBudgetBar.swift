@@ -419,6 +419,10 @@ struct MemoryBudgetBar<Rows: View>: View {
     .padding(.horizontal, 10)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+    // One combined element whose label is the whole "Verdict: …" line and
+    // whose identifier anchors the Tests/UI layout check (verify-verdict.sh).
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("settings.memory.verdict")
   }
 
   private func snaps(_ b: MemoryBudget, _ width: CGFloat) -> some View {

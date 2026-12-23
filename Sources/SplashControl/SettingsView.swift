@@ -61,8 +61,17 @@ struct SettingsView: View {
   @State private var subTabBarHeight: CGFloat = 0
   /// The docked RestartBar (0 while hidden) also sits outside the ScrollView.
   @State private var restartBarHeight: CGFloat = 0
-  // Cards + bar, the last report published to DashboardView.
-  @State private var reportedContent: ContentReport? = nil
+  /// The cards' last report. The bars are added in `windowReport`, not here:
+  /// on open the cards report before the bars are measured, and a sum taken
+  /// then stayed too short.
+  @State private var cardsReport: ContentReport? = nil
+
+  private var windowReport: ContentReport {
+    guard let cardsReport else { return ContentReport(height: 0, source: "") }
+    return ContentReport(
+      height: cardsReport.height + subTabBarHeight + restartBarHeight,
+      source: String(cardsReport.source.dropLast("-cards".count)))
+  }
 
   var body: some View {
     // The bar reads the comparison computed here, not its own copy.
@@ -72,7 +81,10 @@ struct SettingsView: View {
       // set on the bar itself; the stack adds no space of its own.
       FixedSegmented(
         width: 580, titles: SettingsSubTab.allCases.map(\.rawValue),
-        values: SettingsSubTab.allCases, selection: $subTab
+        values: SettingsSubTab.allCases, selection: $subTab,
+        // Derived from the same array as the titles, so the two can never
+        // drift out of index alignment.
+        identifiers: SettingsSubTab.allCases.map { "settings.tab.\($0.rawValue.lowercased())" }
       )
       .fixedSize()
       .padding(.vertical, 8)
@@ -113,15 +125,16 @@ struct SettingsView: View {
             cliCard
           }
 
-          HStack {
-            Spacer()
-            if let onClose {
+          // No row at all without a button: an empty one left 16 pt below the cards.
+          if let onClose {
+            HStack {
+              Spacer()
               Button("Close") { onClose() }
                 .keyboardShortcut(.defaultAction)
                 .controlSize(.small)
             }
+            .padding(.top, 4)
           }
-          .padding(.top, 4)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
@@ -153,12 +166,10 @@ struct SettingsView: View {
     // DashboardView's owner check keeps matching this tab.
     .onPreferenceChange(ContentHeightKey.self) { report in
       guard let report, report.source == "settings-\(subTab.rawValue)-cards" else { return }
-      reportedContent = ContentReport(
-        height: report.height + subTabBarHeight + restartBarHeight,
-        source: "settings-\(subTab.rawValue)")
+      cardsReport = report
     }
     .background(
-      ContentHeightPublisher(report: reportedContent ?? ContentReport(height: 0, source: ""))
+      ContentHeightPublisher(report: windowReport)
     )
     .onAppear {
       PowerMode.invalidate()
@@ -1554,6 +1565,7 @@ struct SettingsView: View {
           options: options,
           width: .xl
         )
+        .accessibilityIdentifier("settings.model.picker")
         if process.isBusy {
           ProgressView()
             .controlSize(.small)

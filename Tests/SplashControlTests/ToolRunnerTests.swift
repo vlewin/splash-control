@@ -97,4 +97,18 @@ struct ToolRunnerTests {
     let result = try? ToolRunner.run("/bin/echo", ["main"])
     #expect(result?.output == "main")
   }
+
+  /// 6. Runs that block every thread of Swift's shared pool still end: the
+  /// output reader must not need a free thread of that pool. It once did,
+  /// and hung the tests on a 3-core Mac.
+  @Test func runsEndWhileTheSharedPoolIsBusy() async {
+    let runs = 4 * ProcessInfo.processInfo.activeProcessorCount
+    let answered = await withTaskGroup(of: Bool.self) { group in
+      for _ in 0..<runs {
+        group.addTask { (try? ToolRunner.run("/bin/echo", ["hi"], timeout: 5))?.output == "hi" }
+      }
+      return await group.reduce(0) { $0 + ($1 ? 1 : 0) }
+    }
+    #expect(answered == runs)
+  }
 }
