@@ -26,6 +26,19 @@ Server start, stop, restart, crash, quit and take-over, the model picker, saved 
 
 Bare `swift build` or `swift test` fails: the Makefile sets the toolchain.
 
+## Shared files
+The files listed in `.agents/shared.json` are copies from a shared repo. Never edit them here: say what
+should change, and it is changed there and synced. Facts of this repo belong in this file.
+
+## Delivery
+A passed review does not deliver anything here. Only the user merges, and a merge with `feat:` or `fix:`
+publishes a release. Before that the "Before a pull request" row above is green, `make ui-vm-test`
+included for everything under "Risky", whatever the size of the task.
+
+## Thinking level
+`low` for work that copies a pattern (a trial, compare after about 5 tasks). More needs a reason.
+Every coding brief says: "The decisions are made. Start editing after reading the files."
+
 ## One agent only
 Every build compiles all files, so only one agent, the orchestrator included, edits Swift or runs
 `make` in a checkout. Other Swift work gets its own worktree. Reviewers run no `make`.

@@ -141,6 +141,20 @@ func baselineSummaryNoNvfp4Leak() {
   #expect(BenchmarkEngine.baselineSummary(for: qwen4, config: config) == "loop off · kv nvfp4")
 }
 
+@Test("baselineSummary: a global q4 never leaks to a model that does not carry it")
+func baselineSummaryNoQ4Leak() {
+  var config = summaryConfig
+  config.kvFormat = "q4_gs32_zpf16"
+  // A non-Muse model carries no q4: the server default reads.
+  #expect(
+    BenchmarkEngine.baselineSummary(for: "mlx-community/Qwen3.6-35B-A3B-4bit", config: config)
+      == "kv int8")
+  // The Muse Glimmer target carries it, so its own row reads q4.
+  #expect(
+    BenchmarkEngine.baselineSummary(for: "acme/Muse-Glimmer-7B", config: config)
+      == "kv q4_gs32_zpf16")
+}
+
 @Test("baselineSummary: unset settings read the server defaults")
 func baselineSummaryServerDefaults() {
   let config = SplashConfig()

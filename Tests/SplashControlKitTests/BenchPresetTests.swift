@@ -13,6 +13,7 @@ private let base = BenchKnobs(SplashConfig())
 private let qwen4Model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
 private let qwen36Model = "mlx-community/Qwen3.6-35B-A3B-4bit"
 private let qwen3827Model = "mlx-community/Qwen3.8-27B-4bit"
+private let museGlimmerModel = "acme/Muse-Glimmer-7B"
 
 private let plainSettings = BenchModelSettings(
   kvFormat: "int8", disableAne: false, loopAdapterEnabled: false, loopAdapter: nil)
@@ -89,11 +90,22 @@ func supportedKnobsOther() {
 }
 
 
+@Test("supportedKnobs: Muse Glimmer carries the q4 KV knob")
+func supportedKnobsMuse() {
+  #expect(BenchKnob.supportedKnobs(for: museGlimmerModel) == [.kvFormat, .kvQ4])
+  // A non-Muse target carries none of it.
+  #expect(!BenchKnob.supportedKnobs(for: qwen4Model).contains(.kvQ4))
+  #expect(!BenchKnob.supportedKnobs(for: qwen3827Model).contains(.kvQ4))
+}
+
+
 @Test("usedKnobs: the preset's set knobs read as gate cases")
 func usedKnobsMap() {
   #expect(BenchPreset.defaultPreset.usedKnobs.isEmpty)
   #expect(
     BenchPreset(id: "x", name: "X", kvFormat: "nvfp4").usedKnobs == [.kvFormat, .kvNvfp4])
+  #expect(
+    BenchPreset(id: "x", name: "X", kvFormat: "q4_gs32_zpf16").usedKnobs == [.kvFormat, .kvQ4])
   #expect(
     BenchPreset(
       id: "x", name: "X", loopAdapterEnabled: true, aneEnabled: false
@@ -131,6 +143,18 @@ func settingsNoNvfp4Leak() {
   // A supported global value still reads through.
   config.kvFormat = "bf16"
   #expect(BenchModelSettings.resolve(model: qwen36Model, config: config).kvFormat == "bf16")
+}
+
+
+@Test("BenchModelSettings: a global q4 never leaks to a model that does not carry it")
+func settingsNoQ4Leak() {
+  var config = SplashConfig()
+  config.kvFormat = "q4_gs32_zpf16"
+  // The Muse target carries it, so its own row reads q4.
+  #expect(BenchModelSettings.resolve(model: museGlimmerModel, config: config).kvFormat == "q4_gs32_zpf16")
+  // Elsewhere it drops to the server default instead of leaking.
+  #expect(BenchModelSettings.resolve(model: qwen4Model, config: config).kvFormat == "int8")
+  #expect(BenchModelSettings.resolve(model: qwen3827Model, config: config).kvFormat == "int8")
 }
 
 

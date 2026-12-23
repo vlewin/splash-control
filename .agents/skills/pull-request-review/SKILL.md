@@ -78,9 +78,9 @@ Hygiene (public repo):
 
 ## Output
 
-Reviewers follow the `fresh-review` skill: one lens each, what counts as a
-finding, the time limit and the report format. The checklist above is what this
-project adds. Reviewers of one PR get the same SHA and run one after another.
+One reviewer per task follows the `fresh-review` skill: what counts as a finding,
+the time limit and the report format. Which questions it asks is in `ready-done`
+§ 1. The checklist above is what this project adds.
 
 The orchestrator checks each Blocker/Major against the code before relaying it
 and saves the reports to `issues/reviews/<branch>-<lens>.md` (gitignored, so

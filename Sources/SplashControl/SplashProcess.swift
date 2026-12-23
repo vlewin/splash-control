@@ -146,6 +146,9 @@ final class SplashProcess: ObservableObject {
   /// `--kv-format` exists in older releases too, so the flag name alone cannot
   /// prove NVFP4 support. The value appears only in 1.8.0's `serve --help`.
   private var serveSupportsNVFP4 = false
+  /// `--kv-format q4_gs32_zpf16` is Muse Glimmer-only and 1.9.1-only; like
+  /// nvfp4, the value appears only in that release's `serve --help`.
+  private var serveSupportsQ4KV = false
   /// 1.8.1 widened `--strict-thinking` to `[auto|on|off]`; the help synopsis
   /// spells that form, so its presence is the capability probe.
   private var serveSupportsStrictThinkingModes = false
@@ -265,7 +268,7 @@ final class SplashProcess: ObservableObject {
     "--default-reasoning-effort", "--disable-ane", "--state-format", "--cached-states", "--weights",
     "--max-concurrent-requests", "--allow-idle-sleep", "--expert-memory", "--ple-memory",
     "--sparse-kv-memory", "--verify-rows", "--activations", "--model-dir", "--loop-adapter",
-    "--strict-thinking", "--ple-file-cache", "--gpu-share", "--lora",
+    "--strict-thinking", "--ple-file-cache", "--expert-file-cache", "--gpu-share", "--lora",
   ]
 
   /// Fills `serveFlags` from the binary about to be exec'd. Runs once per spawn
@@ -279,6 +282,7 @@ final class SplashProcess: ObservableObject {
     let help = try Self.captureThrowing(binary: binary, args: args, timeout: probeLimit)
     serveFlags = help.map(Self.longFlags) ?? []
     serveSupportsNVFP4 = help?.contains("nvfp4") ?? false
+    serveSupportsQ4KV = help?.contains("q4_gs32_zpf16") ?? false
     serveSupportsStrictThinkingModes = help?.contains("auto|on|off") ?? false
   }
 
@@ -348,6 +352,7 @@ final class SplashProcess: ObservableObject {
     if benchLoRAOverrideActive { cfg.loraAdapter = benchLoRAOverride }
     return Self.buildLaunchArgs(
       cfg, supports: serveFlags, supportsNVFP4: serveSupportsNVFP4,
+      supportsQ4KV: serveSupportsQ4KV,
       supportsStrictThinkingModes: serveSupportsStrictThinkingModes)
   }
 
@@ -421,6 +426,7 @@ final class SplashProcess: ObservableObject {
   /// Whether the probed binary accepts `--disable-ane` (splash 1.3.0+).
   var supportsDisableAne: Bool { serveFlags.contains("--disable-ane") }
   var supportsNVFP4: Bool { serveSupportsNVFP4 }
+  var supportsQ4KV: Bool { serveSupportsQ4KV }
   /// Whether the probed binary accepts `--loop-adapter` (splash 1.7.7+).
   var supportsLoopAdapter: Bool { serveFlags.contains("--loop-adapter") }
 
@@ -480,10 +486,10 @@ final class SplashProcess: ObservableObject {
   /// invisible until the server refuses to start.
   nonisolated static func buildLaunchArgs(
     _ cfg: SplashConfig, supports: Set<String> = [], supportsNVFP4: Bool = false,
-    supportsStrictThinkingModes: Bool = false
+    supportsQ4KV: Bool = false, supportsStrictThinkingModes: Bool = false
   ) -> [String] {
     LaunchArguments.buildLaunchArgs(
-      cfg, supports: supports, supportsNVFP4: supportsNVFP4,
+      cfg, supports: supports, supportsNVFP4: supportsNVFP4, supportsQ4KV: supportsQ4KV,
       supportsStrictThinkingModes: supportsStrictThinkingModes, lan: lanIPv4Address(),
       log: { SplashLog.shared.log($0) })
   }

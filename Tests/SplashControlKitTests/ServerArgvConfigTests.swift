@@ -121,6 +121,18 @@ struct ServerArgvConfigTests {
     #expect(unpaced.gpuShare == 100)
   }
 
+  @Test("expert file cache is adopted from the listener argv, and absent means off")
+  func expertFileCacheAdopts() {
+    let base = SplashConfig()
+    let on = ServerArguments.configDescribingServer(
+      ["--expert-file-cache", "on", "--model", "m"], base: base, lan: nil)
+    let off = ServerArguments.configDescribingServer(["--model", "m"], base: base, lan: nil)
+    #expect(on.expertFileCache)
+    #expect(!off.expertFileCache)
+    // A known config flag, so it never leaks into extraArgs.
+    #expect(on.extraArgs == nil)
+  }
+
   @Test("a --host matching this Mac's LAN address binds as lan, not custom")
   func lanHostAdoptsAsLan() {
     let base = SplashConfig()

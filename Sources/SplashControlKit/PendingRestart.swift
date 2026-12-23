@@ -58,6 +58,7 @@ public enum PendingRestart {
     "--verify-rows": "Draft Verification",
     "--activations": "Activations",
     "--ple-file-cache": "PLE File Cache",
+    "--expert-file-cache": "Expert File Cache",
     "--gpu-share": "GPU Share",
     "--host": "Listen on",
     "--api-key": "API Key",

@@ -460,6 +460,9 @@ final class BenchmarkEngine: ObservableObject {
   /// preset cannot honour.
   var supportsNVFP4: Bool { process.supportsNVFP4 }
 
+  /// The same binary gate for `q4_gs32_zpf16` (Muse Glimmer, splash 1.9.1+).
+  var supportsQ4KV: Bool { process.supportsQ4KV }
+
   /// The loop adapter folders the editor offers — never one the server would
   /// crash on: every entry passes `LaunchArguments.sanitizedLoopAdapter`, the
   /// same gate Settings and the launch path use. Two places the app knows
@@ -835,7 +838,7 @@ final class BenchmarkEngine: ObservableObject {
   /// refuses.
   nonisolated static func resolvePreset(
     _ preset: BenchPreset, model: String, base: BenchKnobs,
-    loopAdapterSupported: Bool, nvfp4Supported: Bool,
+    loopAdapterSupported: Bool, nvfp4Supported: Bool, q4KVSupported: Bool,
     aneSupported: Bool
   ) -> (knobs: BenchKnobs, skip: String?) {
     var knobs = base
@@ -855,6 +858,11 @@ final class BenchmarkEngine: ObservableObject {
       !(SplashConfig.isQwen4Family(model) && nvfp4Supported)
     {
       return (base, "kv nvfp4 needs a Qwen4-family target on splash 1.8.0+")
+    }
+    if preset.kvFormat == "q4_gs32_zpf16",
+      !(SplashConfig.isMuseGlimmer(model) && q4KVSupported)
+    {
+      return (base, "kv q4_gs32_zpf16 needs a Muse Glimmer target on splash 1.9.1+")
     }
     if preset.aneEnabled != nil {
       guard aneSupported else {
@@ -1173,7 +1181,7 @@ final class BenchmarkEngine: ObservableObject {
       let resolution = BenchmarkEngine.resolvePreset(
         point.config, model: model, base: base,
         loopAdapterSupported: process.supportsLoopAdapter,
-        nvfp4Supported: process.supportsNVFP4,
+        nvfp4Supported: process.supportsNVFP4, q4KVSupported: process.supportsQ4KV,
         aneSupported: process.supportsDisableAne)
       if let skip = resolution.skip {
         results.append(

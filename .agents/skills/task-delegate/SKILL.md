@@ -5,7 +5,7 @@ description: How the orchestrator gives a task to another agent, accepts its rep
 
 # Delegate a task
 
-Shared skill, version 1 (2026-12-23). It names no project and no tool. Project facts (model,
+Shared skill. It names no project and no tool. Project facts (model,
 risk classes, skills to name, commands, hard bans, learnings): `.agents/project.md`. Commands of
 the place you run in: skill `runtime` if the project has it, else the project file.
 
@@ -13,6 +13,16 @@ the place you run in: skill `runtime` if the project has it, else the project fi
 Only the orchestrator delegates, one level deep. It plans, briefs, checks and accepts; it writes
 no app code. An agent that received a brief does the work itself and starts no agents. The role
 is the first line of the brief and means the same in every agent program.
+
+Local agents share one model server: at most 2 at once over **all** projects, coding and reviews
+together. First a review that blocks a delivery, then the current task. Small read-only work the
+orchestrator does itself.
+
+`scripts/agent_check.py` (in a project: `.agents/scripts/`):
+- `running` before every start: "WAIT" means wait.
+- `check <brief> --thinking <the project's level>`: "NO" means fix the brief; the size warning means
+  split it if you can. Above `low` it asks for `--reason`; "project default" is a valid one.
+- `times --worktree <folder part>` before you say "over the limit" and for every time you log. Never guess.
 
 ## 2. What your agent program must offer
 - Start an agent with an **empty context** and the **project's model**. A built-in subagent may
@@ -24,6 +34,8 @@ is the first line of the brief and means the same in every agent program.
 If one is missing, say so. Do not improvise.
 
 ## 3. Before
+- Shared files are current: `sync.py . --check` from the shared repo, if it is on this machine
+  (path: project file). Behind: sync first. A copy changed here: move the change to the shared repo.
 - The task is Ready (skill `ready-done`) and not already solved.
 - No open dependency, and nobody else edits the same files. One agent writes per checkout.
 - Visible change: the user has approved the picture.
@@ -53,21 +65,18 @@ Do not retell the rules of a skill: a second version is how contradictions start
   rule or add a script check; do not add a second rule.
 
 ## 6. Review
-A fresh agent with one question (skill `fresh-review`), one reviewer after the other. Nobody
+One review per task by one fresh agent (skill `fresh-review`). Nobody
 reviews their own work or gets your opinion or the chat in the brief.
 
-| Task | Before coding | Before merging |
-|---|---|---|
-| Normal | none | `correctness` |
-| Risky or hard to undo | `readiness` | `correctness`, `safety` |
-| Visible change | `readiness` if large | `correctness`, `ui` |
-| Docs only | none | none |
+Size, number of reviews and time limits: skill `ready-done`, section 1.
 
 - Reviewer brief: lens, normal or risky, task, start and end commit, files, and the
   implementer's evidence word for word.
 - Check each serious finding in the code yourself, then fix it or reject it with a reason.
 - Over the time limit: ask once for the report. No answer in 2 minutes: stop it, use its log.
-- Code changed after a review goes to a fresh reviewer.
+- Code changed after a review: a fresh reviewer checks only the difference.
+- Review passed: install at once. Never hold a finished change for another one, and never wait for
+  the owner unless the project file says so.
 
 ## 7. When it goes wrong
 - Ended early: check the files yourself, then hand out only what is left.

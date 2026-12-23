@@ -13,7 +13,7 @@ private let base = BenchKnobs(SplashConfig())
 func resolveDefaultIsNoOp() {
   let r = BenchmarkEngine.resolvePreset(
     .defaultPreset, model: "llama", base: base,
-    loopAdapterSupported: false, nvfp4Supported: false,
+    loopAdapterSupported: false, nvfp4Supported: false, q4KVSupported: false,
     aneSupported: false)
   #expect(r.knobs == base)
   #expect(r.skip == nil)
@@ -25,7 +25,7 @@ func resolveKnobsApply() {
   let preset = BenchPreset(id: "x", name: "X", kvFormat: "int8")
   let r = BenchmarkEngine.resolvePreset(
     preset, model: "llama", base: base,
-    loopAdapterSupported: false, nvfp4Supported: false,
+    loopAdapterSupported: false, nvfp4Supported: false, q4KVSupported: false,
     aneSupported: false)
   #expect(r.skip == nil)
   #expect(r.knobs.kvFormat == "int8")
@@ -41,7 +41,7 @@ func resolveAneApplies() {
     BenchmarkEngine.resolvePreset(
       BenchPreset(id: "x", name: "X", aneEnabled: ane), model: "mlx-community/Qwen3.8-27B-4bit",
       base: base, loopAdapterSupported: false,
-      nvfp4Supported: false, aneSupported: aneSupported)
+      nvfp4Supported: false, q4KVSupported: false, aneSupported: aneSupported)
   }
   // "ane on" = the engine decides: no flag; "ane off" = `--disable-ane`.
   #expect(resolve(true).knobs.disableAne == false)
@@ -57,11 +57,11 @@ func resolveAneApplies() {
 func resolveSkips() {
   func resolve(
     _ preset: BenchPreset, model: String = "llama",
-    loop: Bool = true, nvfp4: Bool = true
+    loop: Bool = true, nvfp4: Bool = true, q4: Bool = false
   ) -> (knobs: BenchKnobs, skip: String?) {
     BenchmarkEngine.resolvePreset(
       preset, model: model, base: base,
-      loopAdapterSupported: loop, nvfp4Supported: nvfp4,
+      loopAdapterSupported: loop, nvfp4Supported: nvfp4, q4KVSupported: q4,
       aneSupported: true)
   }
   // nvfp4 KV on a target that is not Qwen4-family, or a binary without it.
@@ -69,6 +69,11 @@ func resolveSkips() {
   #expect(resolve(nvfp4).skip != nil)
   #expect(resolve(nvfp4, model: "qwen4-x", nvfp4: false).skip != nil)
   #expect(resolve(nvfp4, model: "qwen4-x").skip == nil)
+  // q4 KV on a target that is not Muse Glimmer, or a binary without it.
+  let q4 = BenchPreset(id: "x", name: "X", kvFormat: "q4_gs32_zpf16")
+  #expect(resolve(q4).skip != nil)
+  #expect(resolve(q4, model: "muse-glimmer-x", q4: false).skip != nil)
+  #expect(resolve(q4, model: "muse-glimmer-x", q4: true).skip == nil)
   // Loop on a target outside the family.
   let loopOn = BenchPreset(id: "x", name: "X", loopAdapterEnabled: true)
   #expect(resolve(loopOn).skip != nil)
@@ -93,7 +98,7 @@ func resolveLoopHappyPath() throws {
     id: "x", name: "X", loopAdapterEnabled: true, loopAdapter: dir.path)
   let r = BenchmarkEngine.resolvePreset(
     preset, model: "looped-qwen4-35b-a3b", base: base,
-    loopAdapterSupported: true, nvfp4Supported: false,
+    loopAdapterSupported: true, nvfp4Supported: false, q4KVSupported: false,
     aneSupported: false)
   #expect(r.skip == nil)
   #expect(r.knobs.loopAdapterEnabled == true)

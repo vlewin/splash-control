@@ -77,6 +77,7 @@ public struct BenchPreset: Codable, Hashable, Identifiable {
     if let kvFormat {
       used.insert(.kvFormat)
       if kvFormat == "nvfp4" { used.insert(.kvNvfp4) }
+      if kvFormat == "q4_gs32_zpf16" { used.insert(.kvQ4) }
     }
     if aneEnabled != nil { used.insert(.ane) }
     return used
@@ -123,6 +124,8 @@ public enum BenchKnob {
   case loop
   /// `--kv-format nvfp4` (splash 1.8.0): only a Qwen4-family target.
   case kvNvfp4
+  /// `--kv-format q4_gs32_zpf16` (splash 1.9.1): only a Muse Glimmer target.
+  case kvQ4
   /// `--kv-format` int8/bf16: every model.
   case kvFormat
   /// `--disable-ane`: only Qwen3.8-27B — its dense FFN; a no-op elsewhere
@@ -131,15 +134,16 @@ public enum BenchKnob {
 
   /// The knobs `model` supports. The splash 1.8.0 facts: `--disable-ane`
   /// only affects Qwen3.8-27B (dense FFN; no-op elsewhere); `--loop-adapter`
-  /// and kv `nvfp4` only Qwen4 35B A3B; kv int8/bf16 every model. The family
-  /// gates are the app's own —
-  /// `SplashConfig.isQwen4Family` for the loop/nvfp4 rows, the substring
-  /// check below for the ANE one.
+  /// and kv `nvfp4` only Qwen4 35B A3B; kv int8/bf16 every model. The 1.9.1
+  /// fact: kv `q4_gs32_zpf16` only Muse Glimmer. The family gates are the
+  /// app's own — `SplashConfig.isQwen4Family` for the loop/nvfp4 rows, the
+  /// substring check below for the ANE one.
   nonisolated public static func supportedKnobs(for model: String) -> Set<BenchKnob> {
     var knobs: Set<BenchKnob> = [.kvFormat]
     if SplashConfig.isQwen4Family(model) {
       knobs.formUnion([.loop, .kvNvfp4])
     }
+    if SplashConfig.isMuseGlimmer(model) { knobs.insert(.kvQ4) }
     if isQwen3827B(model) { knobs.insert(.ane) }
     return knobs
   }
@@ -202,8 +206,10 @@ public struct BenchModelSettings: Equatable {
       adapter = config.loopAdapter
     }
     // A knob the model does not carry never leaks in: nvfp4 belongs to Qwen4
-    // alone, so a global nvfp4 reads as the server default everywhere else.
+    // alone and q4_gs32_zpf16 to Muse Glimmer, so a global value reads as the
+    // server default on every other target.
     if kv == "nvfp4" && !supported.contains(.kvNvfp4) { kv = nil }
+    if kv == "q4_gs32_zpf16" && !supported.contains(.kvQ4) { kv = nil }
     return BenchModelSettings(
       kvFormat: kv ?? serverDefaultKVFormat,
       disableAne: config.disableAne,
