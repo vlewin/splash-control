@@ -26,6 +26,14 @@ Server start, stop, restart, crash, quit and take-over, the model picker, saved 
 
 Bare `swift build` or `swift test` fails: the Makefile sets the toolchain.
 
+## Before and during a delegate
+`agent_check.py` is the user's shared agent tool, kept outside this repo.
+- Before the start: `running` (at most 2 Pi agents over all projects, they share one server), then
+  `check <brief> --thinking low`. "NO" means fix the brief; the size warning means split it.
+- Thinking is `low` for work that copies a pattern. More needs a reason.
+- Every coding brief says: "The decisions are made. Start editing after reading the files."
+- Before "over the limit" and for every logged time: `times "<text from the brief>"`. Never guess.
+
 ## One agent only
 Every build compiles all files, so only one agent, the orchestrator included, edits Swift or runs
 `make` in a checkout. Other Swift work gets its own worktree. Reviewers run no `make`.
