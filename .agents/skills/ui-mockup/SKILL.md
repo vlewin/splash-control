@@ -10,8 +10,8 @@ sizes and appearance stand in the project's design file (`DESIGN.md`), the comma
 that file in `.agents/project.md`, "Mockups".
 
 ## 1. Is a picture needed?
-No, if there is only one obvious result: a typo, a colour from the design file, a spacing fix.
-Report why. Everything else needs one, even if the request sounds small.
+Yes for a new page, a rework, or a real choice between designs. No for a small change with one
+obvious result (icon, colour, text, order, spacing): build it; the owner looks at the installed app.
 
 ## 2. Think before drawing
 1. Read the touched code, the design file and the task.
