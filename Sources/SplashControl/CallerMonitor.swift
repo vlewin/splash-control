@@ -25,8 +25,8 @@ struct CallerInfo: Identifiable, Equatable {
 /// Discovers which local processes are connected to splash.
 ///
 /// All subprocess work runs off the main thread and is published afterwards:
-/// `lsof`/`ps` call `waitUntilExit()`, which re-enters SwiftUI rendering if
-/// they run in a view body or getter (ARCHITECTURE.md §2, BUG-17).
+/// waiting for `lsof`/`ps` in a view body or getter would stall rendering
+/// (ARCHITECTURE.md §2, BUG-17).
 @MainActor
 final class CallerMonitor: ObservableObject {
   @Published private(set) var callers: [CallerInfo] = []
@@ -318,18 +318,9 @@ final class CallerMonitor: ObservableObject {
   }
 
   nonisolated private static func run(_ path: String, _ args: [String]) -> String? {
-    let task = Process()
-    task.launchPath = path
-    task.arguments = args
-    let pipe = Pipe()
-    task.standardOutput = pipe
-    task.standardError = FileHandle.nullDevice
-    do { try task.run() } catch { return nil }
-    task.waitUntilExit()
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    let text = String(data: data, encoding: .utf8)?
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let text, !text.isEmpty else { return nil }
+    guard let text = ToolRunner.run(path, args, timeout: 10)?.output, !text.isEmpty else {
+      return nil
+    }
     return text
   }
 }

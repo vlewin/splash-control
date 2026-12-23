@@ -177,32 +177,25 @@ final class SplashProcess: ObservableObject {
     let binary = resolveBinary()
     let args: [String] = binary == "/usr/bin/env" ? ["splash", "--version"] : ["--version"]
     Task.detached {
-      let version = Self.capture(binary: binary, args: args).flatMap(Self.parseVersion)
+      let version = Self.capture(binary: binary, args: args, timeout: 10).flatMap(Self.parseVersion)
+      guard let version else { return }  // No answer: keep the version already shown.
       await MainActor.run { self.splashVersion = version }
     }
   }
 
   /// Synchronous subprocess capture with the launcher's PATH resolved, so the
   /// `splash` launcher can find its Python runtime from a launchd-spawned GUI.
-  nonisolated static func capture(binary: String, args: [String]) -> String? {
-    let task = Process()
-    task.executableURL = URL(fileURLWithPath: binary)
-    task.arguments = args
+  nonisolated static func capture(
+    binary: String, args: [String], timeout: TimeInterval? = nil
+  ) -> String? {
     var env = ProcessInfo.processInfo.environment
     let inherited = env["PATH"] ?? ""
     env["PATH"] =
       "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
       + (inherited.isEmpty ? "" : ":\(inherited)")
-    task.environment = env
-    let pipe = Pipe()
-    task.standardOutput = pipe
-    task.standardError = FileHandle.nullDevice
-    do { try task.run() } catch { return nil }
-    task.waitUntilExit()
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    let output = String(data: data, encoding: .utf8)?
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    return (output?.isEmpty ?? true) ? nil : output
+    guard let result = ToolRunner.run(binary, args, environment: env, timeout: timeout)
+    else { return nil }
+    return result.output.isEmpty ? nil : result.output
   }
 
   /// "Splash 1.2.0" → "1.2.0", or the whole trimmed output as fallback.
@@ -939,9 +932,9 @@ final class SplashProcess: ObservableObject {
   }
 
   /// Cached "something is listening on the configured port", refreshed once
-  /// per poll tick — never from a view getter. `runTool` blocks in
-  /// `waitUntilExit()`, which pumps the CFRunLoop; forking it during SwiftUI
-  /// view evaluation re-entered rendering and segfaulted the app (BUG-17).
+  /// per poll tick — never from a view getter. `runTool` blocks
+  /// until `lsof` ends, which would stall rendering; its earlier
+  /// `waitUntilExit()` even re-entered it and crashed the app (BUG-17).
   /// Views read this; the verdict lags the editable port field by at most
   /// one tick, which is irrelevant for a warning badge.
   @Published private(set) var portListening = false
@@ -968,18 +961,7 @@ final class SplashProcess: ObservableObject {
 
   /// Run a /usr tool, capture trimmed stdout (stderr discarded). Nil on failure.
   private nonisolated static func runTool(_ path: String, _ args: [String]) -> String? {
-    let task = Process()
-    task.launchPath = path
-    task.arguments = args
-    let pipe = Pipe()
-    task.standardOutput = pipe
-    task.standardError = FileHandle.nullDevice
-    do { try task.run() } catch { return nil }
-    task.waitUntilExit()
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    let text = String(data: data, encoding: .utf8)?
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let text, !text.isEmpty else { return nil }
+    guard let text = ToolRunner.run(path, args)?.output, !text.isEmpty else { return nil }
     return text
   }
 }

@@ -271,6 +271,13 @@ lint_check "restartAction guards modalWindow before its first dialog" \
 lint_check "RestartBar.restart guards modalWindow before its first dialog" \
     "awk -v sig='func restart()' -f '$work/modalguard.awk' Sources/SplashControl/RestartBar.swift"
 
+# 17. Helper programs go through ToolRunner, never `waitUntilExit()`: off the
+# main thread that call can miss the child's termination and block forever
+# (an 8.5-hour hang was seen in a test, the child long gone). UpdateManager
+# keeps its two calls; comments do not count.
+lint_check "no waitUntilExit() outside UpdateManager (use ToolRunner)" \
+    "! grep -rn 'waitUntilExit' Sources/SplashControl --include='*.swift' | grep -v '/UpdateManager.swift' | sed 's://.*::' | grep -q 'waitUntilExit'"
+
 if [ "$lint_failures" -ne 0 ]; then
     echo ""
     echo "$lint_failures layout safety lint(s) FAILED. Aborting."
@@ -2644,6 +2651,7 @@ swiftc -Onone -o "$work/check" \
   -I "$work" \
   "$work/kit.o" \
   Sources/SplashControl/PowerMode.swift \
+  Sources/SplashControl/ToolRunner.swift \
   Sources/SplashControl/Config.swift \
   Sources/SplashControl/ScaledFonts.swift \
   Sources/SplashControl/Surfaces.swift \
