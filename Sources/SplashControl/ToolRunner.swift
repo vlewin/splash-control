@@ -5,14 +5,19 @@ import Foundation
 /// child's termination and block forever (seen once for 8.5 hours with the
 /// child long gone).
 enum ToolRunner {
+  /// Thrown when the program does not end within the limit: no answer is
+  /// not a verdict, and the caller decides what "unknown" means. The child
+  /// then gets SIGTERM, and SIGKILL a second later; the caller does not wait
+  /// for that.
+  struct NoAnswer: Error {}
+
   /// The exit status and trimmed stdout (may be empty; stderr is discarded).
-  /// Nil when the program cannot launch or, only with a `timeout`, when it
-  /// does not end in time. It then gets SIGTERM, and SIGKILL a second later;
-  /// the caller does not wait for that.
+  /// Nil when the program cannot launch. Throws `NoAnswer` when, only with a
+  /// `timeout`, it does not end in time.
   nonisolated static func run(
     _ path: String, _ args: [String], environment: [String: String]? = nil,
     timeout: TimeInterval? = nil
-  ) -> (status: Int32, output: String)? {
+  ) throws -> (status: Int32, output: String)? {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: path)
     task.arguments = args
@@ -38,7 +43,7 @@ enum ToolRunner {
       DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
         if task.isRunning { kill(task.processIdentifier, SIGKILL) }
       }
-      return nil
+      throw NoAnswer()
     }
     let text = String(data: box.data, encoding: .utf8) ?? ""
     return (task.terminationStatus, text.trimmingCharacters(in: .whitespacesAndNewlines))

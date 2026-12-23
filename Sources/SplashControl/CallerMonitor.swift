@@ -318,7 +318,7 @@ final class CallerMonitor: ObservableObject {
   }
 
   nonisolated private static func run(_ path: String, _ args: [String]) -> String? {
-    guard let text = ToolRunner.run(path, args, timeout: 10)?.output, !text.isEmpty else {
+    guard let text = try? ToolRunner.run(path, args, timeout: 10)?.output, !text.isEmpty else {
       return nil
     }
     return text

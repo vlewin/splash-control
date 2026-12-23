@@ -308,14 +308,14 @@ final class CodingBenchEngine: ObservableObject {
     let checks = await Task.detached {
       // docker info: exit status only, output discarded.
       let dockerUp =
-        ToolRunner.run(
+        (try? ToolRunner.run(
           "/usr/bin/env", ["docker", "info"],
           environment: CodingBenchEngine.toolEnvironment(), timeout: 10
-        )?.status == 0
+        ))?.status == 0
 
       // harbor --version: trimmed stdout when it exits 0 and output is non-empty.
       var version: String?
-      if let result = ToolRunner.run(
+      if let result = try? ToolRunner.run(
         "/usr/bin/env", ["harbor", "--version"],
         environment: CodingBenchEngine.toolEnvironment(), timeout: 10
       ),

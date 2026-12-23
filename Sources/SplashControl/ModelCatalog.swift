@@ -249,7 +249,8 @@ enum ModelCatalog {
     // and nothing on stdout when it refuses.
     guard let engine = engineBinary,
       let report =
-        ToolRunner.run(engine.path, ["model-check", "mlx-affine", "none", config.path])?.output
+        try? ToolRunner.run(engine.path, ["model-check", "mlx-affine", "none", config.path])?
+        .output
     else { return true }
     let ok = report.contains("\"family\"")
     verdicts.withLock { $0[key] = ok }

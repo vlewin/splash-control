@@ -5,30 +5,37 @@ import Testing
 
 /// The hang these pin: `Process.waitUntilExit()` off the main thread can
 /// miss the child's termination and block forever (seen once for 8.5
-/// hours), so `ToolRunner` waits on the termination handler instead. Each
-/// test is one criterion of the plan; the children are `/bin/sh` one-liners
+/// hours), so `ToolRunner` waits on the termination handler instead. A
+/// program that does not end within the limit throws `NoAnswer` — no
+/// answer is not a verdict; nil stays "cannot launch". Each test is one
+/// criterion of the plan; the children are `/bin/sh` one-liners
 /// and `/bin/cat`, never a model or the splash server.
 @Suite("ToolRunner")
 struct ToolRunnerTests {
-  /// 1. A child that ignores SIGTERM and never ends: the run returns nil
-  /// shortly after the 1 s limit (the caller does not wait for the kill),
-  /// and the process is gone within about 3 s (SIGKILL lands a second
-  /// after the SIGTERM).
-  @Test func timeoutEndsTheWaitAndKillsStubbornChild() {
+  /// 1. A child that ignores SIGTERM and never ends: the run throws
+  /// `NoAnswer` shortly after the 1 s limit (the caller does not wait for
+  /// the kill), and the process is gone within about 3 s (SIGKILL lands a
+  /// second after the SIGTERM).
+  @Test func timeoutThrowsNoAnswerAndKillsStubbornChild() throws {
     let marker = "toolrunner-stubborn-\(UUID().uuidString)"
+    var noAnswer = false
     let start = Date()
-    let result = ToolRunner.run(
-      "/bin/sh", ["-c", "trap '' TERM; while :; do sleep 0.1; done # \(marker)"], timeout: 1)
+    do {
+      _ = try ToolRunner.run(
+        "/bin/sh", ["-c", "trap '' TERM; while :; do sleep 0.1; done # \(marker)"], timeout: 1)
+    } catch is ToolRunner.NoAnswer {
+      noAnswer = true
+    }
     let returnElapsed = Date().timeIntervalSince(start)
-    #expect(result == nil)
-    #expect(returnElapsed < 2.5, "nil must arrive shortly after the 1 s limit")
+    #expect(noAnswer, "the limit must surface as NoAnswer, not nil")
+    #expect(returnElapsed < 2.5, "the throw must arrive shortly after the 1 s limit")
 
     // Gone by about start + 3 s: SIGTERM is ignored, SIGKILL follows at
     // about +2 s. Poll pgrep on the marker, which only the stubborn sh
     // carries (its `sleep` children do not).
     var gone = false
     while Date().timeIntervalSince(start) < 4 {
-      if ToolRunner.run("/usr/bin/pgrep", ["-f", marker])?.status != 0 {
+      if (try? ToolRunner.run("/usr/bin/pgrep", ["-f", marker]))?.status != 0 {
         gone = true
         break
       }
@@ -48,23 +55,24 @@ struct ToolRunnerTests {
     let file = dir.appendingPathComponent("payload.bin")
     try Data(repeating: 0x61, count: 300 * 1024).write(to: file)  // 'a', trim-proof
 
-    let result = ToolRunner.run("/bin/cat", [file.path])
+    let result = try ToolRunner.run("/bin/cat", [file.path])
     #expect(result?.status == 0)
     #expect(result?.output.count == 300 * 1024)
   }
 
   /// 3. Exit status and trimmed output: 0 with text, non-zero with none,
-  /// empty output stays empty, and a program that cannot launch is nil.
-  @Test func statusAndTrimmedOutput() {
-    let ok = ToolRunner.run("/bin/echo", ["  hello world  "])
+  /// empty output stays empty, and a program that cannot launch is nil —
+  /// never `NoAnswer`, which is only for the limit.
+  @Test func statusAndTrimmedOutput() throws {
+    let ok = try ToolRunner.run("/bin/echo", ["  hello world  "])
     #expect(ok?.status == 0)
     #expect(ok?.output == "hello world")
 
-    let nonzero = ToolRunner.run("/bin/sh", ["-c", "exit 3"])
+    let nonzero = try ToolRunner.run("/bin/sh", ["-c", "exit 3"])
     #expect(nonzero?.status == 3)
     #expect(nonzero?.output.isEmpty == true)
 
-    let missing = ToolRunner.run("/nonexistent-toolrunner-program", [])
+    let missing = try ToolRunner.run("/nonexistent-toolrunner-program", [])
     #expect(missing == nil)
   }
 
@@ -74,7 +82,7 @@ struct ToolRunnerTests {
     let lock = NSLock()
     var count = 0
     DispatchQueue.concurrentPerform(iterations: 200) { _ in
-      if ToolRunner.run("/bin/echo", ["hi"])?.output == "hi" {
+      if (try? ToolRunner.run("/bin/echo", ["hi"]))?.output == "hi" {
         lock.lock()
         count += 1
         lock.unlock()
@@ -86,7 +94,7 @@ struct ToolRunnerTests {
   /// 5. A run called on the main thread returns: the termination handler
   /// must not need the main run loop (that is what `waitUntilExit()` did).
   @Test @MainActor func mainThreadRunReturns() {
-    let result = ToolRunner.run("/bin/echo", ["main"])
+    let result = try? ToolRunner.run("/bin/echo", ["main"])
     #expect(result?.output == "main")
   }
 }

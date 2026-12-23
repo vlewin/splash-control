@@ -90,6 +90,21 @@ press Start
 must 20 "server starts once the cause is gone" server_ready
 must 10 "Live offers Stop again" shows_button Stop
 
+step "start that gets no answer"
+press Stop
+must 15 "server stopped" server_gone
+echo hang >"$START_MODE"
+press Start
+# The app's --help probe has a 10 s limit; the dialog must appear within 15 s.
+must 15 "the blocked start shows its dialog" dialog_open
+dialog_press OK
+sleep 1
+must 10 "no server runs after the blocked start" server_gone
+echo ok >"$START_MODE"
+press Start
+must 20 "server starts once the hang is over" server_ready
+must 10 "Live offers Stop again" shows_button Stop
+
 step "quit and keep the server"
 SRV_PID=$(server_pid)
 quit_with "Keep Running"
