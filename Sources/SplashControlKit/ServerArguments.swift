@@ -95,9 +95,11 @@ public enum ServerArguments {
   /// count never becomes a stray menu row.
   nonisolated public static func normalizedMaxContext(_ raw: String) -> String {
     let value = raw.trimmingCharacters(in: .whitespaces)
-    guard let tokens = Int(value), tokens > 0, tokens % 1024 == 0, tokens < 1_048_576 else {
-      return raw
-    }
+    guard let tokens = Int(value), tokens > 0 else { return raw }
+    // `1M` is 1,000,000 tokens, which no 1024 multiple spells — and that decimal
+    // count is exactly what the server echoes for `--max-context 1M`.
+    if tokens == 1_000_000 { return "1M" }
+    guard tokens % 1024 == 0, tokens < 1_048_576 else { return raw }
     return "\(tokens / 1024)K"
   }
 
@@ -155,8 +157,10 @@ public enum ServerArguments {
     cfg.sparseKvMemory = value("--sparse-kv-memory")
     cfg.verifyRows = value("--verify-rows")
     cfg.activations = value("--activations")
-    cfg.pleFileCache = on("--ple-file-cache")
-    cfg.expertFileCache = on("--expert-file-cache")
+    // Both carry a value (`off`/`auto`/`on`), so presence alone is not "on":
+    // a server run with `off` must read back as off.
+    cfg.pleFileCache = value("--ple-file-cache") == "on"
+    cfg.expertFileCache = value("--expert-file-cache") == "on"
     cfg.gpuShare =
       value("--gpu-share").flatMap(Int.init).map(SplashConfig.clampedGpuShare) ?? 100
     let hosts = pairs.filter { $0.name == "--allowed-host" }.compactMap(\.value)

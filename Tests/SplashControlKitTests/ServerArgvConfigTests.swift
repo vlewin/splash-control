@@ -59,6 +59,8 @@ struct ServerArgvConfigTests {
     // Outside the vocabulary — 1M means 1,000,000 tokens here, not 1024K —
     // and already-suffixed values pass through untouched.
     #expect(ctx("1048576") == "1048576")
+    // The server echoes `1M` as 1000000, and that count reads back as `1M`.
+    #expect(ctx("1000000") == "1M")
     #expect(ctx("64K") == "64K")
     #expect(ctx("512") == "512")
   }
@@ -131,6 +133,31 @@ struct ServerArgvConfigTests {
     #expect(!off.expertFileCache)
     // A known config flag, so it never leaks into extraArgs.
     #expect(on.extraArgs == nil)
+  }
+
+  @Test("a file cache flag is on only when its value is on")
+  func fileCacheValueReadback() {
+    let base = SplashConfig()
+    func ple(_ args: [String]) -> Bool {
+      ServerArguments.configDescribingServer(args + ["--model", "m"], base: base, lan: nil)
+        .pleFileCache
+    }
+    func expert(_ args: [String]) -> Bool {
+      ServerArguments.configDescribingServer(args + ["--model", "m"], base: base, lan: nil)
+        .expertFileCache
+    }
+    #expect(ple(["--ple-file-cache", "on"]))
+    #expect(!ple(["--ple-file-cache", "off"]))
+    // PLE also accepts `auto`; anything that is not `on` reads back off.
+    #expect(!ple(["--ple-file-cache", "auto"]))
+    #expect(ple(["--ple-file-cache=on"]))
+    #expect(!ple(["--ple-file-cache=off"]))
+    #expect(!ple([]))
+    #expect(expert(["--expert-file-cache", "on"]))
+    #expect(!expert(["--expert-file-cache", "off"]))
+    #expect(expert(["--expert-file-cache=on"]))
+    #expect(!expert(["--expert-file-cache=off"]))
+    #expect(!expert([]))
   }
 
   @Test("a --host matching this Mac's LAN address binds as lan, not custom")
