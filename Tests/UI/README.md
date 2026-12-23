@@ -1,6 +1,7 @@
 # UI tests
 
-Shell tests that click the running app by name through macOS Accessibility,
+Shell tests that find the running app's controls by accessibility identifier
+and click them through macOS Accessibility,
 using [Peekaboo](https://github.com/openclaw/Peekaboo) (`brew bundle`). Optional:
 no build, gate or release needs them.
 
@@ -35,4 +36,8 @@ Rules
   that Settings shows the original model.
 - Keep a test here only if it covers a central feature or a bug that really
   happened. One-off checks source `helpers.sh` from outside the repo.
-- Click by visible name or identifier. No coordinates, no pixel parsing.
+- Find controls by accessibility identifier (set in Swift: the tab segments
+  `main.tab.*` / `settings.tab.*`, `live.start-stop`, `settings.discard`,
+  `settings.restart-server`, `settings.model.picker`, `settings.memory.verdict`).
+  Menu items and dialog buttons are system elements without identifiers and
+  stay looked up by visible text. No coordinates, no pixel parsing.

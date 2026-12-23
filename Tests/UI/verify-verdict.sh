@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # verify-verdict.sh — Settings → Memory verdict layout check via Peekaboo.
 # Asserts from the accessibility tree (state), not pixels:
-#   (a) the "Verdict:" text sits ABOVE the "Context Window" row label
-#   (b) full-width box: SKIPPED — SwiftUI exposes no AX element for the box
-#       (needs .accessibilityElement(children:.combine) + identifier)
-#   (c) the verdict outcome text carries a verdict word ("fits in RAM", ...)
+#   (a) the verdict box (settings.memory.verdict, one combined element)
+#       sits ABOVE the "Context Window" row label
+#   (b) full-width box: the box's left edge and width match the "Memory
+#       budget" bar element within 12 pt each side
+#   (c) the box text carries a verdict word ("fits in RAM", ...)
 # Read-only: only main-tab / sub-tab radio navigation. Exit 0 = all assertions
 # pass, 1 = fail.
 # Negative control: INVERT=1 flips assertion (a) and must FAIL with exit 1.
@@ -51,45 +52,52 @@ echo "initial: main=$MAIN_SEL sub=${SUB_SEL:-none} window=$WIN_ID"
 
 # --- 2. Navigate ------------------------------------------------------------
 step "navigate to Settings"
-ensure_selected Settings || { echo "FAIL: navigation"; exit 1; }
+ensure_selected main.tab.settings || { echo "FAIL: navigation"; exit 1; }
 step "navigate to Memory"
-ensure_selected Memory || { echo "FAIL: navigation"; exit 1; }
+ensure_selected settings.tab.memory || { echo "FAIL: navigation"; exit 1; }
 
 # --- 3. Locate in tree ------------------------------------------------------
 step "locate verdict / context-window elements"
-V_LABEL_X=$(jqe '[.data.ui_elements[] | select(.ax_role=="AXStaticText" and ((.value//"") | startswith("Verdict:")))] | .[0].bounds.x // empty')
-V_LABEL_Y=$(jqe '[.data.ui_elements[] | select(.ax_role=="AXStaticText" and ((.value//"") | startswith("Verdict:")))] | .[0].bounds.y // empty')
+# The verdict box is ONE combined element (settings.memory.verdict): its text
+# is the whole "Verdict: …" line, so (a) reads its frame and (c) its text.
+BOX_N=$(jqe '[.data.ui_elements[] | select((.identifier // "") == "settings.memory.verdict")] | length')
+[ "${BOX_N:-0}" -ge 1 ] || { fail "verdict box (settings.memory.verdict) not in tree"; exit 1; }
+read -r BOX_X BOX_Y BOX_W BOX_TEXT <<<"$(jqe '
+  [.data.ui_elements[] | select((.identifier // "") == "settings.memory.verdict")] | .[0] |
+  "\(.bounds.x) \(.bounds.y) \(.bounds.width) \((.label // "") + " " + (.value // ""))"')"
 CTX_Y=$(jqe '[.data.ui_elements[] | select(.ax_role=="AXStaticText" and (.label=="Context Window"))] | .[0].bounds.y // empty')
-# shellcheck disable=SC2016 # the filter is jq source; $vy is passed with --arg
-OUTCOME=$(jqe --arg vy "$V_LABEL_Y" '
-  [.data.ui_elements[] | select(.ax_role=="AXStaticText"
-    and ((.bounds.y|tostring)==$vy) and (.label!="Verdict:"))] | .[0].value // empty')
 CARD_X=$(jqe '[.data.ui_elements[] | select(.label=="Memory budget")] | .[0].bounds.x // empty')
 CARD_W=$(jqe '[.data.ui_elements[] | select(.label=="Memory budget")] | .[0].bounds.width // empty')
-if [ -z "$V_LABEL_Y" ] || [ -z "$CTX_Y" ]; then
-  fail "could not locate Verdict:/Context Window in tree (v=$V_LABEL_Y ctx=$CTX_Y)"
+if [ -z "$BOX_Y" ] || [ -z "$CTX_Y" ] || [ -z "$CARD_X" ] || [ -z "$CARD_W" ]; then
+  fail "could not locate verdict box / Context Window / Memory budget in tree (box=$BOX_Y ctx=$CTX_Y card=$CARD_X)"
   exit 1
 fi
-echo "verdict label frame: x=$V_LABEL_X y=$V_LABEL_Y · Context Window y=$CTX_Y · outcome='$OUTCOME'"
+echo "verdict box frame: x=$BOX_X y=$BOX_Y w=$BOX_W · Context Window y=$CTX_Y · text='$BOX_TEXT'"
 
 # --- 4. Assertions ----------------------------------------------------------
 step "assertions"
-# (a) verdict above Context Window (INVERT=1 expects below — negative control)
+# (a) verdict box above Context Window (INVERT=1 expects below — negative control)
 cmp_lt() { awk -v a="$1" -v b="$2" 'BEGIN{exit !(a<b)}'; }
 if [ "$INVERT" = 1 ]; then
-  if ! cmp_lt "$V_LABEL_Y" "$CTX_Y"; then pass "(a) inverted: verdict below ctx (y $V_LABEL_Y >= $CTX_Y)"; else
-    fail "(a) inverted expectation not met: verdict y=$V_LABEL_Y not below ctx y=$CTX_Y"; fi
+  if ! cmp_lt "$BOX_Y" "$CTX_Y"; then pass "(a) inverted: verdict below ctx (y $BOX_Y >= $CTX_Y)"; else
+    fail "(a) inverted expectation not met: verdict y=$BOX_Y not below ctx y=$CTX_Y"; fi
 else
-  if cmp_lt "$V_LABEL_Y" "$CTX_Y"; then pass "(a) verdict above Context Window (y $V_LABEL_Y < $CTX_Y)"; else
-    fail "(a) verdict NOT above Context Window (y $V_LABEL_Y >= $CTX_Y)"; fi
+  if cmp_lt "$BOX_Y" "$CTX_Y"; then pass "(a) verdict above Context Window (y $BOX_Y < $CTX_Y)"; else
+    fail "(a) verdict NOT above Context Window (y $BOX_Y >= $CTX_Y)"; fi
 fi
-# (b) full width — box has no AX element; approximating from text width is forbidden
-skip "(b) full-width box: box not exposed as one AX element; needs .accessibilityElement(children: .combine) + .accessibilityIdentifier(\"settings.memory.verdict\") on verdictBox"
-# (c) verdict word present
-if grep -qE 'fits in RAM|spills|overflow|unknown until first start' <<<"$OUTCOME"; then
-  pass "(c) verdict text carries verdict word: '$OUTCOME'"
+# (b) full width: the box's left edge and width match the "Memory budget" bar
+# element (same card, same content width) within 12 pt each side.
+cmp_within() { awk -v a="$1" -v b="$2" 'BEGIN{exit !((a-b)<=12 && (b-a)<=12)}'; }
+if cmp_within "$BOX_X" "$CARD_X" && cmp_within "$BOX_W" "$CARD_W"; then
+  pass "(b) box spans the card like the Memory budget bar (x $BOX_X vs $CARD_X, w $BOX_W vs $CARD_W)"
 else
-  fail "(c) no verdict word in outcome text: '$OUTCOME'"
+  fail "(b) box edges off the Memory budget bar (x $BOX_X vs $CARD_X, w $BOX_W vs $CARD_W)"
+fi
+# (c) verdict word present (the combined box text)
+if grep -qE 'fits in RAM|spills|overflow|unknown until first start' <<<"$BOX_TEXT"; then
+  pass "(c) verdict text carries verdict word: '$BOX_TEXT'"
+else
+  fail "(c) no verdict word in box text: '$BOX_TEXT'"
 fi
 
 # --- 5. Evidence ------------------------------------------------------------
@@ -107,7 +115,7 @@ if [ -n "$CARD_X" ] && [ -n "$CARD_W" ] && [ -s "$OUT_SHOT" ]; then
   # The awk output is exactly four numbers, so unquoted word splitting is what
   # `read` needs here (SC2046 is a false positive for this shape).
   # shellcheck disable=SC2046
-  read -r RX RY RW RH <<<$(awk -v cx="$CARD_X" -v cy="$V_LABEL_Y" -v cw="$CARD_W" \
+  read -r RX RY RW RH <<<$(awk -v cx="$CARD_X" -v cy="$BOX_Y" -v cw="$CARD_W" \
     -v wx="$WIN_X" -v wy="$WIN_Y" -v ww="$WIN_W" -v iw="$(sips -g pixelWidth "$OUT_SHOT" | awk '/pixelWidth/{print $2}')" \
     'BEGIN{s=iw/ww; printf "%d %d %d %d", (cx-10-wx)*s, (cy-12-wy)*s, (cw+20)*s, 40*s}')
   [ "$RX" -lt 0 ] && RX=0; [ "$RY" -lt 0 ] && RY=0
@@ -120,10 +128,10 @@ fi
 
 # --- 6. Restore -------------------------------------------------------------
 step "restore initial navigation"
-if [ "$MAIN_SEL" = Settings ] && [ "${SUB_SEL:-Memory}" = Memory ]; then
+if [ "$MAIN_SEL" = main.tab.settings ] && [ "${SUB_SEL:-settings.tab.memory}" = settings.tab.memory ]; then
   echo "  already at initial state (Settings/Memory)"
-elif [ "$MAIN_SEL" = Settings ]; then
-  ensure_selected "${SUB_SEL:-Memory}" || echo "  WARN: restore sub-tab unconfirmed"
+elif [ "$MAIN_SEL" = main.tab.settings ]; then
+  ensure_selected "${SUB_SEL:-settings.tab.memory}" || echo "  WARN: restore sub-tab unconfirmed"
 elif [ -n "$MAIN_SEL" ]; then
   ensure_selected "$MAIN_SEL" || echo "  WARN: restore main tab unconfirmed"
 fi

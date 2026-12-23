@@ -72,7 +72,10 @@ struct SettingsView: View {
       // set on the bar itself; the stack adds no space of its own.
       FixedSegmented(
         width: 580, titles: SettingsSubTab.allCases.map(\.rawValue),
-        values: SettingsSubTab.allCases, selection: $subTab
+        values: SettingsSubTab.allCases, selection: $subTab,
+        // Derived from the same array as the titles, so the two can never
+        // drift out of index alignment.
+        identifiers: SettingsSubTab.allCases.map { "settings.tab.\($0.rawValue.lowercased())" }
       )
       .fixedSize()
       .padding(.vertical, 8)
@@ -1554,6 +1557,7 @@ struct SettingsView: View {
           options: options,
           width: .xl
         )
+        .accessibilityIdentifier("settings.model.picker")
         if process.isBusy {
           ProgressView()
             .controlSize(.small)

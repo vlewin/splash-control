@@ -22,8 +22,10 @@ server_ready() { server_status | jq -e .ready >/dev/null 2>&1; }
 dialog_open() { [ "$(dialog_count)" = 1 ]; }
 shows_button() {
   refresh || return 1
+  # The one Live start/stop button: identifier live.start-stop; its label
+  # still tells Start from Stop (the server's state).
   # shellcheck disable=SC2016 # the filter is jq source; $l is passed via --arg
-  jqe -e --arg l "$1" 'any(.data.ui_elements[]; .ax_role=="AXButton" and .label==$l)' >/dev/null
+  jqe -e --arg l "$1" 'any(.data.ui_elements[]; .ax_role=="AXButton" and (.identifier // "")=="live.start-stop" and .label==$l)' >/dev/null
 }
 
 finish() {
@@ -46,7 +48,7 @@ same() { # <what> <expected> <actual>
   if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; finish; fi
 }
 
-press() { must 10 "Live offers $1" shows_button "$1"; click "$1"; }
+press() { must 10 "Live offers $1" shows_button "$1"; click_id live.start-stop; }
 
 quit_with() { # <dialog button>
   local _
@@ -61,7 +63,7 @@ quit_with() { # <dialog button>
 
 step "preflight"
 must 20 "server ready at start" server_ready
-ensure_selected Live || finish
+ensure_selected main.tab.live || finish
 
 step "Stop and Start"
 APP_PID=$(app_pid)

@@ -923,7 +923,11 @@ struct DashboardView: View {
           width: 600,
           titles: ["Live", "Metrics", "Statistics", "Logs", "Clients", "Settings", "Info"],
           values: [0, 1, 2, 3, 6, 4, 5], selection: $navigation.selectedTab,
-          scale: uiScale, bold: true, selectedBezel: true
+          scale: uiScale, bold: true, selectedBezel: true,
+          identifiers: [
+            "main.tab.live", "main.tab.metrics", "main.tab.statistics", "main.tab.logs",
+            "main.tab.clients", "main.tab.settings", "main.tab.info",
+          ]
         )
         // Dark mode drops the system glass (see `.sharedBackgroundVisibility`
         // below) and draws the pill itself: `surface-card` navy fill with a
@@ -1007,6 +1011,7 @@ struct DashboardView: View {
           .font(f(size: 11))
       }
       .zoomButton()
+      .accessibilityIdentifier("live.start-stop")
       .disabled(process.isBusy)
       Button {
         confirmRestart = true
