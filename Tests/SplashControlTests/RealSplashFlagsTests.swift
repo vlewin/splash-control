@@ -26,6 +26,7 @@ private enum RealSplash {
 
   static var supports: Set<String> { help.map(SplashProcess.longFlags) ?? [] }
   static var supportsNVFP4: Bool { help?.contains("nvfp4") ?? false }
+  static var supportsQ4KV: Bool { help?.contains("q4_gs32_zpf16") ?? false }
   static var supportsStrictThinkingModes: Bool { help?.contains("auto|on|off") ?? false }
 
   /// A model id that exists nowhere: resolution must fail, so nothing loads.
@@ -167,6 +168,7 @@ private func launchArgs(_ mutate: (inout SplashConfig) -> Void) -> [String] {
   mutate(&cfg)
   return SplashProcess.buildLaunchArgs(
     cfg, supports: RealSplash.supports, supportsNVFP4: RealSplash.supportsNVFP4,
+    supportsQ4KV: RealSplash.supportsQ4KV,
     supportsStrictThinkingModes: RealSplash.supportsStrictThinkingModes)
 }
 
@@ -230,6 +232,7 @@ struct RealSplashFlagsTests {
       cfg.reasoningEffort = "high"
       cfg.strictThinking = "on"
       cfg.pleFileCache = true
+      cfg.expertFileCache = true
       cfg.allowedHost = "192.0.2.10 198.51.100.10"
       // "custom" scope on the loopback address, not "all": the run binds
       // the test port before the model check, and 0.0.0.0 would expose it on
@@ -252,7 +255,8 @@ struct RealSplashFlagsTests {
       "--sparse-kv-memory", "--verify-rows", "--activations", "--no-webui", "--language-only",
       "--gpu-share", "--disable-ane", "--allow-idle-sleep", "--served-model-name",
       "--announce-served-name", "--default-reasoning-effort", "--strict-thinking",
-      "--ple-file-cache", "--allowed-host", "--host", "--max-request-size", "--max-image-pixels",
+      "--ple-file-cache", "--expert-file-cache", "--allowed-host", "--host", "--max-request-size",
+      "--max-image-pixels",
     ]
     for flag in expected {
       if RealSplash.supports.contains(flag) {

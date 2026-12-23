@@ -15,7 +15,8 @@ public enum LaunchArguments {
   /// dropped extra arg; only the app knows either.
   nonisolated public static func buildLaunchArgs(
     _ cfg: SplashConfig, supports: Set<String> = [], supportsNVFP4: Bool = false,
-    supportsStrictThinkingModes: Bool = false, lan: String?, log: (String) -> Void
+    supportsQ4KV: Bool = false, supportsStrictThinkingModes: Bool = false, lan: String?,
+    log: (String) -> Void
   ) -> [String] {
     var args = ["serve", "--model", cfg.model, "--port", String(cfg.port)]
     // --host is the app's flag, not a pass-through: an older binary that does
@@ -33,9 +34,19 @@ public enum LaunchArguments {
     if let m = cfg.maxMemory, !m.isEmpty { args += ["--max-memory", m] }
     if let c = cfg.maxContext, !c.isEmpty { args += ["--max-context", c] }
     if let f = cfg.kvFormat, !f.isEmpty {
-      // NVFP4 is Qwen4-35B-A3B-only and 1.8.0-only. The profile keeps it per
-      // model, but a hand-edited file must not hand it to another target.
-      if f != "nvfp4" || (SplashConfig.isQwen4Family(cfg.model) && supportsNVFP4) {
+      // NVFP4 is Qwen4-35B-A3B-only and 1.8.0-only; q4_gs32_zpf16 is Muse
+      // Glimmer-only and 1.9.1-only. The profile keeps each per model, but a
+      // hand-edited file must not hand one to another target; int8/bf16 every
+      // model.
+      if f == "nvfp4" {
+        if SplashConfig.isQwen4Family(cfg.model) && supportsNVFP4 {
+          args += ["--kv-format", f]
+        }
+      } else if f == "q4_gs32_zpf16" {
+        if SplashConfig.isMuseGlimmer(cfg.model) && supportsQ4KV {
+          args += ["--kv-format", f]
+        }
+      } else {
         args += ["--kv-format", f]
       }
     }
@@ -186,6 +197,9 @@ public enum LaunchArguments {
     }
     if cfg.pleFileCache, supports.contains("--ple-file-cache") {
       args += ["--ple-file-cache", "on"]
+    }
+    if cfg.expertFileCache, supports.contains("--expert-file-cache") {
+      args += ["--expert-file-cache", "on"]
     }
     if let extra = cfg.extraArgs, !extra.isEmpty {
       let tokens = extra.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)

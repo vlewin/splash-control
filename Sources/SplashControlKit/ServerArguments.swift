@@ -65,7 +65,8 @@ public enum ServerArguments {
     "--allow-idle-sleep", "--served-model-name", "--announce-served-name",
     "--default-reasoning-effort", "--strict-thinking", "--expert-memory",
     "--ple-memory", "--sparse-kv-memory", "--verify-rows", "--activations",
-    "--ple-file-cache", "--gpu-share", "--port", "--host", "--binary", "--serve-record",
+    "--ple-file-cache", "--expert-file-cache", "--gpu-share", "--port", "--host", "--binary",
+    "--serve-record",
   ]
 
   /// "1800.0" is how the server echoes an integer; the config should keep "1800".
@@ -155,6 +156,7 @@ public enum ServerArguments {
     cfg.verifyRows = value("--verify-rows")
     cfg.activations = value("--activations")
     cfg.pleFileCache = on("--ple-file-cache")
+    cfg.expertFileCache = on("--expert-file-cache")
     cfg.gpuShare =
       value("--gpu-share").flatMap(Int.init).map(SplashConfig.clampedGpuShare) ?? 100
     let hosts = pairs.filter { $0.name == "--allowed-host" }.compactMap(\.value)

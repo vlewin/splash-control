@@ -210,6 +210,10 @@ public struct SplashConfig: Codable, Equatable {
   /// Read streamed PLE table scales and biases through the macOS file cache
   /// (`splash serve --ple-file-cache on`). Server-wide, splash 1.8.0+.
   public var pleFileCache: Bool = false
+  /// Read a model's streamed experts through the macOS file cache during
+  /// decode (`splash serve --expert-file-cache on`). Server-wide, splash
+  /// 1.9.1+; uses reclaimable memory outside `--max-memory`.
+  public var expertFileCache: Bool = false
   /// Space-separated, maps to repeatable --allowed-host
   public var allowedHost: String? = nil
   /// Where `splash serve` binds (`--host`). `loopback` (default) passes no flag;
@@ -333,6 +337,26 @@ public struct SplashConfig: Codable, Equatable {
   /// the target would refuse.
   nonisolated public static func isQwen4Family(_ modelId: String) -> Bool {
     modelId.lowercased().contains("qwen4")
+  }
+
+  /// Muse Glimmer is the only target for the 4-bit `q4_gs32_zpf16` KV format
+  /// (splash 1.9.1+). Same substring heuristic as `isQwen4Family`: a mis-gate
+  /// hides the option rather than passing a flag the target would refuse.
+  nonisolated public static func isMuseGlimmer(_ modelId: String) -> Bool {
+    modelId.lowercased().contains("muse-glimmer")
+  }
+
+  /// The KV format the Settings picker shows for a stored value: a 4-bit value
+  /// the target or binary does not carry (nvfp4 off Qwen4, q4_gs32_zpf16 off
+  /// Muse Glimmer) reads as the int8 default, so the menu never shows a value
+  /// the launch path would drop. nil reads as int8, the server default.
+  nonisolated public static func displayedKVFormat(
+    _ stored: String?, model: String, supportsNVFP4: Bool, supportsQ4KV: Bool
+  ) -> String {
+    guard let stored else { return "int8" }
+    if stored == "nvfp4", !(isQwen4Family(model) && supportsNVFP4) { return "int8" }
+    if stored == "q4_gs32_zpf16", !(isMuseGlimmer(model) && supportsQ4KV) { return "int8" }
+    return stored
   }
 
   nonisolated public static func canonicalReasoningEffort(_ raw: String) -> String? {
@@ -484,7 +508,7 @@ public struct SplashConfig: Codable, Equatable {
       maxConcurrentRequests, maxCacheDisk, noWebUI,
       languageOnly,
       disableAne, allowIdleSleep, autoPurgeOnPressure, gpuShare, strictThinking, pleFileCache,
-      allowedHost, bindScope, bindHost,
+      expertFileCache, allowedHost, bindScope, bindHost,
       maxRequestSize, maxImagePixels, apiKey, extraArgs, envVars, splashPath,
       codingDataset, codingAgent, codingEffort, codingFreshStart, codingJobsDir,
       codingTaskCount,
@@ -550,6 +574,8 @@ public struct SplashConfig: Codable, Equatable {
       strictThinking = d.strictThinking
     }
     pleFileCache = try c.decodeIfPresent(Bool.self, forKey: .pleFileCache) ?? d.pleFileCache
+    expertFileCache =
+      try c.decodeIfPresent(Bool.self, forKey: .expertFileCache) ?? d.expertFileCache
     allowedHost = try c.decodeIfPresent(String.self, forKey: .allowedHost) ?? d.allowedHost
     // An unknown scope must never mean "exposed": a typo would put an
     // unauthenticated server on the LAN.

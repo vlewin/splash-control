@@ -125,6 +125,7 @@ struct BenchPresetEditor: View {
     // nvfp4 rides the family gate and the binary's flag, like the menu's.
     var formats = ["int8", "bf16"]
     if supported.contains(.kvNvfp4), bench.supportsNVFP4 { formats.append("nvfp4") }
+    if supported.contains(.kvQ4), bench.supportsQ4KV { formats.append("q4_gs32_zpf16") }
     let others = formats.filter { $0 != settings.kvFormat }
     return row("KV format") {
       FixedSegmented(

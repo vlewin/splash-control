@@ -344,11 +344,34 @@ func nvfp4ProfileRoundTrip() throws {
   #expect(ModelProfile.capturing(cfg).kvFormat == nil)
 }
 
+@Test("q4_gs32_zpf16 is captured per model, survives a save, and never reaches another target")
+func q4ProfileRoundTrip() throws {
+  var cfg = SplashConfig()
+  cfg.model = "acme/Muse-Glimmer-7B"
+  cfg.kvFormat = "q4_gs32_zpf16"
+  let muse = ModelProfile.capturing(cfg)
+  let decoded = try JSONDecoder().decode(ModelProfile.self, from: JSONEncoder().encode(muse))
+  #expect(decoded.kvFormat == "q4_gs32_zpf16")
+  cfg.model = "other/model"
+  cfg.kvFormat = nil
+  #expect(ModelProfile.capturing(cfg).kvFormat == nil)
+}
+
 @Test("new server flags default off in an older config")
 func newServeFlagDefaults() throws {
   let cfg = try JSONDecoder().decode(SplashConfig.self, from: Data("{}".utf8))
   #expect(cfg.strictThinking == "off")
   #expect(!cfg.pleFileCache)
+  #expect(!cfg.expertFileCache)
+}
+
+@Test("expert file cache survives a save and load")
+func expertFileCacheRoundTrips() throws {
+  var cfg = SplashConfig()
+  cfg.expertFileCache = true
+  let back = try JSONDecoder().decode(SplashConfig.self, from: try JSONEncoder().encode(cfg))
+  #expect(back.expertFileCache == true)
+  #expect(back == cfg)
 }
 
 @Test("strict thinking: a legacy Bool config migrates, unknown values fall back to off")
@@ -517,18 +540,56 @@ func nvfp4ArgGate() {
   #expect(!LaunchArguments.buildLaunchArgs(cfg, supportsNVFP4: true, lan: nil, log: { _ in }).contains("nvfp4"))
 }
 
-@Test("strict thinking and PLE file cache are gated on the binary's flags")
+@Test("q4_gs32_zpf16 reaches argv only for Muse Glimmer on a binary that advertises it")
+func q4ArgGate() {
+  var cfg = SplashConfig()
+  cfg.model = "acme/Muse-Glimmer-7B"
+  cfg.kvFormat = "q4_gs32_zpf16"
+  // Muse Glimmer on a binary that lists the value: it reaches argv.
+  #expect(LaunchArguments.buildLaunchArgs(cfg, supportsQ4KV: true, lan: nil, log: { _ in }).contains("q4_gs32_zpf16"))
+  // Not without the binary's support.
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, lan: nil, log: { _ in }).contains("q4_gs32_zpf16"))
+  // Not for a target outside the family.
+  cfg.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supportsQ4KV: true, lan: nil, log: { _ in }).contains("q4_gs32_zpf16"))
+  // And nvfp4 stays Qwen4-only: it never reaches a Muse Glimmer target.
+  cfg.kvFormat = "nvfp4"
+  cfg.model = "acme/Muse-Glimmer-7B"
+  #expect(!LaunchArguments.buildLaunchArgs(cfg, supportsNVFP4: true, lan: nil, log: { _ in }).contains("nvfp4"))
+}
+
+@Test("the KV menu shows int8 for a stored 4-bit value the target does not carry")
+func displayedKVFormatThreeStates() {
+  let muse = "acme/Muse-Glimmer-7B"
+  let qwen4 = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+  // None stored: the int8 default.
+  #expect(SplashConfig.displayedKVFormat(nil, model: muse, supportsNVFP4: false, supportsQ4KV: true) == "int8")
+  // Selected in list: the stored value stands when the target carries it.
+  #expect(SplashConfig.displayedKVFormat("bf16", model: muse, supportsNVFP4: false, supportsQ4KV: true) == "bf16")
+  #expect(SplashConfig.displayedKVFormat("q4_gs32_zpf16", model: muse, supportsNVFP4: false, supportsQ4KV: true) == "q4_gs32_zpf16")
+  #expect(SplashConfig.displayedKVFormat("nvfp4", model: qwen4, supportsNVFP4: true, supportsQ4KV: false) == "nvfp4")
+  // Selected but not offered: reads as int8.
+  #expect(SplashConfig.displayedKVFormat("q4_gs32_zpf16", model: qwen4, supportsNVFP4: false, supportsQ4KV: true) == "int8")
+  #expect(SplashConfig.displayedKVFormat("q4_gs32_zpf16", model: muse, supportsNVFP4: false, supportsQ4KV: false) == "int8")
+  #expect(SplashConfig.displayedKVFormat("nvfp4", model: muse, supportsNVFP4: true, supportsQ4KV: false) == "int8")
+}
+
+@Test("strict thinking, PLE and expert file cache are gated on the binary's flags")
 func newServeFlagGates() {
   var cfg = SplashConfig()
   cfg.strictThinking = "on"
   cfg.pleFileCache = true
+  cfg.expertFileCache = true
   let plain = LaunchArguments.buildLaunchArgs(cfg, lan: nil, log: { _ in })
   #expect(!plain.contains("--strict-thinking"))
   #expect(!plain.contains("--ple-file-cache"))
+  #expect(!plain.contains("--expert-file-cache"))
   let gated = LaunchArguments.buildLaunchArgs(
-    cfg, supports: ["--strict-thinking", "--ple-file-cache"], lan: nil, log: { _ in })
+    cfg, supports: ["--strict-thinking", "--ple-file-cache", "--expert-file-cache"],
+    lan: nil, log: { _ in })
   #expect(gated.contains("--strict-thinking"))
   #expect(gated.contains("--ple-file-cache"))
+  #expect(gated.contains("--expert-file-cache"))
   #expect(gated.contains("on"))
 }
 

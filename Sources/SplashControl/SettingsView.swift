@@ -964,22 +964,23 @@ struct SettingsView: View {
     }
   }
   private func kvFormatRow(_ s: HubSummary) -> some View {
-    // KV Cache Precision. NVFP4 is Qwen4-only and 1.8.0-only: the row is
-    // shown only when both are true, and the value is stored per model.
+    // KV Cache Precision. The 4-bit values are target- and binary-gated:
+    // nvfp4 is Qwen4-only (1.8.0+), q4_gs32_zpf16 is Muse Glimmer-only
+    // (1.9.1+); each is offered only when both hold, and stored per model.
     formRow(
       "KV Cache Precision",
-      "INT8 halves RAM usage · BF16 keeps full precision · NVFP4 is Qwen4-only",
+      "INT8 halves RAM usage · BF16 keeps full precision · 4-bit on some models",
       flags: ["--kv-format"],
       status: s.kvBytesPerToken.map { String(format: "%.1f KB/token", $0 / 1000) },
       help:
-        "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. Stored per model."
+        "int8 halves the KV cache footprint. bf16 keeps full precision at roughly twice the cache cost. nvfp4 stores the 4-bit KV Qwen4-35B-A3B was trained with in about 0.58 times int8's memory, and is offered only on that target with splash 1.8.0+. q4_gs32_zpf16 is Muse Glimmer's 4-bit KV: 39% less memory per token in its full-attention layers, but short chats can use more; splash 1.9.1+. Stored per model."
     ) {
       SelectField(
         selection: Binding(
           get: {
-            config.config.kvFormat == "nvfp4"
-              && !(SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4)
-              ? "int8" : config.config.kvFormat ?? "int8"
+            SplashConfig.displayedKVFormat(
+              config.config.kvFormat, model: config.config.model,
+              supportsNVFP4: process.supportsNVFP4, supportsQ4KV: process.supportsQ4KV)
           },
           set: { setKVFormat($0 == "int8" ? nil : $0) }
         ),
@@ -989,6 +990,8 @@ struct SettingsView: View {
         ]
           + (SplashConfig.isQwen4Family(config.config.model) && process.supportsNVFP4
             ? [("NVFP4 (4-bit, Qwen4)", "nvfp4")] : [])
+          + (SplashConfig.isMuseGlimmer(config.config.model) && process.supportsQ4KV
+            ? [("Q4 (4-bit, Muse Glimmer)", "q4_gs32_zpf16")] : [])
       )
     }
   }
@@ -1023,6 +1026,18 @@ struct SettingsView: View {
       isOn: $config.config.pleFileCache,
       help:
         "Reads an MLX checkpoint's streamed PLE scales and biases through the macOS file cache when memory permits, turning a three-read row into one. Outside --max-memory; dropped under pressure. GGUF rows are uncached either way. Requires splash 1.8.0+."
+    )
+  }
+  private var expertFileCacheRow: some View {
+    toggleRow(
+      "Expert File Cache",
+      config.config.expertFileCache
+        ? "On · --expert-file-cache on (splash 1.9.1+)"
+        : "Off · streamed experts read uncached",
+      flags: ["--expert-file-cache"],
+      isOn: $config.config.expertFileCache,
+      help:
+        "Reads a model's streamed experts through the macOS file cache during decode (--expert-file-cache). Repeated reads can be faster, a cache miss can take longer. Only for models too large for memory. Uses reclaimable memory outside --max-memory. Requires splash 1.9.1+."
     )
   }
   private var cachedStatesRow: some View {
@@ -1067,6 +1082,7 @@ struct SettingsView: View {
         help:
           "RAM slots for the routed experts of a MoE model (--expert-memory). Auto loads every expert where memory holds them, otherwise what the context leaves; off loads them all. splash 1.4.0+ · e.g. 16G."
       )
+      expertFileCacheRow
       storeRow(
         "PLE RAM", $config.config.pleMemory, placeholder: "Auto", allowOff: true,
         flags: ["--ple-memory"],
