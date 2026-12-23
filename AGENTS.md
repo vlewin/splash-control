@@ -257,6 +257,7 @@ CLI surface with `<cmd> --help`.
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — runtime schema, model gates, dot, process layer: § 2 locked stack + subprocess isolation, § 3 dot states, § 4 runtime contract.
 - **[DESIGN.md](DESIGN.md)** — read before touching/verifying SwiftUI: § 1–2 tokens, § 2.11 layout, § 2.9 heights, § 2.7 bars, § 4 screenshots.
 - **[.agents/skills/verify-changes](.agents/skills/verify-changes/SKILL.md)** / **[ui-verify](.agents/skills/ui-verify/SKILL.md)** — how to run the gates (§ 11) and check a visible change.
+- **[.agents/skills/ready-done](.agents/skills/ready-done/SKILL.md)** (on trial) / **[fresh-review](.agents/skills/fresh-review/SKILL.md)** — may a task start, is it done; how to review. Tasks: GitHub issues. Critical path and risky: server start, stop, restart, crash, quit, take-over, saved settings. Proof: `make verify`, `make scan`; critical path also `make ui-vm-test`.
 - **[.agents/skills/orchestrate-local-agents](.agents/skills/orchestrate-local-agents/SKILL.md)** — only when delegating work to other agents.
 
 ## 14. Report format

@@ -65,9 +65,8 @@ Screenshots only for views the change touches.
    The orchestrator removes the cause, then re-delegates a narrower task.
 14. Orchestrator side of the gates: `verify-changes` § 3.
 
-- Review briefs: name the lens and the SHA, require the report file
-  `issues/reviews/<branch>-<lens>.md` and a summary-only final message
-  (pull-request-review skill, Output).
+- Review briefs: tell the agent to follow the `fresh-review` skill; give it the
+  lens, the kind of task, the SHA, the criteria and the logs of the runs.
 
 ## 3. Who verifies what
 - Agent: builds, `make quick` per edit, one `make verify` at the end, `make app`.
