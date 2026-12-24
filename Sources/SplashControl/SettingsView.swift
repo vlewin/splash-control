@@ -77,8 +77,9 @@ struct SettingsView: View {
     // The bar reads the comparison computed here, not its own copy.
     let changes = pendingChanges
     VStack(spacing: 0) {
-      // Nested Sub-Navigation (DESIGN.md § 2.1): 8 pt above and below,
-      // set on the bar itself; the stack adds no space of its own.
+      // Nested Sub-Navigation (DESIGN.md § 2.1): 8 pt above and below as
+      // seen on screen — the space above comes from the toolbar's own 8 pt,
+      // so the bar sets only the bottom and the stack adds no top padding.
       FixedSegmented(
         width: 580, titles: SettingsSubTab.allCases.map(\.rawValue),
         values: SettingsSubTab.allCases, selection: $subTab,
@@ -87,7 +88,7 @@ struct SettingsView: View {
         identifiers: SettingsSubTab.allCases.map { "settings.tab.\($0.rawValue.lowercased())" }
       )
       .fixedSize()
-      .padding(.vertical, 8)
+      .padding(.bottom, 8)
       .onGeometryChange(for: CGFloat.self) {
         $0.size.height
       } action: { h in

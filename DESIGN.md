@@ -111,8 +111,9 @@ one endless scroll. Use a segmented `Picker`:
 
 - centered at the top of the view body, directly under the toolbar
 - constrained: `maxWidth` 320 for 2 tabs, up to 480 for 4. Never full-ultrawide.
-- 8 pt above and 8 pt below, set on the bar itself (`.padding(.vertical, 8)`),
-  not inherited from the stack spacing
+- 8 pt above and 8 pt below as seen on screen: the space above comes from the
+  toolbar's own 8 pt, so the bar sets only the bottom (`.padding(.bottom, 8)`)
+  and no parent adds top padding
 - Title Case labels; mutually exclusive bodies via `switch subTab`
 - view-specific actions (`Reset`, `Run benchmark`) stay in their sub-tab's header
 - the user's selected sub-tab persists
