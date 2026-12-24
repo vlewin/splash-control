@@ -1720,6 +1720,12 @@ struct SettingsView: View {
           "Start server on launch", "Run splash serve automatically when SplashControl starts",
           isOn: $config.config.autoStart)
         toggleRow(
+          "Restart server automatically", "If it ends unexpectedly · at most 3 times in 10 minutes",
+          isOn: $config.config.autoRecover,
+          help:
+            "A server stopped outside this app, for example with Ctrl-C in a terminal, also comes back. Stop in this app keeps it off."
+        )
+        toggleRow(
           "Stop server on quit", "Terminate splash server when SplashControl exits",
           isOn: $config.config.stopOnQuit)
         toggleRow(

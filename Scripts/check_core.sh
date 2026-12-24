@@ -2655,6 +2655,7 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/CodingBench.swift \
   Sources/SplashControlKit/BenchmarkData.swift \
   Sources/SplashControlKit/BenchCompare.swift \
+  Sources/SplashControlKit/RecoveryLimit.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \
