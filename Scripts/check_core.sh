@@ -2656,6 +2656,7 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/BenchmarkData.swift \
   Sources/SplashControlKit/BenchCompare.swift \
   Sources/SplashControlKit/RecoveryLimit.swift \
+  Sources/SplashControlKit/HeatReading.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \
@@ -2688,6 +2689,7 @@ swiftc -Onone -o "$work/check" \
   Sources/SplashControl/RestartBar.swift \
   Sources/SplashControl/SettingsView.swift \
   Sources/SplashControl/HardwareTelemetry.swift \
+  Sources/SplashControl/SensorTelemetry.swift \
   Sources/SplashControl/StatsModel.swift \
   Sources/SplashControl/ModelBenchmark.swift \
   Sources/SplashControl/BenchmarkArchive.swift \

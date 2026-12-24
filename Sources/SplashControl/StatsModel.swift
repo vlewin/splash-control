@@ -81,6 +81,32 @@ struct Sample: Identifiable {
   var kvPoolTokens: Int?
   /// True when the previous tick was >30 s ago — charts plot a break here.
   var gap: Bool = false
+  // MARK: - Heat (SMC + notify), all nil when unavailable; never 0 as a stand-in.
+  /// Thermal pressure level 0–4 (0 Nominal … 4 Sleeping), from `notify`.
+  var heatLevel: Int?
+  /// Mean valid `Tp*` sensor temperature in °C.
+  var cpuTemperature: Double?
+  /// Mean valid `Tg*` sensor temperature in °C.
+  var gpuTemperature: Double?
+  /// Mean valid `TB*` sensor temperature in °C.
+  var batteryTemperature: Double?
+  /// Actual fan speeds in rpm; empty when there are no fans or no answer.
+  /// 0 rpm is a real reading ("Off"), not a missing one.
+  var fanRpm: [Double] = []
+  /// Mean of actual over maximum across fans, 0–100.
+  var fanPercent: Double?
+  /// Total system power draw in watts (`PSTR`).
+  var systemWatts: Double?
+  /// The model's GPU share limit from `/status` (`gpu_share.percent`).
+  var gpuLimitPercent: Int?
+  /// GPU-busy share of the model over the poll interval, 0–100, from the
+  /// `model_timing` `total_gpu_ms` counters. Nil on the first poll, after a
+  /// counter went back (server restart) and after a gap; no growth is 0.
+  var modelGpuPercent: Double?
+  /// `sustainedTps` split by draft-token acceptance; the two parts add up to
+  /// `sustainedTps`. Nil when it cannot be computed.
+  var decodeDraftTps: Double?
+  var decodeModelTps: Double?
 }
 
 /// The running options of the ticks so far, and the marker label a change
@@ -408,6 +434,11 @@ final class StatsModel: ObservableObject {
   private var lastThermalState: String?
   private var lastTurnPeakPages: Int?
   private var currentTurnPeakPages: Int = 0
+  /// Previous poll's `model_timing` `total_gpu_ms` (prefill + decode) and the
+  /// wall time it was taken at, for `Sample.modelGpuPercent`.
+  private var lastGpuMs: (prefill: Double, decode: Double, at: Date)?
+  /// Previous poll's decode token counters, for the draft/model TPS split.
+  private var lastDecodeTokens: (output: UInt64, acceptedDraft: UInt64)?
 
   private var markersURL: URL {
     let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -617,6 +648,54 @@ final class StatsModel: ObservableObject {
     if let last = lastSampleDate {
       sample.gap = now.timeIntervalSince(last) > 30
     }
+
+    // Heat (SMC + notify). SensorTelemetry lists its keys once off the main
+    // thread; until then, and on any failure, these stay nil.
+    let sensors = SensorTelemetry.shared
+    sample.heatLevel = sensors.heatLevel
+    sample.cpuTemperature = sensors.cpuTemperature
+    sample.gpuTemperature = sensors.gpuTemperature
+    sample.batteryTemperature = sensors.batteryTemperature
+    sample.fanRpm = sensors.fanRpm
+    sample.fanPercent = sensors.fanPercent
+    sample.systemWatts = sensors.systemWatts
+    sample.gpuLimitPercent = status.gpuShare?.percent
+
+    // Model GPU share over the poll interval, from the model_timing counters.
+    let currentGpu = (
+      prefill: status.modelTiming?.prefill?.totalGpuMs,
+      decode: status.modelTiming?.decode?.totalGpuMs
+    )
+    if let lastGpuMs, let prefill = currentGpu.prefill, let decode = currentGpu.decode {
+      sample.modelGpuPercent = HeatReading.modelGpuPercent(
+        prefillMs: prefill, decodeMs: decode, previous: (lastGpuMs.prefill, lastGpuMs.decode),
+        intervalSeconds: now.timeIntervalSince(lastGpuMs.at))
+    }
+    if let prefill = currentGpu.prefill, let decode = currentGpu.decode {
+      lastGpuMs = (prefill, decode, now)
+    } else {
+      lastGpuMs = nil
+    }
+
+    // sustainedTps split by draft acceptance.
+    if let output = m?.decodeOutputTokens, let accepted = m?.acceptedDraftTokens {
+      if let lastDecodeTokens {
+        sample.decodeDraftTps = nil
+        sample.decodeModelTps = nil
+        if output >= lastDecodeTokens.output, accepted >= lastDecodeTokens.acceptedDraft {
+          let split = HeatReading.decodeSplit(
+            sustainedTps: sample.sustainedTps,
+            draftDelta: Double(accepted - lastDecodeTokens.acceptedDraft),
+            outputDelta: Double(output - lastDecodeTokens.output))
+          sample.decodeDraftTps = split?.draft
+          sample.decodeModelTps = split?.model
+        }
+      }
+      lastDecodeTokens = (output, accepted)
+    } else {
+      lastDecodeTokens = nil
+    }
+
     lastSampleDate = now
 
     samples.append(sample)
