@@ -422,6 +422,11 @@ struct SeriesChart: View {
     let currentDashed = dashedSeries
     let currentBands = mode == .line ? resolvedHeatBands : []
     let domain = plotDomain ?? .distantPast ... .distantFuture
+    // Markers inside the axis: the same set that draws, and the only thing
+    // that earns the badge room below the plot.
+    let currentMarkers = markers.filter {
+      domain.lowerBound <= $0.date && $0.date <= domain.upperBound
+    }
     let span = domain.upperBound.timeIntervalSince(domain.lowerBound)
     let labelMargin = (span < 300 ? 28.0 : 18.0) * uiScale / max(160, (plotWidth ?? 740) - 34)
     let lastLabelDate = domain.upperBound.addingTimeInterval(-span * labelMargin)
@@ -530,7 +535,7 @@ struct SeriesChart: View {
           }
         }
       }
-      ForEach(markers.filter { domain.lowerBound <= $0.date && $0.date <= domain.upperBound }) {
+      ForEach(currentMarkers) {
         marker in
         if marker.label.hasPrefix(StatsModel.optionsMarkerPrefix) {
           // A changed running option: the change itself beside the line, the
@@ -665,7 +670,9 @@ struct SeriesChart: View {
     .chartYAxis { AxisMarks(format: Self.numbers) }
     .chartOverlay { _ in scrubOverlay }
     .padding(.top, 4)
-    .padding(.bottom, 22)
+    // Badge room, only while a marker is on the axis. The frame height never
+    // moves, so the 22 pt go to the plot area — the axis labels stay put.
+    .padding(.bottom, currentMarkers.isEmpty ? 0 : 22)
     .frame(height: 136)
     .onGeometryChange(for: CGFloat.self) {
       $0.size.width
@@ -683,12 +690,13 @@ struct SeriesChart: View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
         Text(
-          "\(title) \(unit.isEmpty ? "" : "(" + unit + ")")\(mode != .line ? " · \(bucketName)" : "")"
+          // Every legend number already carries its "%": the title leaves it out.
+          "\(title) \(unit.isEmpty || unit == "%" ? "" : "(" + unit + ")")\(mode != .line ? " · \(bucketName)" : "")"
         )
         .font(f(.caption, .semibold))
         .foregroundStyle(.secondary)
         .lineLimit(1)
-        Spacer()
+        Spacer(minLength: 0)
         if hoverDate != nil {
           scrubReadout
         } else if mode == .stackedBars {
@@ -811,6 +819,50 @@ func showsGpuLimit(samples: [Sample], window: TimeInterval) -> Bool {
   }
 }
 
+// MARK: - Model GPU smoothing
+
+/// Trailing mean of `modelGpuPercent` over the last `span` seconds, one entry
+/// per sample that has a value: the blue model line, its legend number and the
+/// scrub readout all read the same average (DESIGN.md § 2.7).
+///
+/// A `gap` empties the window — nothing before a gap counts after it. A sample
+/// without a value gets no entry, so it stays without a value; it does not
+/// reset the window. Pure and O(N) over the visible window: one running sum,
+/// called once before the chart is built.
+enum ModelGpuSmooth {
+  static func trailingMean(
+    from samples: ArraySlice<Sample>, span: TimeInterval
+  ) -> [Date: Double] {
+    var out: [Date: Double] = [:]
+    var held: [(date: Date, value: Double)] = []
+    var head = 0
+    var sum = 0.0
+    var count = 0
+    for sample in samples {
+      if sample.gap {
+        held.removeAll(keepingCapacity: true)
+        head = 0
+        sum = 0
+        count = 0
+        continue
+      }
+      guard let value = sample.modelGpuPercent else { continue }
+      held.append((sample.date, value))
+      sum += value
+      count += 1
+      let cutoff = sample.date.addingTimeInterval(-span)
+      while head < held.count, held[head].date < cutoff {
+        sum -= held[head].value
+        count -= 1
+        head += 1
+      }
+      // Rounding in the running sum must not turn a real 0 into "-0".
+      out[sample.date] = max(0, sum / Double(count))
+    }
+    return out
+  }
+}
+
 // MARK: - Metrics charts
 
 /// The Metrics tab's five charts (DESIGN.md § 2.7 order): decode at full
@@ -833,6 +885,9 @@ struct MetricsCharts: View {
     let cutoff = (samples.last?.date ?? .distantPast).addingTimeInterval(-window)
     let bands = HeatBands.bands(from: samples[StatsModel.lowerBound(cutoff, in: samples)...])
     let limitShown = showsGpuLimit(samples: samples, window: window)
+    // The model line's trailing average, computed over the visible window only.
+    let gpuMean = ModelGpuSmooth.trailingMean(
+      from: samples[StatsModel.lowerBound(cutoff, in: samples)...], span: 10)
     let decodeTop =
       colorScheme == .dark
       ? Color(red: 0xFF / 255, green: 0xE0 / 255, blue: 0xA8 / 255)
@@ -894,9 +949,9 @@ struct MetricsCharts: View {
           optionText: false
         )
         SeriesChart(
-          title: "GPU and fans", unit: "%",
+          title: "GPU 10s avg, fans", unit: "%",
           samples: samples, markers: markers,
-          value: { $0.modelGpuPercent }, color: .blue, primaryName: "model",
+          value: { gpuMean[$0.date] }, color: .blue, primaryName: "model",
           hoverDate: $hoverDate,
           extras: gpuFansExtras,
           yMax: 100,

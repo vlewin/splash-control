@@ -47,6 +47,7 @@ enum SnapView {
       name == "saved-runs"
       ? 880
       : name == "header-chips" || name == "metrics-header" || name == "metrics-heat"
+        || name == "metrics-unmarked"
         || name == "metrics-marker"
         ? 760
         : 480

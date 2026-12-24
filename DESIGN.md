@@ -281,6 +281,10 @@ Form cards follow the approved two-column row pattern (drawn in
 - **Heat level is a background band** (13 % fill, word at the top left of the
   band) in the temperature chart, never a line of its own.
 - **The GPU limit is a dashed secondary line**, hidden while it is 100 %.
+- **The model GPU line is a trailing 10 s mean**, one average for line, legend
+  and scrub alike, and the title names it; the limit and fan lines stay raw.
+- **Marker badges reserve 22 pt below the plot**, only while a marker lies in
+  the visible x domain; the chart frame height never changes, so the axis stays.
 - **Metrics page order**: heat tiles; decode at full width; temperature | GPU and
   fans; prefill | KV context cache. One marker line runs through all charts, its
   text stands only in the first. Sketch: `docs/mockups/metrics-heat.html`.

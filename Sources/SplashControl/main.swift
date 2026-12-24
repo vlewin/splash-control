@@ -8,6 +8,7 @@ if CommandLine.arguments.contains("--snap") {
     SnapView.register("header-chips") { AnyView(HeaderChipsSnap.view) }
     SnapView.register("metrics-header") { AnyView(MetricsHeaderSnap.view) }
     SnapView.register("metrics-heat") { AnyView(MetricsHeatSnap.view) }
+    SnapView.register("metrics-unmarked") { AnyView(MetricsHeatSnap.unmarked) }
     SnapView.register("metrics-marker") { AnyView(MetricsMarkerSnap.view) }
     SnapView.run(CommandLine.arguments)
   }

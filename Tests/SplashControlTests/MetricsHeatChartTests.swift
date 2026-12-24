@@ -55,6 +55,12 @@ struct MetricsHeatChartTests {
     #expect(bands[1].end == Self.t0.addingTimeInterval(2))
   }
 
+  private func gpu(_ offset: TimeInterval, _ percent: Double?, gap: Bool = false) -> Sample {
+    var s = sample(offset, level: nil, gap: gap)
+    s.modelGpuPercent = percent
+    return s
+  }
+
   @Test("the decode stack falls back to all-model when there is no split")
   func decodeFallback() {
     #expect(DecodeStack.parts(draft: 37, model: 21, sustained: 58) == (37, 21))
@@ -62,6 +68,43 @@ struct MetricsHeatChartTests {
     #expect(DecodeStack.parts(draft: nil, model: nil, sustained: 58) == (0, 58))
     // No sustained rate: no parts, the bucket stays empty.
     #expect(DecodeStack.parts(draft: nil, model: nil, sustained: nil) == (nil, nil))
+  }
+
+  @Test("the model line averages the readings of the last 10 s")
+  func gpuTrailingMean() {
+    let avg = ModelGpuSmooth.trailingMean(
+      from: [gpu(0, 10), gpu(1, 30), gpu(2, 50)][...], span: 10)
+    #expect(avg[Self.t0.addingTimeInterval(2)] == 30)
+  }
+
+  @Test("a reading older than the window leaves the average")
+  func gpuMeanForgets() {
+    let avg = ModelGpuSmooth.trailingMean(
+      from: [gpu(0, 100), gpu(11, 20), gpu(12, 40)][...], span: 10)
+    // At 11 the cutoff is 1, so the 100 is gone; at 12 only 20 and 40 count.
+    #expect(avg[Self.t0.addingTimeInterval(11)] == 20)
+    #expect(avg[Self.t0.addingTimeInterval(12)] == 30)
+  }
+
+  @Test("a gap ends the window, so nothing before it counts after")
+  func gpuMeanGap() {
+    let avg = ModelGpuSmooth.trailingMean(
+      from: [gpu(0, 80), gpu(1, nil, gap: true), gpu(2, 20)][...], span: 10)
+    #expect(avg[Self.t0.addingTimeInterval(1)] == nil)
+    #expect(avg[Self.t0.addingTimeInterval(2)] == 20)
+  }
+
+  @Test("a sample without a value stays without one; real 0 averages to 0")
+  func gpuMeanNilAndZero() {
+    let avg = ModelGpuSmooth.trailingMean(
+      from: [
+        gpu(0, nil), gpu(1, 0), gpu(2, 0), gpu(3, nil), gpu(4, 0),
+      ][...], span: 10)
+    #expect(avg[Self.t0] == nil)
+    #expect(avg[Self.t0.addingTimeInterval(1)] == 0)
+    // The valueless sample plots nothing but does not reset the window.
+    #expect(avg[Self.t0.addingTimeInterval(3)] == nil)
+    #expect(avg[Self.t0.addingTimeInterval(4)] == 0)
   }
 
   @Test("the GPU limit hides only while every visible value is 100")

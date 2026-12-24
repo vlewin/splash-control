@@ -9,6 +9,13 @@ enum MetricsHeatSnap {
   private static let window: TimeInterval = 15 * 60
   private static let start = Date().addingTimeInterval(-window)
 
+  /// The charts without a marker: the badge room goes to the plots.
+  static var unmarked: some View {
+    MetricsCharts(
+      samples: samples, markers: [], window: window,
+      contextCap: 256 * 1024, hoverDate: .constant(nil))
+  }
+
   static var view: some View {
     VStack(alignment: .leading, spacing: 14) {
       HeatTilesView(sample: topRow)
