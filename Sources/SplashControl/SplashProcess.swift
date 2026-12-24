@@ -1211,6 +1211,8 @@ final class SplashProcess: ObservableObject {
   /// Reconcile against a fresh /health result.
   func reconcile(healthy: Bool) {
     if let proc = process, proc.isRunning {
+      // An answer proves it ran, even when no "Ready ·" line came.
+      if healthy { serverEverRunning = true }
       if healthy && state != .running {
         state = .running
       } else if !healthy && state == .running {

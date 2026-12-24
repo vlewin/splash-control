@@ -233,6 +233,30 @@ struct ServerRecoveryTests {
     #expect(box.served.isEmpty, "a server that never became ready is a broken setting")
   }
 
+  /// The health answer alone proves a server ran: its "Ready ·" console line
+  /// may be missing or arrive late.
+  @MainActor
+  @Test("the app's own server that answered recovers without a Ready line")
+  func ownServerWithoutReadyLineRecovers() async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (process, box) = try makeProcess(dir: dir)
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    child.arguments = ["30"]
+    try child.run()
+    process.setOwnedProcessForTesting(child)
+
+    process.reconcile(healthy: true)
+    kill(child.processIdentifier, SIGKILL)
+    child.waitUntilExit()
+    process.setOwnedProcessForTesting(nil)
+    process.serverEnded(status: 9, reason: "uncaughtSignal")
+
+    await waitUntil { !box.served.isEmpty }
+    #expect(box.served.count == 1)
+  }
+
   @MainActor
   @Test("the setting off gives no recovery and keeps the state stopped")
   func settingOffNoRecovery() async throws {

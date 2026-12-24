@@ -32,8 +32,10 @@ shows_button() {
 
 finish() {
   echo "=== lifecycle result: $NPASS pass, $NFAIL fail in $(el) ==="
-  [ "$NFAIL" -eq 0 ]
-  exit
+  [ "$NFAIL" -eq 0 ] && exit
+  # The VM is deleted after the run: the app's log is the only trace of why.
+  tail -n 40 "$HOME"/Library/Logs/SplashControl/splash-control.log
+  exit 1
 }
 
 # must <seconds> <what> <command…> — poll until the command succeeds. Every step
