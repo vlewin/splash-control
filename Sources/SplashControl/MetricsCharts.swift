@@ -68,10 +68,13 @@ struct SeriesChart: View {
   /// Whether an option-change marker draws its text. The sketch keeps the
   /// line in every chart but the text only in the first.
   var optionText: Bool = true
+  /// Longer buckets for a narrower chart: 2 at half width gives the same bars
+  /// as a full-width chart.
+  var bucketScale: Double = 1
 
   private var bucketName: String {
     let seconds = Int(bucketDuration)
-    return seconds >= 60 ? "\(seconds / 60)m avg" : "\(seconds)s avg"
+    return seconds >= 60 && seconds % 60 == 0 ? "\(seconds / 60)m avg" : "\(seconds)s avg"
   }
 
   enum Mode {
@@ -117,11 +120,11 @@ struct SeriesChart: View {
     // - 30m (1800s) -> 20s buckets (90 bars max, solid 6-10pt width)
     // - 1h  (3600s) -> 40s buckets (90 bars max, solid 6-10pt width)
     if window <= 900 {
-      return 10
+      return 10 * bucketScale
     } else if window <= 1800 {
-      return 20
+      return 20 * bucketScale
     } else {
-      return 40
+      return 40 * bucketScale
     }
   }
 
@@ -497,8 +500,8 @@ struct SeriesChart: View {
                 y: .value(unit, pv),
                 width: .fixed(currentBarWidth)
               )
-              .foregroundStyle(color.opacity(0.85))
-              .cornerRadius(2)
+              .foregroundStyle(color)
+              .cornerRadius(1.5)
             } else {
               BarMark(
                 x: .value("Time", barDate(for: point)),
@@ -912,7 +915,8 @@ struct MetricsCharts: View {
           yMinFloor: 100.0,
           window: window,
           mode: .bars,
-          optionText: false
+          optionText: false,
+          bucketScale: 2
         )
         SeriesChart(
           title: "KV context cache", unit: "K tokens",

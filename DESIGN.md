@@ -273,6 +273,8 @@ Form cards follow the approved two-column row pattern (drawn in
 - **Discrete batch rates** (decode throughput, tok/s) use bucketed grouped bar
   charts, never continuous lines. Lines deceptively interpolate between isolated
   bursts and idle pauses, rendering artificial hanging slopes.
+- **Same bars at every chart width**: a half-width bar chart doubles its bucket (20 s
+  instead of 10 s at 15 min), so bar width and gaps match the full-width chart.
 - **Parts of one total are stacked, never grouped**: decode throughput stacks
   "from draft" (orange, bottom) and "from model" (light orange, top); the height
   is the total, which the legend names. Independent series are never stacked.
