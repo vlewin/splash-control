@@ -7,6 +7,7 @@ if CommandLine.arguments.contains("--snap") {
     SnapView.register("saved-runs") { AnyView(CodingBenchHistoryCard.savedRunsSnap) }
     SnapView.register("header-chips") { AnyView(HeaderChipsSnap.view) }
     SnapView.register("metrics-header") { AnyView(MetricsHeaderSnap.view) }
+    SnapView.register("metrics-heat") { AnyView(MetricsHeatSnap.view) }
     SnapView.register("metrics-marker") { AnyView(MetricsMarkerSnap.view) }
     SnapView.run(CommandLine.arguments)
   }

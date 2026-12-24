@@ -44,9 +44,10 @@ public struct RunningOptions: Equatable {
 extension RunningOptions {
 
   /// Adapter, Thinking, KV cache, Context, Parallel, GPU, Power — the § 2.4
-  /// "Metrics header" order. The model is the header's own subtitle, not a
-  /// chip. GPU shows below 100 %, Heat (after Power) only when elevated.
-  public func chips(powerName: String?, thermal: String?) -> [HeaderChip] {
+  /// "Metrics header" order. No Heat chip here: the Heat tile shows it.
+  /// GPU shows below 100 %, its live `/status` share when there is one, else
+  /// the running argument.
+  public func chips(powerName: String?, gpuPercent: Int? = nil) -> [HeaderChip] {
     var chips: [HeaderChip] = [
       HeaderChip(label: "Adapter", value: adapter, isMuted: adapter == "None"),
       HeaderChip(label: "Thinking", value: thinking),
@@ -54,20 +55,12 @@ extension RunningOptions {
       HeaderChip(label: "Context", value: context),
       HeaderChip(label: "Parallel", value: parallel),
     ]
-    if let share = Int(gpu), share < 100 {
+    let share = gpuPercent ?? Int(gpu)
+    if let share, share < 100 {
       chips.append(HeaderChip(label: "GPU", value: "\(share)%"))
     }
     if let powerName, !powerName.isEmpty {
       chips.append(HeaderChip(label: "Power", value: powerName))
-    }
-    if let thermal {
-      switch thermal.lowercased() {
-      case "fair", "serious", "critical":
-        chips.append(
-          HeaderChip(label: "Heat", value: thermal.capitalized, needsAttention: true))
-      default:
-        break
-      }
     }
     return chips
   }

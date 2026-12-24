@@ -60,3 +60,15 @@ struct SurfaceCardStyle: ShapeStyle {
 extension ShapeStyle where Self == SurfaceCardStyle {
   static var surfaceCard: SurfaceCardStyle { SurfaceCardStyle() }
 }
+
+/// The one yellow in the app (DESIGN.md § 2.10): heat "Moderate", `#ffd60a`
+/// in dark and `#a87900` in light. Resolved from a view's colour scheme like
+/// `SurfaceCardStyle`, so an offscreen render matches the appearance it is
+/// given instead of the process one.
+enum HeatPalette {
+  static func moderate(_ scheme: ColorScheme) -> Color {
+    scheme == .dark
+      ? Color(red: 0xFF / 255, green: 0xD6 / 255, blue: 0x0A / 255)
+      : Color(red: 0xA8 / 255, green: 0x79 / 255, blue: 0x00 / 255)
+  }
+}
