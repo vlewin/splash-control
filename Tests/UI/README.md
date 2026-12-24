@@ -11,7 +11,7 @@ no build, gate or release needs them.
 | `switch-model.sh --to "<title>" --dry-run` | Picks a model and picks the old one again | Yes: an open menu grabs mouse and keyboard |
 | `switch-model.sh --to "<title>" --allow-server-restart` | The same with two real server restarts, then restores the model | Yes, and the server is gone meanwhile |
 | `make ui-fake-test` | Exercises `Tests/UI/fake/splash` on a random loopback port | No; it starts and stops only its own fake process |
-| `make ui-vm-test` | Builds the app and runs `switch-model.sh` (both restarts) and `lifecycle.sh` (Stop, Start, crash with automatic recovery and its limit dialog, failed start, both quit choices, taking over a running server and recovering it) in a fresh macOS VM, against `fake/splash` | No; it needs 4 GB of free memory for about three minutes |
+| `make ui-vm-test` | Builds the app and runs `switch-model.sh` (both restarts) and `lifecycle.sh` (Stop, Start, a stop while the server keeps answering, crash with automatic recovery and its limit dialog, a restarted server that ends before it is ready, failed start, both quit choices, taking over a running server and recovering it) in a fresh macOS VM, against `fake/splash` | No; it needs 4 GB of free memory for about three minutes |
 
 `fake/splash` serves the schema 8 status fixture and delays readiness to make
 restart flows observable without loading a model. Its file is named

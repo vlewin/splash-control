@@ -14,6 +14,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/helpers.sh"
 BUNDLE="$HERE/../../dist/Splash.app"
 START_MODE="$HOME/.fake-splash-start"   # fake/splash refuses to start on "fail"
+SLOW_STOP="$HOME/.fake-splash-slow-stop"  # fake/splash answers 4 s after SIGTERM
 
 app_pid() { pgrep -f "$APP_PAT" | head -1; }
 app_runs() { [ -n "$(app_pid)" ]; }
@@ -77,6 +78,19 @@ press Start
 must 20 "Start brings the server back" server_ready
 must 10 "Live offers Stop again" shows_button Stop
 
+step "stop while the server is still answering"
+# The fake keeps answering /status for 4 s after SIGTERM: the stop asked for in
+# the app must survive those last polls and the server must not come back.
+touch "$SLOW_STOP"
+press Stop
+must 10 "Stop ends the server" server_gone
+sleep 10
+must 5 "server stays stopped 10 s after Stop" server_gone
+rm -f "$SLOW_STOP"
+press Start
+must 20 "Start brings the server back" server_ready
+must 10 "Live offers Stop again" shows_button Stop
+
 step "server crash"
 SRV_PID=$(server_pid)
 kill -9 "$SRV_PID"
@@ -103,6 +117,20 @@ dialog_press OK
 sleep 10
 must 10 "no server runs 10 s after the limit" server_gone
 # A pressed Start resets the limit and the server comes back.
+press Start
+must 20 "server starts after Start" server_ready
+must 10 "Live offers Stop again" shows_button Stop
+
+step "a restarted server that ends before it is ready"
+# Every start the recovery makes is refused by the start mode, so the server it
+# starts never runs. Those ends are the next attempts of the window, not the end
+# of the story: the limit still shows its dialog once.
+echo fail >"$START_MODE"
+kill -9 "$(server_pid)"
+must 30 "the limit shows its dialog after starts that end early" dialog_open
+dialog_press OK
+echo ok >"$START_MODE"
+# A pressed Start resets the count, so the server comes back.
 press Start
 must 20 "server starts after Start" server_ready
 must 10 "Live offers Stop again" shows_button Stop

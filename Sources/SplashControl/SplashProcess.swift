@@ -90,6 +90,18 @@ final class SplashProcess: ObservableObject {
     return rememberedPid != newPid
   }
 
+  /// Whether a listener answering a poll is a NEW server and not the one being
+  /// stopped: with no stop asked for, yes — whatever the listener is. After a
+  /// stop, only a process that started after it: the ending server keeps
+  /// answering /status for a few seconds while it finishes a request, and its
+  /// pid says nothing here (the launched process can be a launcher whose child
+  /// holds the port). An unknown start time counts as "before the stop".
+  nonisolated static func isNewServer(stopAskedAt: Date?, startedAt: Date?) -> Bool {
+    guard let stopAskedAt else { return true }
+    guard let startedAt else { return false }
+    return startedAt > stopAskedAt
+  }
+
   /// Records what an adopted server is actually running. Recorded on
   /// adoption because "what is actually running" is otherwise invisible: the
   /// tray only ever sees its own config, which may name a different model
@@ -118,13 +130,38 @@ final class SplashProcess: ObservableObject {
     adoptedPid = pid
     launchedArgs = nil
     serverEverRunning = true
-    serverEndedHandled = false
-    stopRequested = false
-    recoveryGeneration += 1
+    startedByRecovery = false
+    // A NEW server is a fresh story: a previous end no longer blocks the
+    // recovery and a stop asked for before it no longer applies. Only one that
+    // started after the stop is new — the ending server answers one more poll
+    // and its stop must survive (`isNewServer`).
+    if Self.isNewServer(
+      stopAskedAt: stopRequestedAt, startedAt: Self.processStartedAt(pid: pid))
+    {
+      serverEndedHandled = false
+      stopRequestedAt = nil
+      recoveryGeneration += 1
+    }
     let shown = args?.map { $0.contains(" ") ? "\"\($0)\"" : $0 }.joined(separator: " ")
     SplashLog.shared.log(
       "adopt_listener_args pid=\(pid) args=\(shown ?? "unknown")"
         + " model=\(adoptedModel ?? "unknown")")
+  }
+
+  /// When `pid` started, from the kernel (`sysctl KERN_PROC_PID`,
+  /// `kp_proc.p_starttime`). Nil when the kernel does not answer — a gone pid,
+  /// for instance — and `isNewServer` then reads it as "before the stop".
+  nonisolated static func processStartedAt(pid: pid_t) -> Date? {
+    var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    guard sysctl(&mib, 4, &info, &size, nil, 0) == 0,
+      size == MemoryLayout<kinfo_proc>.stride
+    else { return nil }
+    let started = info.kp_proc.p_starttime
+    return Date(
+      timeIntervalSince1970:
+        TimeInterval(started.tv_sec) + TimeInterval(started.tv_usec) / 1_000_000)
   }
 
   /// Exact argv of `pid` via sysctl KERN_PROCARGS2 (no shell splitting).
@@ -192,11 +229,18 @@ final class SplashProcess: ObservableObject {
   /// adopted. A server that never became ready is a broken setting, never
   /// recovered by itself.
   private var serverEverRunning = false
-  /// Set when a stop was asked for in the app (`stop()`, `stopListener()`,
-  /// `stopForQuit()`); cleared when the app starts, restarts or adopts.
-  /// Never cleared by a healthy poll: a server that got SIGTERM can still
-  /// answer one more poll, and it must not come back afterwards.
-  private var stopRequested = false
+  /// Whether the current server is the one the recovery started. Its end before
+  /// it is ready counts as the next attempt instead of `never_ran` — a start the
+  /// recovery made that dies early would otherwise end the story silently.
+  private var startedByRecovery = false
+  /// When a stop was asked for in the app (`stop()`, `stopListener()`,
+  /// `stopForQuit()`); nil when none was. Cleared when the app starts, restarts
+  /// or adopts a new server. Never cleared by a healthy poll: a server that got
+  /// SIGTERM can still answer one more poll, and it must not come back
+  /// afterwards. The time is kept with the flag because only a listener that
+  /// started after it is a new server (`isNewServer`).
+  private var stopRequestedAt: Date?
+  private var stopRequested: Bool { stopRequestedAt != nil }
   /// One ended server is acted on once, whichever caller comes first
   /// (termination handler or reconcile).
   private var serverEndedHandled = false
@@ -254,6 +298,10 @@ final class SplashProcess: ObservableObject {
 
   /// Testing seam: the pause before a recovery re-check (production: 1 s).
   var recoveryDelayForTesting: TimeInterval?
+
+  /// Testing seam: whether a restart is still in the queue, so a test waits for
+  /// the queue to drain instead of guessing how long one unit takes.
+  var isRestartQueuedForTesting: Bool { restartChain != nil }
 
   /// Testing seams for the synchronous probes; nil means the production
   /// value. Instance values, so tests running in parallel cannot see each
@@ -666,9 +714,12 @@ final class SplashProcess: ObservableObject {
     // flag set), one ended server is no longer pending, and the server has
     // not run yet. A start the user asked for begins the recovery count
     // fresh; a recovery's own restart keeps it.
-    stopRequested = false
+    stopRequestedAt = nil
     serverEndedHandled = false
     serverEverRunning = false
+    // The start the recovery performs owns the next end: a server it started
+    // that ends before it is ready is the next attempt, not `never_ran`.
+    startedByRecovery = !resetRecoveryLimit
     recoveryGeneration += 1
     if resetRecoveryLimit { recoveryLimit.reset() }
     console = []
@@ -780,7 +831,8 @@ final class SplashProcess: ObservableObject {
   func stop(hard: Bool = false) {
     // A stop asked for in the app: the ended server must not come back by
     // itself. Cleared when the app starts, restarts or adopts.
-    stopRequested = true
+    let askedBefore = stopRequestedAt
+    stopRequestedAt = Date()
     if let proc = process {
       if proc.isRunning {
         if hard {
@@ -795,6 +847,11 @@ final class SplashProcess: ObservableObject {
     } else if isPortListening(port: config.port) {
       if stopListener() {
         appendConsole(["(stopped)"])
+      } else {
+        // The port check got no answer: nothing was stopped and the server
+        // lives on, so this stop asked for nothing — a later end of it is still
+        // recovered, unless an earlier stop is still ending it.
+        stopRequestedAt = askedBefore
       }
     }
   }
@@ -842,18 +899,22 @@ final class SplashProcess: ObservableObject {
   /// "(stopped)" line over a possibly live server.
   @discardableResult
   func stopListener() -> Bool {
+    let askedBefore = stopRequestedAt
     let pids: [pid_t]
     do {
       pids = try listenerPids(port: config.port)
     } catch {
       SplashLog.shared.log("stop_listener no_answer port=\(config.port)")
+      // Nothing was stopped: the flag goes back to what it was before this call,
+      // so a server that lives on is still recovered when it ends.
+      stopRequestedAt = askedBefore
       onBlocked?(
         "Server not stopped. macOS did not answer which program uses port \(config.port). Please try again."
       )
       return false
     }
     if !pids.isEmpty {
-      stopRequested = true
+      stopRequestedAt = Date()
       SplashLog.shared.log("stop_listener pids=\(pids) port=\(config.port)")
       for pid in pids { kill(pid, SIGTERM) }
     } else {
@@ -872,7 +933,8 @@ final class SplashProcess: ObservableObject {
   /// possibly live server (AppDelegate asks again, or lets the user quit
   /// anyway). A server the app started itself is stopped without that check.
   func stopForQuit() async -> Bool {
-    stopRequested = true
+    let askedBefore = stopRequestedAt
+    stopRequestedAt = Date()
     if let proc = process, proc.isRunning {
       let pid = proc.processIdentifier
       process = nil
@@ -887,6 +949,8 @@ final class SplashProcess: ObservableObject {
       splashPids = try listenerPids(port: config.port).filter { Self.isSplashProcess($0) }
     } catch {
       SplashLog.shared.log("stop_for_quit no_answer port=\(config.port)")
+      // Nothing was stopped: the flag goes back to what it was before this call.
+      stopRequestedAt = askedBefore
       return false
     }
     for pid in splashPids { await Self.terminate(pid: pid) }  // SIGTERM + SIGKILL fallback
@@ -1178,7 +1242,7 @@ final class SplashProcess: ObservableObject {
       // next poll — no log, nothing marked as handled. A restart in flight
       // owns the state: a poll must not schedule a check that would act on
       // the newer server.
-      if process == nil, !healthy, serverEverRunning,
+      if process == nil, !healthy, serverEverRunning || startedByRecovery,
         restartChain == nil, state != .restarting,
         Self.isPidGone(adoptedPid)
       {
@@ -1194,6 +1258,9 @@ final class SplashProcess: ObservableObject {
   struct RecoveryDecisionInput: Equatable {
     var autoRecover: Bool
     var serverWasRunning: Bool
+    /// True when the ending server is the one the recovery started: its end
+    /// before it is ready is the next attempt, not "never ran".
+    var startedByRecovery: Bool
     var stopRequested: Bool
     var restartInFlight: Bool
     /// True when the remembered pid is really gone (ESRCH), or when there
@@ -1212,7 +1279,9 @@ final class SplashProcess: ObservableObject {
   /// the reason recovery did not happen.
   nonisolated static func recoveryDecision(_ input: RecoveryDecisionInput) -> RecoveryDecision {
     guard input.autoRecover else { return .skip("setting_off") }
-    guard input.serverWasRunning else { return .skip("never_ran") }
+    // A server that never became ready is a broken setting; the one the
+    // recovery started is the exception, or its own early end ends the story.
+    guard input.serverWasRunning || input.startedByRecovery else { return .skip("never_ran") }
     guard !input.stopRequested else { return .skip("stop_requested") }
     guard !input.restartInFlight else { return .skip("restart_in_flight") }
     guard input.pidGone else { return .skip("pid_alive") }
@@ -1266,6 +1335,7 @@ final class SplashProcess: ObservableObject {
         RecoveryDecisionInput(
           autoRecover: config.autoRecover,
           serverWasRunning: serverEverRunning,
+          startedByRecovery: startedByRecovery,
           stopRequested: stopRequested,
           restartInFlight: restartChain != nil || state == .restarting,
           pidGone: Self.isPidGone(pid ?? adoptedPid),

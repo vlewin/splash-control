@@ -26,8 +26,8 @@ public struct RecoveryLimit: Equatable {
     return true
   }
 
-  /// How many attempts are currently counted — the attempt number is
-  /// `attemptCount + 1` once `allow` returned true.
+  /// How many attempts are currently counted — the attempt `allow` just allowed
+  /// is number `attemptCount`.
   public var attemptCount: Int { attempts.count }
 
   /// Attempts inside the window as of `now`, without storing anything — the

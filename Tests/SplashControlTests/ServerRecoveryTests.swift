@@ -33,6 +33,15 @@ struct ServerRecoveryTests {
     return url.path
   }
 
+  /// lsof that never answers: the port probe gets no answer within the limit,
+  /// which is "no answer", not "port free".
+  private func writeHangTool(_ dir: URL) throws -> String {
+    let url = dir.appendingPathComponent("hang-tool")
+    try "#!/bin/sh\nexec sleep 30\n".write(to: url, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    return url.path
+  }
+
   /// The recovery captures by reference: a value-type array returned from a
   /// helper would be a copy the caller never sees appended to.
   @MainActor
@@ -72,8 +81,8 @@ struct ServerRecoveryTests {
 
   private func baseline() -> SplashProcess.RecoveryDecisionInput {
     SplashProcess.RecoveryDecisionInput(
-      autoRecover: true, serverWasRunning: true, stopRequested: false,
-      restartInFlight: false, pidGone: true, attemptsAllowed: true)
+      autoRecover: true, serverWasRunning: true, startedByRecovery: false,
+      stopRequested: false, restartInFlight: false, pidGone: true, attemptsAllowed: true)
   }
 
   @Test("the decision recovers when every condition holds")
@@ -103,6 +112,17 @@ struct ServerRecoveryTests {
     #expect(SplashProcess.recoveryDecision(input) == .limitReached)
   }
 
+  @Test("a server the recovery started is the next attempt even before it is ready")
+  func recoveryStartedServerCounts() {
+    var input = baseline()
+    input.serverWasRunning = false
+    #expect(SplashProcess.recoveryDecision(input) == .skip("never_ran"))
+    input.startedByRecovery = true
+    #expect(
+      SplashProcess.recoveryDecision(input) == .recover,
+      "a start the recovery made that ends early must not end the story")
+  }
+
   // MARK: - Adoption recording (the stale-argv fix)
 
   @Test("an adoption is recorded for the first pid and a new pid, not the same one")
@@ -115,6 +135,19 @@ struct ServerRecoveryTests {
     #expect(SplashProcess.shouldRecordAdoption(rememberedPid: 4242, newPid: 4343))
     // No pid: nothing to record.
     #expect(!SplashProcess.shouldRecordAdoption(rememberedPid: 4242, newPid: nil))
+  }
+
+  @Test("a listener is a new server only when it started after the stop")
+  func isNewServerCases() {
+    let stop = Date()
+    // No stop asked for: a fresh story whatever the listener is.
+    #expect(SplashProcess.isNewServer(stopAskedAt: nil, startedAt: nil))
+    #expect(SplashProcess.isNewServer(stopAskedAt: nil, startedAt: stop.addingTimeInterval(-60)))
+    // After a stop: only a process that started after it.
+    #expect(SplashProcess.isNewServer(stopAskedAt: stop, startedAt: stop.addingTimeInterval(1)))
+    #expect(!SplashProcess.isNewServer(stopAskedAt: stop, startedAt: stop.addingTimeInterval(-1)))
+    // An unknown start time counts as "before the stop".
+    #expect(!SplashProcess.isNewServer(stopAskedAt: stop, startedAt: nil))
   }
 
   @Test("isPidGone: a living pid is not gone, a reaped one is, and nil/0 need no check")
@@ -235,12 +268,11 @@ struct ServerRecoveryTests {
     // once-per-server guard while keeping the recovery count, which is
     // exactly what this test reads.
 
-    // Three ends, three recoveries: the count survives every queue restart.
-    // The queue is drained before the next end: `.restarting` is set inside
-    // `performRestart`, and `start()` — which resets the once-per-server
-    // guard — runs in the same MainActor turn, so observing the state from
-    // the test means the guard is already reset.
+    // Three ends, three recoveries: the count survives every queue restart. The
+    // queue is drained before every end: a restart in flight skips the check,
+    // and the end it skipped is gone (`serverEndedHandled`).
     for attempt in 1...3 {
+      await waitUntil { !process.isRestartQueuedForTesting }
       process.reconcile(healthy: true)
       process.serverEnded(status: nil, reason: nil)
       await waitUntil {
@@ -252,6 +284,7 @@ struct ServerRecoveryTests {
     // The fourth end within the window is not started again.
     let message =
       "Splash ended 3 times in 10 minutes and was not started again. Check the Logs tab, then press Start."
+    await waitUntil { !process.isRestartQueuedForTesting }
     process.reconcile(healthy: true)
     process.serverEnded(status: nil, reason: nil)
     await waitUntil { process.state == .failed(message) }
@@ -266,6 +299,58 @@ struct ServerRecoveryTests {
     #expect(blocked.count == 1)
   }
 
+  /// The server the recovery started, ending before it is ready: that end is the
+  /// next attempt, so a start that keeps dying reaches the limit like any other
+  /// instead of ending the story silently.
+  @MainActor
+  @Test("a recovery server that ends before it is ready is retried up to the limit")
+  func recoveryServerEndingEarlyHitsLimit() async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var cfg = SplashConfig()
+    cfg.port = Self.testPort
+    let process = SplashProcess(config: cfg)
+    process.splashBinaryForTesting = try writeAnswerTool(dir)
+    process.lsofPathForTesting = try writeAnswerTool(dir)
+    process.probeTimeoutForTesting = 1
+    process.recoveryDelayForTesting = 0
+    var blocked: [String] = []
+    process.onBlocked = { blocked.append($0) }
+
+    // The crash, and the recovery's first start (attempt 1). SPLASH_CONTROL_NO_SPAWN
+    // refuses the spawn, so the server it started never runs.
+    process.reconcile(healthy: true)
+    process.serverEnded(status: nil, reason: nil)
+    await waitUntil { process.recoveryLimit.attemptCount == 1 }
+
+    // Each of those starts ends before it is ready. The queue drains first: a
+    // restart in flight skips the check, and the state the termination handler
+    // leaves is `.stopped`.
+    for attempt in 2...3 {
+      await waitUntil { !process.isRestartQueuedForTesting }
+      process.enterStateForTesting(.stopped)
+      process.serverEnded(status: nil, reason: nil)
+      await waitUntil { process.recoveryLimit.attemptCount == attempt }
+    }
+    #expect(blocked.isEmpty)
+
+    // The fourth end within the window is the limit: the message, once, and the
+    // failed state stands.
+    let message =
+      "Splash ended 3 times in 10 minutes and was not started again. Check the Logs tab, then press Start."
+    await waitUntil { !process.isRestartQueuedForTesting }
+    process.enterStateForTesting(.stopped)
+    process.serverEnded(status: nil, reason: nil)
+    await waitUntil { process.state == .failed(message) }
+    #expect(process.recoveryLimit.attemptCount == 3)
+    #expect(blocked == [message], "exactly one blocked message with the same text")
+    process.reconcile(healthy: false)
+    process.serverEnded(status: nil, reason: nil)
+    try? await Task.sleep(for: .milliseconds(200))
+    #expect(process.state == .failed(message))
+    #expect(blocked.count == 1)
+  }
+
   /// An lsof stand-in that reports one pid as the listener, so an adoption
   /// is drivable with a chosen pid.
   private func writeLsofEcho(_ dir: URL, pid: pid_t) throws -> String {
@@ -273,6 +358,30 @@ struct ServerRecoveryTests {
     try "#!/bin/sh\nprintf '%s\\n' \(pid)\n".write(to: url, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     return url.path
+  }
+
+  /// A child that answers /status for a second after SIGTERM and then ends on
+  /// its own — a server finishing a request while it is stopped.
+  private func makeSlowEndingChild() throws -> Process {
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/bin/sh")
+    child.arguments = ["-c", "trap 'sleep 1; exit 0' TERM; while :; do sleep 0.05; done"]
+    try child.run()
+    return child
+  }
+
+  /// The pid a launcher's child wrote to `path`, waited for: the shell writes
+  /// it a beat after the start.
+  private func waitForWrittenPid(_ path: String) -> pid_t? {
+    for _ in 0..<200 {
+      if let text = try? String(contentsOfFile: path, encoding: .utf8),
+        let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0
+      {
+        return pid
+      }
+      usleep(10_000)
+    }
+    return nil
   }
 
   /// A child that has already exited and been reaped: its pid is gone (ESRCH).
@@ -340,31 +449,153 @@ struct ServerRecoveryTests {
   }
 
   @MainActor
-  @Test("an in-app stop is cleared by a new adoption, not by the same pid")
-  func adoptionClearsStopOnlyForNewPid() async throws {
+  @Test("an in-app stop is cleared by a server that started after it, not by the ending one")
+  func adoptionClearsStopOnlyForNewServer() async throws {
     let dir = try makeTempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let gonePid = try makeGonePid()
 
-    // A new pid after the stop: the adoption clears it and the server recovers.
+    // A process that starts AFTER the stop: a really new server, so the adoption
+    // clears the stop and the server recovers — also when its pid is one the app
+    // has seen before, which is why the decision reads the start time.
     let (process, box) = try makeProcess(dir: dir)
     process.stop()  // the in-app stop: the flag is set
-    process.lsofPathForTesting = try writeLsofEcho(dir, pid: gonePid)
-    process.reconcile(healthy: true)  // adopts the NEW pid
-    process.reconcile(healthy: false)  // gone: recovers
+    let fresh = Process()
+    fresh.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    fresh.arguments = ["1"]
+    try fresh.run()
+    process.lsofPathForTesting = try writeLsofEcho(dir, pid: fresh.processIdentifier)
+    process.reconcile(healthy: true)  // adopts it: a fresh story
+    fresh.waitUntilExit()  // … and it is gone again
+    process.reconcile(healthy: false)
     await waitUntil { box.served.count == 1 }
-    #expect(box.served.count == 1, "the new adoption cleared the in-app stop")
+    #expect(box.served.count == 1, "the new server cleared the in-app stop")
 
-    // The same pid after the stop: nothing is cleared, nothing recovers —
-    // a server that got SIGTERM can answer one more poll.
+    // The ending server (its start time unknown: the pid is gone already): nothing
+    // is cleared and nothing recovers — a server that got SIGTERM can answer one
+    // more poll.
+    let gonePid = try makeGonePid()
     let (process2, box2) = try makeProcess(dir: dir)
     process2.lsofPathForTesting = try writeLsofEcho(dir, pid: gonePid)
     process2.reconcile(healthy: true)  // adopts the pid (first time)
     process2.stop()  // the in-app stop
-    process2.reconcile(healthy: true)  // the same pid: the story stands
-    process2.reconcile(healthy: false)  // gone: still no recovery
+    process2.reconcile(healthy: true)  // the same pid, gone: the story stands
+    process2.reconcile(healthy: false)  // still no recovery
     try? await Task.sleep(for: .milliseconds(200))
     #expect(box2.served.isEmpty)
+  }
+
+  /// A stop survives the poll of a listener that is a CHILD of the launched
+  /// process: the launched process can be a launcher whose child holds the port,
+  /// so the pid says nothing about which server answered.
+  @MainActor
+  @Test("a stop survives a listener that is a child of the launched process")
+  func stopWithChildListenerStaysStopped() async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (process, box) = try makeProcess(dir: dir)
+    let pidFile = dir.appendingPathComponent("child-pid").path
+    let launcher = Process()
+    launcher.executableURL = URL(fileURLWithPath: "/bin/sh")
+    launcher.arguments = ["-c", "sleep 2 & echo $! > '\(pidFile)'; wait"]
+    try launcher.run()
+    let childPid = try #require(waitForWrittenPid(pidFile), "the launcher's child never reported")
+    process.setOwnedProcessForTesting(launcher)
+    process.enterStateForTesting(.running)
+    process.lsofPathForTesting = try writeLsofEcho(dir, pid: childPid)
+
+    process.stop()  // SIGTERM to the launcher; the child keeps the "port"
+    process.reconcile(healthy: true)  // the child answers: the story stands
+    launcher.waitUntilExit()
+    // The child ends on its own within its two seconds; wait until the kernel
+    // forgets it, then the poll sees a server that is gone.
+    await waitUntil { SplashProcess.isPidGone(childPid) }
+    process.reconcile(healthy: false)
+    try? await Task.sleep(for: .milliseconds(400))
+    #expect(box.served.isEmpty, "the launcher's child undid the stop")
+  }
+
+  /// `stopForQuit()` waits for the child to end; a healthy poll in that window
+  /// must not undo the stop.
+  @MainActor
+  @Test("a quit stop that waits over a healthy poll keeps the stop")
+  func stopForQuitOverHealthyPollStaysStopped() async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (process, box) = try makeProcess(dir: dir)
+    let child = try makeSlowEndingChild()
+    let pid = child.processIdentifier
+    process.setOwnedProcessForTesting(child)
+    process.enterStateForTesting(.running)
+    process.lsofPathForTesting = try writeLsofEcho(dir, pid: pid)
+
+    let poll = Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(200))
+      process.reconcile(healthy: true)  // lands while stopForQuit waits
+    }
+    #expect(await process.stopForQuit())
+    _ = await poll.value
+    await waitUntil { SplashProcess.isPidGone(pid) }
+    process.reconcile(healthy: false)
+    try? await Task.sleep(for: .milliseconds(400))
+    #expect(box.served.isEmpty, "the healthy poll undid the quit stop")
+  }
+
+  /// A stop whose port check got no answer stopped nothing: the server lives on,
+  /// so a later end must still be recovered.
+  @MainActor
+  @Test("a stop whose port check got no answer leaves the server recoverable")
+  func stopWithNoAnswerStaysRecoverable() async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (process, box) = try makeProcess(dir: dir)
+    process.probeTimeoutForTesting = 0.5
+    process.reconcile(healthy: true)  // the server ran
+
+    process.lsofPathForTesting = try writeHangTool(dir)
+    process.stop()  // no answer: nothing was stopped
+    process.lsofPathForTesting = try writeAnswerTool(dir)
+    process.reconcile(healthy: false)  // the server that lives on ends
+    await waitUntil { !box.served.isEmpty }
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(box.served.count == 1, "a stop that stopped nothing must not block the recovery")
+  }
+
+  /// A second Stop without an answer must not forget the first one, which is
+  /// still ending the server.
+  @MainActor
+  @Test("a second stop with no answer keeps the first stop")
+  func secondStopWithNoAnswerKeepsFirst() async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (process, box) = try makeProcess(dir: dir)
+    process.probeTimeoutForTesting = 0.5
+    process.reconcile(healthy: true)  // the server ran
+
+    process.stop()  // the first stop: answered
+    process.lsofPathForTesting = try writeHangTool(dir)
+    process.stop()  // the second: no answer
+    process.lsofPathForTesting = try writeAnswerTool(dir)
+    process.reconcile(healthy: false)
+    try? await Task.sleep(for: .milliseconds(400))
+    #expect(box.served.isEmpty, "the second stop undid the first one")
+  }
+
+  @MainActor
+  @Test("a quit stop whose port check got no answer leaves the server recoverable")
+  func stopForQuitWithNoAnswerStaysRecoverable() async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (process, box) = try makeProcess(dir: dir)
+    process.probeTimeoutForTesting = 0.5
+    process.reconcile(healthy: true)
+
+    process.lsofPathForTesting = try writeHangTool(dir)
+    #expect(await process.stopForQuit() == false, "no answer: nothing was stopped")
+    process.lsofPathForTesting = try writeAnswerTool(dir)
+    process.reconcile(healthy: false)
+    await waitUntil { !box.served.isEmpty }
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(box.served.count == 1, "a quit stop that stopped nothing must not block the recovery")
   }
 
   @MainActor
@@ -418,5 +649,29 @@ struct ServerRecoveryTests {
     try? await Task.sleep(for: .milliseconds(200))
     #expect(box.served.isEmpty, "no check is scheduled during a restart")
     #expect(process.state == .restarting, "the poll writes nothing over the restart")
+  }
+
+  /// A server the app launched keeps answering /status for a few seconds while
+  /// it finishes a request after SIGTERM. The stop must survive that poll.
+  @MainActor
+  @Test("an own server that answers one poll after the stop stays stopped")
+  func ownStopWhileAnsweringStaysStopped() async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (process, box) = try makeProcess(dir: dir)
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/bin/sh")
+    child.arguments = ["-c", "trap 'sleep 0.5; exit 0' TERM; while :; do sleep 0.05; done"]
+    try child.run()
+    try await Task.sleep(for: .milliseconds(200))
+    process.setOwnedProcessForTesting(child)
+    process.enterStateForTesting(.running)
+    process.lsofPathForTesting = try writeLsofEcho(dir, pid: child.processIdentifier)
+    process.stop()
+    process.reconcile(healthy: true)
+    child.waitUntilExit()
+    process.reconcile(healthy: false)
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(box.served.isEmpty, "Stop was undone")
   }
 }
