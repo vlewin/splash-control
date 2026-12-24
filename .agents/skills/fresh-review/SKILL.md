@@ -45,8 +45,10 @@ Say in two sentences what the plan or change does and why. If you cannot, that i
 - Name the proof of each criterion: **ran** (you saw output from this version) or **read**.
 - For each new test, name the wrong behaviour that makes it fail. None: it proves nothing.
   A bug-fix test failed before the fix. A pass only after a retry is a finding.
-- Walk through likely orders: twice in a row, during another action, cancelled halfway. State
-  that is set is also cleared, and not too early.
+- For each flag, buffer or process handle the change sets or clears, write one `Orders` line in the
+  report: the user acts again, or a poll or late answer arrives, **while the first action is still
+  ending**. Follow the code line by line: who gets the data, which flag is cleared too early?
+- Does a test cover that order with the real caller and real values? If not, name the missing test.
 - Same defect in similar code? Swallowed errors, races, leftovers, unrequested changes?
 
 ### safety (change, before merging)
@@ -65,6 +67,7 @@ Say in two sentences what the plan or change does and why. If you cannot, that i
 Lens: <lens> · Version: <sha> · Read: <files>
 <your sentences>
 Criteria: #1 pass, ran | #2 pass, read only | #3 fail
+Orders (correctness): <state>: <first action> → <second event before it ended> → <result, file:line>
 Findings, worst first, at most 8:
   BLOCKER|MAJOR|MINOR|NOTE file:line - <how a user gets there> gives <this wrong result>
 Not checked: <what> | none · Minutes: <n>

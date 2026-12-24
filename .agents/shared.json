@@ -1,5 +1,5 @@
 {
-  "version": "v0.3.0",
+  "version": "v0.4.1",
   "names": [
     "hooks/commit-msg",
     "scripts/agent_check.py",
@@ -11,7 +11,7 @@
   "files": {
     "hooks/commit-msg": "b485e5b34f273a995cc41be4e80b717f158633138f46b1bbc5c2ff8fc2bb11d9",
     "scripts/agent_check.py": "b791d6def8bd53ad3960da8b70f8748e7fa8e743ad16210caeb7b866e4cfef27",
-    "skills/fresh-review/SKILL.md": "b6a2db091bb305f90747f08946a6d86bd89254670db95c60e080052f9d1b6280",
+    "skills/fresh-review/SKILL.md": "32bca094806dcc8a53262bf7e93e808bcf68e4f2bd4b9ca8f9e91881948e6501",
     "skills/ready-done/SKILL.md": "5fd09ad059744bd0a6615719405484a7bceeb192ac78aac09bf39bd85e5346f3",
     "skills/task-delegate/SKILL.md": "ebd0239f3d57df16ce02f6234f2c77fe71b7bd85c1efa944289fd3d44f2f3296",
     "skills/ui-mockup/SKILL.md": "af08f3f00a809bed1eb57c222c2d3b7fb040a1a9efb0cbe45444c5b9e4d91c09"
