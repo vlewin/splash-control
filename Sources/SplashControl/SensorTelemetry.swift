@@ -7,15 +7,20 @@ import notify
 /// system power, plus the thermal-pressure level via `notify`.
 ///
 /// The SMC keys are undocumented and differ per Mac model, so the key table
-/// is enumerated once, off the main thread (about 3,600 keys in ~0.15 s), and
+/// is enumerated once, by the first read (about 3,600 keys in ~0.15 s), and
 /// only the wanted ones (`Tp*`, `Tg*`, `TB*`, `F<i>Ac`, `F<i>Mx`, `FNum`,
 /// `PSTR`) are kept with their announced type and size; every poll reads only
 /// those. Access is read-only — a key is never written — and an unknown size
 /// or type yields nil, never a crash and never a stand-in number. One IOKit
-/// connection lives for the life of the app. Until the key list is ready, or
-/// on any failure, all values are nil.
-final class SensorTelemetry {
-  static let shared = SensorTelemetry()
+/// connection lives for the life of the app. On any failure all values are nil.
+///
+/// Not thread-safe on purpose: the only instance lives inside `poller()`,
+/// whose serial queue is the one place that opens and reads.
+final class SensorTelemetry: @unchecked Sendable {
+  @MainActor static func poller() -> HeatPoller {
+    let sensors = SensorTelemetry()
+    return HeatPoller { sensors.read() }
+  }
 
   // MARK: - AppleSMC struct layout
 
@@ -59,14 +64,27 @@ final class SensorTelemetry {
   }
 
   private var connect: io_connect_t = 0
-  private var cache: [SensorKey]?
-  private let lock = NSLock()
+  private var keys: [SensorKey] = []
+  private var thermalCheck: Int32?
+  private var prepared = false
 
-  private init() {
-    registerThermalPressureCheck()
-    DispatchQueue.global(qos: .utility).async { [weak self] in
-      self?.buildCache()
+  private init() {}
+
+  private func read() -> HeatValues {
+    if !prepared {
+      prepared = true
+      registerThermalPressureCheck()
+      buildKeys()
     }
+    var values = HeatValues()
+    values.level = heatLevel
+    values.cpuTemperature = temperatureMean(prefix: "Tp")
+    values.gpuTemperature = temperatureMean(prefix: "Tg")
+    values.batteryTemperature = temperatureMean(prefix: "TB")
+    values.fanRpm = fanRpm
+    values.fanPercent = fanPercent
+    values.systemWatts = systemWatts
+    return values
   }
 
   // MARK: - IOKit plumbing
@@ -111,10 +129,8 @@ final class SensorTelemetry {
   }
 
   /// One-time enumeration of the whole key table; keeps only the keys this
-  /// app reads, with their announced data type and size. Runs once, from
-  /// `init`; the lock is held only to publish the result, so a poll on the
-  /// main thread never waits for the listing.
-  private func buildCache() {
+  /// app reads, with their announced data type and size.
+  private func buildKeys() {
     open()
     // #KEY needs the same two-step read as any key: info first, then bytes.
     var info = SMCParamData()
@@ -149,20 +165,12 @@ final class SensorTelemetry {
           code: byIndex.key, type: Self.name(of: about.keyInfo.type),
           size: Int(about.keyInfo.size)))
     }
-    lock.lock()
-    cache = found
-    lock.unlock()
-  }
-
-  private func cached() -> [SensorKey] {
-    lock.lock()
-    defer { lock.unlock() }
-    return cache ?? []
+    keys = found
   }
 
   private func values(where keep: (String, SensorKey) -> Bool) -> [Double] {
     var values: [Double] = []
-    for key in cached() {
+    for key in keys {
       let name = key.name
       guard keep(name, key), let raw = readRaw(key),
         let value = HeatReading.decode(raw, type: key.type)
@@ -176,15 +184,11 @@ final class SensorTelemetry {
 
   /// Thermal pressure level 0–4 (0 Nominal … 4 Sleeping), nil when the notify
   /// source is unavailable or reports an unknown level.
-  var heatLevel: Int? {
+  private var heatLevel: Int? {
     var state: UInt64 = 0
-    guard notify_get_state(thermalCheck, &state) == 0 else { return nil }
+    guard let thermalCheck, notify_get_state(thermalCheck, &state) == 0 else { return nil }
     return HeatReading.thermalPressureLevel(Int(state))
   }
-
-  var cpuTemperature: Double? { temperatureMean(prefix: "Tp") }
-  var gpuTemperature: Double? { temperatureMean(prefix: "Tg") }
-  var batteryTemperature: Double? { temperatureMean(prefix: "TB") }
 
   private func temperatureMean(prefix: String) -> Double? {
     let values = values(where: { name, key in
@@ -195,19 +199,19 @@ final class SensorTelemetry {
 
   /// Actual fan speeds in rpm; empty when there are no fans or no answer.
   /// 0 rpm is a real reading ("Off"), not a missing one.
-  var fanRpm: [Double] {
+  private var fanRpm: [Double] {
     values(where: { name, _ in name.hasPrefix("F") && name.hasSuffix("Ac") }).sorted()
   }
 
   /// Mean of actual over maximum across all fans, 0–100; nil with no fans or
   /// no answer.
-  var fanPercent: Double? {
-    let acKeys = cached().filter { $0.name.hasPrefix("F") && $0.name.hasSuffix("Ac") }
+  private var fanPercent: Double? {
+    let acKeys = keys.filter { $0.name.hasPrefix("F") && $0.name.hasSuffix("Ac") }
     var actuals: [Double] = []
     var maxes: [Double] = []
     for ac in acKeys {
       guard let mxName = HeatReading.fanMaximumKey(forActual: ac.name),
-        let mx = cached().first(where: { $0.name == mxName }),
+        let mx = keys.first(where: { $0.name == mxName }),
         let actualRaw = readRaw(ac), let actual = HeatReading.decode(actualRaw, type: ac.type),
         let maxRaw = readRaw(mx), let max = HeatReading.decode(maxRaw, type: mx.type)
       else { continue }
@@ -218,24 +222,18 @@ final class SensorTelemetry {
   }
 
   /// Total system power draw in watts (`PSTR`), nil when unreadable.
-  var systemWatts: Double? {
-    guard let key = cached().first(where: { $0.name == "PSTR" }), let raw = readRaw(key) else {
+  private var systemWatts: Double? {
+    guard let key = keys.first(where: { $0.name == "PSTR" }), let raw = readRaw(key) else {
       return nil
     }
     return HeatReading.decode(raw, type: key.type)
   }
-}
 
-// MARK: - Thermal pressure notify
-
-private var thermalCheck: Int32 = 0
-private let thermalCheckLock = NSLock()
-private var thermalCheckRegistered = false
-
-private func registerThermalPressureCheck() {
-  thermalCheckLock.lock()
-  defer { thermalCheckLock.unlock() }
-  guard !thermalCheckRegistered else { return }
-  thermalCheckRegistered = true
-  _ = notify_register_check("com.apple.system.thermalpressurelevel", &thermalCheck)
+  private func registerThermalPressureCheck() {
+    var token: Int32 = 0
+    guard notify_register_check("com.apple.system.thermalpressurelevel", &token) == 0 else {
+      return
+    }
+    thermalCheck = token
+  }
 }

@@ -466,7 +466,11 @@ final class StatsModel: ObservableObject {
 
   /// `options` is the command line of the server these samples come from; the
   /// first reading only sets it, a later different one marks the charts.
-  func ingest(_ status: StatusDTO, powerMode: Int?, options: RunningOptions? = nil) {
+  /// `heat` is this poll's sensor reading; the default is "no values".
+  func ingest(
+    _ status: StatusDTO, powerMode: Int?, options: RunningOptions? = nil,
+    heat: HeatValues = HeatValues()
+  ) {
     let now = Date()
     self.powerMode = powerMode
     if let label = optionMarkers.label(for: options) {
@@ -649,16 +653,13 @@ final class StatsModel: ObservableObject {
       sample.gap = now.timeIntervalSince(last) > 30
     }
 
-    // Heat (SMC + notify). SensorTelemetry lists its keys once off the main
-    // thread; until then, and on any failure, these stay nil.
-    let sensors = SensorTelemetry.shared
-    sample.heatLevel = sensors.heatLevel
-    sample.cpuTemperature = sensors.cpuTemperature
-    sample.gpuTemperature = sensors.gpuTemperature
-    sample.batteryTemperature = sensors.batteryTemperature
-    sample.fanRpm = sensors.fanRpm
-    sample.fanPercent = sensors.fanPercent
-    sample.systemWatts = sensors.systemWatts
+    sample.heatLevel = heat.level
+    sample.cpuTemperature = heat.cpuTemperature
+    sample.gpuTemperature = heat.gpuTemperature
+    sample.batteryTemperature = heat.batteryTemperature
+    sample.fanRpm = heat.fanRpm
+    sample.fanPercent = heat.fanPercent
+    sample.systemWatts = heat.systemWatts
     sample.gpuLimitPercent = status.gpuShare?.percent
 
     // Model GPU share over the poll interval, from the model_timing counters.

@@ -2657,6 +2657,7 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/BenchCompare.swift \
   Sources/SplashControlKit/RecoveryLimit.swift \
   Sources/SplashControlKit/HeatReading.swift \
+  Sources/SplashControlKit/HeatPoller.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \
