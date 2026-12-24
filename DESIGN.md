@@ -140,6 +140,16 @@ Two kinds; never mix their treatments.
 (`ctx 128K`, `mem 52G`, `disk 10G`): `border-subtle` fill, radius `sm`,
 6 pt × 2 pt padding, `caption` type. Always `.lineLimit(1)`.
 
+**Live header** — line 1 holds the model name and the engine status, the only
+coloured pill. Line 2 holds condition chips with a `text-secondary` label and a
+`text-primary` value, in this order: Adapter, GPU, Power, Heat, Chip, Requests.
+- A chip that needs attention is `warning` on a 15 % `warning` fill, label and
+  value: a saved adapter that differs from the running one
+  (`qwen4-pi → qwen4-opencode after restart`), heat, timed-out requests.
+- Adapter always shows; without one it reads `None` in `text-secondary`. GPU
+  shows below 100 %, Heat only when elevated.
+- Server not running: only Adapter and GPU, with the values of the next start.
+
 **Selection chips** — interactive items the user adds, orders, edits or
 removes (benchmark models, configs, variants):
 - `surface-control` fill, radius `md`, 10 pt × 6 pt padding, `chip` type,

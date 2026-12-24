@@ -1410,25 +1410,17 @@ struct DashboardView: View {
             .controlSize(.small)
             .tint(.orange)
         }
-        powerChip
-        thermalChip
-        gpuShareChip
-        if let device = stats.latest?.memoryPlan?.device?.deviceName {
-          chip(device, .cyan)
-        }
-        if let n = stats.latest?.requests?.completed {
-          let timedOut = stats.latest?.requests?.timedOut ?? 0
-          chip(
-            timedOut > 0 ? "\(n) req · \(timedOut) timeout" : "\(n) req",
-            timedOut > 0 ? .orange : Color.secondary)
-        }
         Spacer()
-        if case .running = process.state {
-          Text("Running")
-            .font(f(.caption))
-            .foregroundStyle(.secondary)
-        }
       }
+
+      // Line 2: every fact except engine status, as neutral labelled chips
+      // (DESIGN.md § 2.4 "Live header").
+      HeaderChips(
+        chips: headerChips,
+        gpuHelp: gpuShareHelp,
+        heatHelp: thermalHelp,
+        adapterHelp: adapterHelp
+      )
 
       // The title above is the *serving* model; the tray starts the
       // *configured* one. When they differ, the next tray-started server
@@ -1454,6 +1446,54 @@ struct DashboardView: View {
         )
       }
     }
+  }
+
+  /// The `--lora` path of the running server. When neither the launched nor
+  /// the adopted command line survived, the saved adapter stands in for it,
+  /// so an adopted server never shows a false "after restart" warning.
+  private var runningAdapterPath: String? {
+    guard let args = process.launchedArgs ?? process.adoptedArgs else {
+      return ServerArguments.flagValue("--lora", in: process.launchArgs)
+    }
+    return ServerArguments.flagValue("--lora", in: args)
+  }
+
+  private var savedAdapterPath: String? {
+    ServerArguments.flagValue("--lora", in: process.launchArgs)
+  }
+
+  private var headerChips: [HeaderChip] {
+    HeaderChip.chips(
+      isRunning: process.state == .running,
+      runningAdapter: runningAdapterPath,
+      savedAdapter: savedAdapterPath,
+      gpuShare: config.config.gpuShare,
+      powerName: stats.powerMode.map(PowerMode.name),
+      thermal: stats.latest?.thermalState,
+      deviceName: stats.latest?.memoryPlan?.device?.deviceName,
+      completed: stats.latest?.requests?.completed,
+      timedOut: stats.latest?.requests?.timedOut)
+  }
+
+  /// The GPU chip keeps the old pill's help: share, this run's pauses, and
+  /// the flag that sets it.
+  private var gpuShareHelp: String {
+    "GPU share \(config.config.gpuShare) %"
+      + (stats.latest?.gpuShare?.pausedMs.map {
+        " · \(String(format: "%.1f", $0 / 1000)) s paused this run"
+      } ?? "")
+      + " · --gpu-share \(config.config.gpuShare) (splash 1.8.1+)"
+  }
+
+  /// The heat chip keeps the old pill's help.
+  private var thermalHelp: String? {
+    guard let thermal = stats.latest?.thermalState, !thermal.isEmpty else { return nil }
+    return "Thermal state: \(thermal.capitalized). GPU/CPU throttling may occur."
+  }
+
+  /// The adapter chip shows the name; its help carries the full path.
+  private var adapterHelp: String? {
+    process.state == .running ? (runningAdapterPath ?? savedAdapterPath) : savedAdapterPath
   }
 
   /// Engine status, from `StatsModel.agentStatus`. Falls back to our own

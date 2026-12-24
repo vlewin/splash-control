@@ -41,8 +41,9 @@ enum SnapView {
     DispatchQueue.main.asyncAfter(deadline: .now() + 8) { exit(3) }
 
     // The saved-runs card is a 7-column table: 480 pt would squeeze every
-    // column, so it renders at a realistic window width.
-    let width: CGFloat = name == "saved-runs" ? 880 : 480
+    // column, so it renders at a realistic window width. header-chips renders
+    // at the Live tab's 760 pt minimum width.
+    let width: CGFloat = name == "saved-runs" ? 880 : name == "header-chips" ? 760 : 480
     guard let png = renderPNG(name, dark: args.contains("--dark"), width: width),
       (try? png.write(to: URL(fileURLWithPath: out))) != nil
     else {

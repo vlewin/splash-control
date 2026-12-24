@@ -5,6 +5,7 @@ if CommandLine.arguments.contains("--snap") {
   // Offscreen one-case render (issue #90): exits before the tray exists.
   MainActor.assumeIsolated {
     SnapView.register("saved-runs") { AnyView(CodingBenchHistoryCard.savedRunsSnap) }
+    SnapView.register("header-chips") { AnyView(HeaderChipsSnap.view) }
     SnapView.run(CommandLine.arguments)
   }
 }
