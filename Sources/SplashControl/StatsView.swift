@@ -41,14 +41,15 @@ struct StatsView: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 0) {
-        // Nested Sub-Navigation (DESIGN.md § 2.1): 8 pt above and below,
-        // set on the bar itself; the stack adds no space of its own.
+        // Nested Sub-Navigation (DESIGN.md § 2.1): 8 pt above and below as
+        // seen on screen — the space above comes from the toolbar's own 8 pt,
+        // so the bar sets only the bottom and the stack adds no top padding.
         FixedSegmented(
           width: 480, titles: SubTab.allCases.map(\.rawValue), values: SubTab.allCases,
           selection: $subTab
         )
         .fixedSize()
-        .padding(.vertical, 8)
+        .padding(.bottom, 8)
 
         VStack(spacing: 16) {
           switch subTab {
@@ -61,7 +62,8 @@ struct StatsView: View {
           }
         }
       }
-      .padding(16)
+      .padding(.horizontal, 16)
+      .padding(.bottom, 16)
       .reportContentHeight("stats-\(subTab.rawValue)-rows\(stats.rows.count)")
     }
     .frame(minWidth: 760)

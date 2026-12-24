@@ -1,3 +1,4 @@
+import Foundation
 import SplashControlKit
 import Testing
 
@@ -59,6 +60,8 @@ struct ServerArgvConfigTests {
     // Outside the vocabulary — 1M means 1,000,000 tokens here, not 1024K —
     // and already-suffixed values pass through untouched.
     #expect(ctx("1048576") == "1048576")
+    // The server echoes `1M` as 1000000, and that count reads back as `1M`.
+    #expect(ctx("1000000") == "1M")
     #expect(ctx("64K") == "64K")
     #expect(ctx("512") == "512")
   }
@@ -133,6 +136,31 @@ struct ServerArgvConfigTests {
     #expect(on.extraArgs == nil)
   }
 
+  @Test("a file cache flag is on only when its value is on")
+  func fileCacheValueReadback() {
+    let base = SplashConfig()
+    func ple(_ args: [String]) -> Bool {
+      ServerArguments.configDescribingServer(args + ["--model", "m"], base: base, lan: nil)
+        .pleFileCache
+    }
+    func expert(_ args: [String]) -> Bool {
+      ServerArguments.configDescribingServer(args + ["--model", "m"], base: base, lan: nil)
+        .expertFileCache
+    }
+    #expect(ple(["--ple-file-cache", "on"]))
+    #expect(!ple(["--ple-file-cache", "off"]))
+    // PLE also accepts `auto`; anything that is not `on` reads back off.
+    #expect(!ple(["--ple-file-cache", "auto"]))
+    #expect(ple(["--ple-file-cache=on"]))
+    #expect(!ple(["--ple-file-cache=off"]))
+    #expect(!ple([]))
+    #expect(expert(["--expert-file-cache", "on"]))
+    #expect(!expert(["--expert-file-cache", "off"]))
+    #expect(expert(["--expert-file-cache=on"]))
+    #expect(!expert(["--expert-file-cache=off"]))
+    #expect(!expert([]))
+  }
+
   @Test("a --host matching this Mac's LAN address binds as lan, not custom")
   func lanHostAdoptsAsLan() {
     let base = SplashConfig()
@@ -166,5 +194,35 @@ struct ServerArgvConfigTests {
     // Same drop as the no-log path, and the line names the flag that went.
     #expect(kept == ["--keep=true", "positional"])
     #expect(logged == ["extra_args_dropped unverified=--allowed-origin reason=not in --help"])
+  }
+
+  /// `splash serve` keeps `--lora` and `--language-only` to itself; the served
+  /// directory's model.json is the only trace of the adapter.
+  @Test("an adopted server keeps its LoRA adapter")
+  func adoptedServerKeepsAdapter() throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("splash-manifest-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let args = ["python3", "-m", "server.server", dir.path, "--model", "m"]
+    func adopted(_ manifest: String, languageOnly: Bool = false) throws -> SplashConfig {
+      try Data(manifest.utf8).write(to: dir.appendingPathComponent("model.json"))
+      var base = SplashConfig()
+      base.loraAdapter = "/old/adapter"
+      base.languageOnly = languageOnly
+      let flags = ServerArguments.launcherFlags(servedBy: args, savedLanguageOnly: languageOnly)
+      return ServerArguments.configDescribingServer(args + flags, base: base, lan: nil)
+    }
+
+    let lora =
+      #"{"vision_format":"gguf","files":{"lora/adapter_config.json":{"path":"/a/my lora/adapter_config.json"}}}"#
+    #expect(try adopted(lora).loraAdapter == "/a/my lora")
+    #expect(try adopted(lora, languageOnly: true).languageOnly == false)
+
+    let plain = #"{"vision_format":"none","files":{}}"#
+    #expect(try adopted(plain).loraAdapter == nil)
+    #expect(try adopted(plain).languageOnly == false)
+    #expect(try adopted(plain, languageOnly: true).languageOnly)
+    #expect(ServerArguments.launcherFlags(servedBy: ["splash"], savedLanguageOnly: true).isEmpty)
   }
 }

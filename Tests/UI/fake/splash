@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -77,6 +78,12 @@ ThreadingTCPServer.daemon_threads = True
 server = ThreadingTCPServer((host, port), Handler)
 
 def stop(_signum, _frame):
+    # ~/.fake-splash-slow-stop: keep answering /status for four seconds while the
+    # server ends, the way a real one finishes a request after SIGTERM. The main
+    # thread stays in serve_forever, so the polls are really served.
+    if (Path.home() / ".fake-splash-slow-stop").exists():
+        threading.Timer(4.0, lambda: os._exit(0)).start()
+        return
     server.server_close()
     raise SystemExit(0)
 

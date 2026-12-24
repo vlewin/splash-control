@@ -20,6 +20,7 @@ obvious result (icon, colour, text, order, spacing): build it; the owner looks a
    not be invented in code.
 4. Real labels and believable values. No private data, host names or machine paths.
 5. Show only controls that will work.
+6. Charts, meters or number tiles: read `charts.md` in this folder first.
 
 ## 3. Choose the kind of picture
 

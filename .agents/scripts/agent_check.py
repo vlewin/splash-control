@@ -4,13 +4,15 @@
   agent_check.py check BRIEF.md --thinking low [--reason "..."] [--role review]
   agent_check.py times "text from the brief" [--limit 15]
   agent_check.py times --worktree FOLDER-PART [--limit 15]    safer: a brief can be quoted elsewhere
-  agent_check.py running [--max 2]      Pi agents busy now, all projects together
+  agent_check.py running [--max 2]      Pi agents busy now, all projects together. A hot Mac lowers the
+                                        limit for NEW starts: level 2 one agent, 3 or higher none
 
 check: exit 1 when the brief breaks a rule; its size only warns. times: read-only, never prints message text.
 """
 import argparse
 import json
 import re
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -103,6 +105,42 @@ def running(pi_dir, now, quiet_min=10):
     return busy
 
 
+HEAT = ["nominal", "moderate", "heavy", "trapping", "sleeping"]  # macOS OSThermalNotification.h
+
+
+def tool(*command):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def heat_level():
+    """0 to 4, or None when macOS gives no usable answer."""
+    m = re.fullmatch(r"com\.apple\.system\.thermalpressurelevel ([0-4])",
+                     tool("notifyutil", "-g", "com.apple.system.thermalpressurelevel").strip())
+    return int(m[1]) if m else None
+
+
+def steady_heat(read=heat_level, wait=time.sleep):
+    """The lower of two readings 30 s apart, so a short peak does not count."""
+    first = read()
+    if first is None or first < 2:
+        return first
+    wait(30)
+    second = read()
+    return None if second is None else min(first, second)
+
+
+def top_cpu(count=3):
+    rows = [line.split(None, 1) for line in tool("ps", "-Aceo", "pcpu=,comm=", "-r").splitlines()[:count]]
+    return ", ".join(f"{r[1].strip()} {r[0]}%" for r in rows if len(r) == 2) or "unknown"
+
+
+def heat_limit(limit, level):
+    return limit if level is None or level < 2 else min(limit, 1) if level == 2 else 0
+
+
 def clock(seconds):
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -149,8 +187,20 @@ def main(argv=None):
         busy = running(a.pi_dir, time.time())
         for name, r in busy:
             print(f"  {name}, last sign of life {clock(r['last'])}")
-        print(f"{len(busy)} of {a.max} busy: " + ("start the next one" if len(busy) < a.max else "WAIT"))
-        return 0 if len(busy) < a.max else 1
+        limit = a.max
+        if len(busy) < a.max:  # full anyway: the heat changes nothing
+            level = steady_heat()
+            limit = heat_limit(a.max, level)
+            if level is None:
+                print("NOTE: heat level unknown, normal limit used")
+            elif limit < a.max:
+                print(f"HEAT: level {level} ({HEAT[level]}), limit {limit} instead of {a.max}. "
+                      f"Busiest programs: {top_cpu()}")
+        go = len(busy) < limit
+        print(f"{len(busy)} of {limit} busy: " + ("start the next one" if go else "WAIT"))
+        if not go and limit < a.max:
+            print("Leave running agents alone. Try again in a few minutes; tell the user after about 15 minutes.")
+        return 0 if go else 1
     if not a.needle and not a.worktree:
         p.error("times needs a text or --worktree")
     now, found = time.time(), 0

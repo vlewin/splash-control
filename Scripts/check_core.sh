@@ -235,13 +235,21 @@ lint_check "toolbar pill hides the system shared background in dark only" \
     "grep -qF 'sharedBackgroundVisibility(colorScheme == .dark ? .hidden : .automatic)' \
 Sources/SplashControl/DashboardView.swift"
 
-# 12. Sub-tab bars (DESIGN.md § 2.1): 8 pt above and below, set on the bar
-#     itself. The old 4-pt-top/12-pt-bottom split read as a centred bar with
-#     a dead band under it; the lint pins the current shape.
+# 12. Sub-tab bars (DESIGN.md § 2.1): 8 pt above and below as seen on screen.
+#     The space above comes from the toolbar's own 8 pt, so the bar sets only
+#     the bottom padding and no parent adds top padding. The old 4-pt-top split
+#     read as a centred bar with a dead band under it; the lint pins the shape.
 for _view in Sources/SplashControl/SettingsView.swift Sources/SplashControl/StatsView.swift; do
-    lint_check "$_view sub-tab bar has .padding(.vertical, 8)" \
-        "grep -q '\.padding(\.vertical, 8)' '$_view'"
+    lint_check "$_view sub-tab bar has .padding(.bottom, 8)" \
+        "grep -q '\.padding(\.bottom, 8)' '$_view'"
 done
+lint_check "Statistics stack keeps .padding(.horizontal, 16).padding(.bottom, 16)" \
+    "grep -q '\.padding(\.horizontal, 16)' Sources/SplashControl/StatsView.swift \
+&& grep -A 1 '\.padding(\.bottom, 16)' Sources/SplashControl/StatsView.swift \
+| grep -q 'reportContentHeight'"
+lint_check "no .padding(16) around the Statistics stack" \
+    "! grep -B 1 'reportContentHeight' Sources/SplashControl/StatsView.swift \
+| grep -q '\.padding(16)'"
 lint_check "no sub-tab bar keeps the old .padding(.top, 4) right after FixedSegmented" \
     "! grep -A 6 'FixedSegmented(' Sources/SplashControl/SettingsView.swift \
 Sources/SplashControl/StatsView.swift | grep -q '\.padding(\.top, 4)'"
@@ -2636,6 +2644,8 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/SplashConfig.swift \
   Sources/SplashControlKit/HardwarePreset.swift \
   Sources/SplashControlKit/ServerArguments.swift \
+  Sources/SplashControlKit/HeaderChip.swift \
+  Sources/SplashControlKit/RunningOptions.swift \
   Sources/SplashControlKit/PendingRestart.swift \
   Sources/SplashControlKit/ModelPreset.swift \
   Sources/SplashControlKit/BenchPreset.swift \
@@ -2645,6 +2655,7 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/CodingBench.swift \
   Sources/SplashControlKit/BenchmarkData.swift \
   Sources/SplashControlKit/BenchCompare.swift \
+  Sources/SplashControlKit/RecoveryLimit.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \

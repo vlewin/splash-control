@@ -1,0 +1,14 @@
+#!/bin/sh
+# Conventional Commits: version numbers are made from these words.
+# Switch on once per clone, worktrees included: git config core.hooksPath .agents/hooks
+subject=$(grep -v '^#' "$1" | sed '/./,$!d' | head -n 1)
+case "$subject" in [Mm]erge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;; esac
+printf '%s\n' "$subject" | grep -Eq \
+  '^(feat|fix|perf|docs|refactor|chore|style|test|build|ci|revert)(\([^()]+\))?!?: [^ ]' && exit 0
+cat >&2 <<EOF
+Commit stopped, not a Conventional Commit: $subject
+Write "type: what changed" or "type(scope): what changed".
+  feat   the user of the app gets something new     fix  something works again
+  others: perf docs refactor chore style test build ci revert; "!" before ":" breaks something
+EOF
+exit 1

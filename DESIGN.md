@@ -111,8 +111,9 @@ one endless scroll. Use a segmented `Picker`:
 
 - centered at the top of the view body, directly under the toolbar
 - constrained: `maxWidth` 320 for 2 tabs, up to 480 for 4. Never full-ultrawide.
-- 8 pt above and 8 pt below, set on the bar itself (`.padding(.vertical, 8)`),
-  not inherited from the stack spacing
+- 8 pt above and 8 pt below as seen on screen: the space above comes from the
+  toolbar's own 8 pt, so the bar sets only the bottom (`.padding(.bottom, 8)`)
+  and no parent adds top padding
 - Title Case labels; mutually exclusive bodies via `switch subTab`
 - view-specific actions (`Reset`, `Run benchmark`) stay in their sub-tab's header
 - the user's selected sub-tab persists
@@ -139,6 +140,22 @@ Two kinds; never mix their treatments.
 **Condition chips** — read-only tags for model and hardware config
 (`ctx 128K`, `mem 52G`, `disk 10G`): `border-subtle` fill, radius `sm`,
 6 pt × 2 pt padding, `caption` type. Always `.lineLimit(1)`.
+
+**Live header** — line 1 holds the model name and the engine status, the only
+coloured pill. Line 2 holds condition chips with a `text-secondary` label and a
+`text-primary` value, in this order: Adapter, GPU, Power, Heat, Chip, Requests.
+- A chip that needs attention is `warning` on a 15 % `warning` fill, label and
+  value: a saved adapter that differs from the running one
+  (`qwen4-pi → qwen4-opencode after restart`), heat, timed-out requests.
+- Adapter always shows; without one it reads `None` in `text-secondary`. GPU
+  shows below 100 %, Heat only when elevated.
+- Server not running: only Adapter and GPU, with the values of the next start.
+
+**Metrics header** — the same chips for the options the running server uses:
+Adapter, Thinking, KV cache, Context, Parallel, GPU, Power, Heat. Never a saved
+value that is not running yet. Too narrow: a second row from GPU on, or from
+Power when GPU is hidden. A changed option draws a dashed line with its
+text (`Adapter None → qwen4-pi`) in every chart.
 
 **Selection chips** — interactive items the user adds, orders, edits or
 removes (benchmark models, configs, variants):

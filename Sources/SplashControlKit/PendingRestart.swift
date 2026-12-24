@@ -26,6 +26,19 @@ public enum PendingRestart {
     "--model-dir", "--port", "--binary", "--serve-record",
   ]
 
+  /// The server's own defaults, spelled out. A command line naming the default
+  /// runs the same server as one omitting the flag, so neither side counts it.
+  private static let defaultValues: [String: String] = [
+    "--expert-file-cache": "off",
+    "--ple-file-cache": "auto",
+    "--gpu-share": "100",
+  ]
+
+  private static func isDefault(_ pair: (name: String, value: String?)) -> Bool {
+    guard let expected = defaultValues[pair.name] else { return false }
+    return pair.value == expected
+  }
+
   private static let labels: [String: String] = [
     "--model": "Model",
     "--max-memory": "Max Memory",
@@ -84,13 +97,13 @@ public enum PendingRestart {
     let runningPairs = ServerArguments.flagPairs(running)
     var savedValues: [String: String] = [:]
     var savedNames: [String] = []
-    for pair in savedPairs where !ignoredFlags.contains(pair.name) {
+    for pair in savedPairs where !ignoredFlags.contains(pair.name) && !isDefault(pair) {
       if !savedNames.contains(pair.name) { savedNames.append(pair.name) }
       savedValues[pair.name] = merged(savedValues[pair.name], pair)
     }
     var runningValues: [String: String] = [:]
     var runningNames: [String] = []
-    for pair in runningPairs where !ignoredFlags.contains(pair.name) {
+    for pair in runningPairs where !ignoredFlags.contains(pair.name) && !isDefault(pair) {
       if !runningNames.contains(pair.name) { runningNames.append(pair.name) }
       runningValues[pair.name] = merged(runningValues[pair.name], pair)
     }

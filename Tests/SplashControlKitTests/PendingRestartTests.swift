@@ -129,6 +129,52 @@ func pendingRestartNormalized() {
     ).isEmpty)
 }
 
+@Test("PendingRestart: a flag spelling out the server default is no change")
+func pendingRestartServerDefaults() {
+  let defaults = [
+    ("--expert-file-cache", "off"),
+    ("--ple-file-cache", "auto"),
+    ("--gpu-share", "100"),
+  ]
+  for (flag, value) in defaults {
+    let explicit = ["serve", flag, value]
+    #expect(PendingRestart.changes(saved: ["serve"], running: explicit).isEmpty)
+    #expect(PendingRestart.changes(saved: explicit, running: ["serve"]).isEmpty)
+  }
+}
+
+@Test("PendingRestart: a value that is not the default is still a change")
+func pendingRestartNonDefaultIsAChange() {
+  // PLE's default is `auto`, so `off` is a real value on both sides.
+  #expect(
+    PendingRestart.changes(
+      saved: ["serve", "--ple-file-cache", "on"],
+      running: ["serve", "--ple-file-cache", "off"]
+    ) == [
+      .init(flag: "--ple-file-cache", label: "PLE File Cache", running: "off", saved: "on")
+    ])
+  // Expert file cache defaults to `off`, so a running `off` reads as no flag.
+  #expect(
+    PendingRestart.changes(
+      saved: ["serve", "--expert-file-cache", "on"],
+      running: ["serve", "--expert-file-cache", "off"]
+    ) == [
+      .init(flag: "--expert-file-cache", label: "Expert File Cache", running: nil, saved: "on")
+    ])
+  #expect(
+    PendingRestart.changes(saved: ["serve", "--ple-file-cache", "off"], running: ["serve"])
+      == [
+        .init(flag: "--ple-file-cache", label: "PLE File Cache", running: nil, saved: "off")
+      ])
+}
+
+@Test("PendingRestart: the server's 1000000 echo is the saved 1M")
+func pendingRestartMaxContextMillion() {
+  #expect(
+    PendingRestart.changes(saved: ["--max-context", "1M"], running: ["--max-context=1000000"])
+      .isEmpty)
+}
+
 @Test("PendingRestart: repeated flags compare every value")
 func pendingRestartRepeatedFlags() {
   let c = PendingRestart.changes(

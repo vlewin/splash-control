@@ -95,10 +95,40 @@ public enum ServerArguments {
   /// count never becomes a stray menu row.
   nonisolated public static func normalizedMaxContext(_ raw: String) -> String {
     let value = raw.trimmingCharacters(in: .whitespaces)
-    guard let tokens = Int(value), tokens > 0, tokens % 1024 == 0, tokens < 1_048_576 else {
-      return raw
-    }
+    guard let tokens = Int(value), tokens > 0 else { return raw }
+    // `1M` is 1,000,000 tokens, which no 1024 multiple spells — and that decimal
+    // count is exactly what the server echoes for `--max-context 1M`.
+    if tokens == 1_000_000 { return "1M" }
+    guard tokens % 1024 == 0, tokens < 1_048_576 else { return raw }
     return "\(tokens / 1024)K"
+  }
+
+  /// The flags `splash serve` consumes itself: the server's own command line
+  /// never names them, so an adopted argv needs them put back, or the config
+  /// synced from it loses the adapter. The served directory's `model.json`
+  /// lists the adapter's files. A server without vision either ran with
+  /// `--language-only` or has a text-only model, so only a saved flag is kept.
+  nonisolated public static func launcherFlags(
+    servedBy args: [String], savedLanguageOnly: Bool
+  ) -> [String] {
+    guard let module = args.firstIndex(of: "server.server"), module + 1 < args.count else {
+      return []
+    }
+    let manifest = URL(fileURLWithPath: args[module + 1]).appendingPathComponent("model.json")
+    guard let data = try? Data(contentsOf: manifest),
+      let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    else { return [] }
+    var flags: [String] = []
+    let files = json["files"] as? [String: Any]
+    if let adapter = files?["lora/adapter_config.json"] as? [String: Any],
+      let path = adapter["path"] as? String
+    {
+      flags += ["--lora", (path as NSString).deletingLastPathComponent]
+    }
+    if savedLanguageOnly, json["vision_format"] as? String == "none" {
+      flags.append("--language-only")
+    }
+    return flags
   }
 
   /// The config that describes the server this command line runs. Every field
@@ -155,8 +185,10 @@ public enum ServerArguments {
     cfg.sparseKvMemory = value("--sparse-kv-memory")
     cfg.verifyRows = value("--verify-rows")
     cfg.activations = value("--activations")
-    cfg.pleFileCache = on("--ple-file-cache")
-    cfg.expertFileCache = on("--expert-file-cache")
+    // Both carry a value (`off`/`auto`/`on`), so presence alone is not "on":
+    // a server run with `off` must read back as off.
+    cfg.pleFileCache = value("--ple-file-cache") == "on"
+    cfg.expertFileCache = value("--expert-file-cache") == "on"
     cfg.gpuShare =
       value("--gpu-share").flatMap(Int.init).map(SplashConfig.clampedGpuShare) ?? 100
     let hosts = pairs.filter { $0.name == "--allowed-host" }.compactMap(\.value)

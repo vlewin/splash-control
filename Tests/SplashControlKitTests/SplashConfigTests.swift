@@ -672,3 +672,17 @@ func bindScopeEmissionAndAdoption() {
   #expect(adopted.bindScope == "custom")
   #expect(adopted.bindHost == "192.0.2.9")
 }
+
+@Test("autoRecover: missing key defaults on, saved value round-trips")
+func autoRecoverDecodes() throws {
+  func decode(_ json: String) throws -> SplashConfig {
+    try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+  }
+  #expect(try decode("{}").autoRecover == true)
+  #expect(try decode(#"{"autoRecover":false}"#).autoRecover == false)
+  #expect(try decode(#"{"autoRecover":true}"#).autoRecover == true)
+  var cfg = SplashConfig()
+  cfg.autoRecover = false
+  let saved = try JSONEncoder().encode(cfg)
+  #expect(try JSONDecoder().decode(SplashConfig.self, from: saved).autoRecover == false)
+}

@@ -303,6 +303,9 @@ public struct SplashConfig: Codable, Equatable {
   public var dashboardFullScreen: Bool = false
   /// Launch the server when the app starts
   public var autoStart: Bool = false
+  /// Start the server again when it ends without the app asking for it
+  /// (at most 3 times in 10 minutes). Off = the app leaves it stopped.
+  public var autoRecover: Bool = true
   /// Stop a launched server when the app quits (Yes/No confirmed); false = leave it running
   public var stopOnQuit: Bool = true
   /// Launch the monitor app itself at macOS login (SMAppService)
@@ -516,7 +519,8 @@ public struct SplashConfig: Codable, Equatable {
       loraAdapter,
       loopAdaptersByModel,
       computeMode, profilesByModel,
-      showTrayTps, dashboardScale, dashboardFullScreen, autoStart, stopOnQuit, startOnLogin, theme,
+      showTrayTps, dashboardScale, dashboardFullScreen, autoStart, autoRecover, stopOnQuit,
+      startOnLogin, theme,
       pollIntervalSec,
       windowMinutes,
       persistentCache, cacheDir, idleRelease,
@@ -619,6 +623,8 @@ public struct SplashConfig: Codable, Equatable {
     dashboardFullScreen =
       try c.decodeIfPresent(Bool.self, forKey: .dashboardFullScreen) ?? d.dashboardFullScreen
     autoStart = try c.decodeIfPresent(Bool.self, forKey: .autoStart) ?? d.autoStart
+    // Older files predate the key: a missing key means the default (on).
+    autoRecover = try c.decodeIfPresent(Bool.self, forKey: .autoRecover) ?? d.autoRecover
     stopOnQuit = try c.decodeIfPresent(Bool.self, forKey: .stopOnQuit) ?? d.stopOnQuit
     startOnLogin = try c.decodeIfPresent(Bool.self, forKey: .startOnLogin) ?? d.startOnLogin
     // Same guard as bindScope: an out-of-set value would leave the Theme
