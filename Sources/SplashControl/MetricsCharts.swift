@@ -298,6 +298,10 @@ struct SeriesChart: View {
     return windowSamples.reversed().lazy.compactMap(extractor).first
   }
 
+  /// "4,480" in tiles, legends and axes alike, whatever the Mac's region.
+  private static let numbers = FloatingPointFormatStyle<Double>(
+    locale: Locale(identifier: "en_US"))
+
   private func legendItem(_ name: String, _ col: Color, value: Double? = nil) -> some View {
     HStack(spacing: 4) {
       Circle()
@@ -310,7 +314,8 @@ struct SeriesChart: View {
         Text(
           unit == "%"
             ? String(format: "%.0f%%", value)
-            : String(format: unit == "K tokens" && value < 100 ? "%.1f" : "%.0f", value)
+            : value.formatted(
+              Self.numbers.precision(.fractionLength(unit == "K tokens" && value < 100 ? 1 : 0)))
         )
         .font(f(.caption2, .semibold))
         .monospacedDigit()
@@ -654,6 +659,7 @@ struct SeriesChart: View {
       }
     }
     .chartYScale(domain: currentYLower...yUpper)
+    .chartYAxis { AxisMarks(format: Self.numbers) }
     .chartOverlay { _ in scrubOverlay }
     .padding(.top, 4)
     .padding(.bottom, 22)
@@ -946,7 +952,8 @@ private func contextCeilingLines(cap: Int?) -> [SeriesChart.ThresholdLine] {
       value: capK,
       label: capLabel,
       color: Color.secondary.opacity(0.75),
-      position: .bottom,
+      // Above the line: the active series never passes the cap, so nothing crosses it.
+      position: .top,
       alignment: .leading,
       pinsMax: capK <= 280.0
     )
