@@ -150,6 +150,12 @@ coloured pill. Line 2 holds condition chips with a `text-secondary` label and a
   shows below 100 %, Heat only when elevated.
 - Server not running: only Adapter and GPU, with the values of the next start.
 
+**Metrics header** — the same chips for the options the running server uses:
+Adapter, Thinking, KV cache, Context, Parallel, GPU, Power, Heat. Never a saved
+value that is not running yet. Too narrow: a second row from GPU on, or from
+Power when GPU is hidden. A changed option draws a dashed line with its
+text (`Adapter None → qwen4-pi`) in every chart.
+
 **Selection chips** — interactive items the user adds, orders, edits or
 removes (benchmark models, configs, variants):
 - `surface-control` fill, radius `md`, 10 pt × 6 pt padding, `chip` type,

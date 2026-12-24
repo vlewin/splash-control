@@ -496,7 +496,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     if let status {
       let power = await PowerMode.current()
-      stats.ingest(status, powerMode: power)
+      stats.ingest(
+        status, powerMode: power,
+        options: RunningOptions(
+          args: process.launchedArgs
+            ?? process.adoptedArgs))
       // Auto-purge is opt-in: freeing the weights costs a reload on the next
       // request, so it only fires when macOS is actually short of RAM and the
       // engine is idle. Critical pressure acts at once; warning only after

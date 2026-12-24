@@ -134,7 +134,7 @@ private struct HeroPanel: View {
 
 // MARK: - Chart
 
-private struct SeriesChart: View {
+struct SeriesChart: View {
   @Environment(\.uiScale) private var uiScale
   private var f: ScaledFont { ScaledFont(s: uiScale) }
   let title: String
@@ -529,62 +529,102 @@ private struct SeriesChart: View {
       }
       ForEach(markers.filter { domain.lowerBound <= $0.date && $0.date <= domain.upperBound }) {
         marker in
-        let markerColor: Color = {
-          switch marker.severity {
-          case .critical: return .red
-          case .warn: return .orange
-          default:
-            if marker.label.starts(with: "Thermal") { return .orange }
-            if marker.label.starts(with: "Compact") { return .orange }
-            return .blue
-          }
-        }()
-
-        RuleMark(x: .value("Mark", marker.date))
-          .foregroundStyle(markerColor.opacity(0.75))
-          .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-          .annotation(position: .bottom, alignment: .center, spacing: 18) {
-            Image(systemName: "arrowtriangle.up.fill")
-              .font(f(size: 6))
-              .foregroundStyle(markerColor)
-          }
-          .annotation(
-            position: .bottom, alignment: .center, spacing: 23,
-            overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
-          ) {
-            let (icon, badgeText): (String, String?) = {
-              if marker.label.starts(with: "Thermal") {
-                return ("flame.fill", nil)
-              } else if marker.label.starts(with: "Power") {
-                return ("bolt.fill", nil)
-              } else if marker.label.starts(with: "Compact") {
-                return ("scissors", marker.compactDuration)
-              }
-              return ("circle.fill", nil)
-            }()
-            HStack(spacing: 2) {
-              Image(systemName: icon)
-                .font(f(size: 7, weight: .semibold))
-              if let badgeText {
-                Text(badgeText)
-                  .font(f(size: 8, weight: .semibold, design: .monospaced))
-                  .lineLimit(1)
-              }
+        if marker.label.hasPrefix(StatsModel.optionsMarkerPrefix) {
+          // A changed running option: the change itself above the line, the
+          // generic slider badge below. caption2, one line, middle truncation —
+          // a long list must not cover the chart title or the plot.
+          let change = String(marker.label.dropFirst(StatsModel.optionsMarkerPrefix.count))
+          RuleMark(x: .value("Mark", marker.date))
+            .foregroundStyle(Color.secondary.opacity(0.75))
+            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            .annotation(
+              position: .top, alignment: .leading,
+              overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
+            ) {
+              Text(change)
+                .font(f(.caption2))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
             }
-            .foregroundStyle(markerColor)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .background(
-              RoundedRectangle(cornerRadius: 3)
-                .fill(Color(nsColor: .controlBackgroundColor))
-            )
-            .overlay(
-              RoundedRectangle(cornerRadius: 3)
-                .strokeBorder(markerColor.opacity(0.6), lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.12), radius: 1, x: 0, y: 1)
-            .help(marker.label)
-          }
+            .annotation(
+              position: .bottom, alignment: .center, spacing: 23,
+              overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
+            ) {
+              Image(systemName: "slider.horizontal.3")
+                .font(f(size: 7, weight: .semibold))
+                .foregroundStyle(Color.secondary)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .background(
+                  RoundedRectangle(cornerRadius: 3)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+                )
+                .overlay(
+                  RoundedRectangle(cornerRadius: 3)
+                    .strokeBorder(Color.secondary.opacity(0.6), lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(0.12), radius: 1, x: 0, y: 1)
+                .help(marker.label)
+            }
+        } else {
+          let markerColor: Color = {
+            switch marker.severity {
+            case .critical: return .red
+            case .warn: return .orange
+            default:
+              if marker.label.starts(with: "Thermal") { return .orange }
+              if marker.label.starts(with: "Compact") { return .orange }
+              return .blue
+            }
+          }()
+
+          RuleMark(x: .value("Mark", marker.date))
+            .foregroundStyle(markerColor.opacity(0.75))
+            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            .annotation(position: .bottom, alignment: .center, spacing: 18) {
+              Image(systemName: "arrowtriangle.up.fill")
+                .font(f(size: 6))
+                .foregroundStyle(markerColor)
+            }
+            .annotation(
+              position: .bottom, alignment: .center, spacing: 23,
+              overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
+            ) {
+              let (icon, badgeText): (String, String?) = {
+                if marker.label.starts(with: "Thermal") {
+                  return ("flame.fill", nil)
+                } else if marker.label.starts(with: "Power") {
+                  return ("bolt.fill", nil)
+                } else if marker.label.starts(with: "Compact") {
+                  return ("scissors", marker.compactDuration)
+                }
+                return ("circle.fill", nil)
+              }()
+              HStack(spacing: 2) {
+                Image(systemName: icon)
+                  .font(f(size: 7, weight: .semibold))
+                if let badgeText {
+                  Text(badgeText)
+                    .font(f(size: 8, weight: .semibold, design: .monospaced))
+                    .lineLimit(1)
+                }
+              }
+              .foregroundStyle(markerColor)
+              .padding(.horizontal, 4)
+              .padding(.vertical, 2)
+              .background(
+                RoundedRectangle(cornerRadius: 3)
+                  .fill(Color(nsColor: .controlBackgroundColor))
+              )
+              .overlay(
+                RoundedRectangle(cornerRadius: 3)
+                  .strokeBorder(markerColor.opacity(0.6), lineWidth: 1)
+              )
+              .shadow(color: Color.black.opacity(0.12), radius: 1, x: 0, y: 1)
+              .help(marker.label)
+            }
+        }
       }
       // The scrub rule, drawn last so it sits above the data.
       if let hoverDate, plotDomain.map({ $0.contains(hoverDate) }) == true {
@@ -1183,32 +1223,43 @@ struct DashboardView: View {
   }
 
   private var metricsHeader: some View {
-    HStack(alignment: .center, spacing: 12) {
-      let model = stats.latest?.instance?.model ?? config.config.model
-      VStack(alignment: .leading, spacing: 2) {
-        HStack(spacing: 8) {
-          Text("Metrics")
-            .font(f(.title3, .semibold))
-          statusChip
-          powerChip
-          thermalChip
-          gpuShareChip
-        }
-        Text("Rolling engine time series \u{b7} \(ModelCatalog.displayName(for: model))")
-          .font(f(.caption))
-          .foregroundStyle(.secondary)
-      }
-      Spacer()
+    let model = stats.latest?.instance?.model ?? config.config.model
+    return VStack(alignment: .leading, spacing: 9) {
       HStack(spacing: 8) {
-        Text("Window:")
-          .font(f(.subheadline, .medium))
-          .foregroundStyle(.secondary)
-        FixedSegmented(
-          width: 210, titles: ["15 min", "30 min", "1 h"], values: [15, 30, 60],
-          selection: $config.config.windowMinutes
-        )
-        .fixedSize()
+        Text("Metrics")
+          .font(f(.title3, .semibold))
+        statusChip
+        Spacer()
+        HStack(spacing: 8) {
+          Text("Window:")
+            .font(f(.subheadline, .medium))
+            .foregroundStyle(.secondary)
+          FixedSegmented(
+            width: 210, titles: ["15 min", "30 min", "1 h"], values: [15, 30, 60],
+            selection: $config.config.windowMinutes
+          )
+          .fixedSize()
+        }
       }
+      Text("Rolling engine time series \u{b7} \(ModelCatalog.displayName(for: model))")
+        .font(f(.caption))
+        .foregroundStyle(.secondary)
+      metricsOptionChips
+    }
+  }
+
+  /// The options the running server was started with (DESIGN.md § 2.4 "Metrics
+  /// header"): what the charts' numbers were produced under, never a saved
+  /// value that is not running yet. No server, no row.
+  @ViewBuilder
+  private var metricsOptionChips: some View {
+    let options = RunningOptions(args: process.launchedArgs ?? process.adoptedArgs)
+    if process.state == .running, let options {
+      MetricsOptionChips(
+        chips: options.chips(
+          powerName: stats.powerMode.map(PowerMode.name), thermal: stats.latest?.thermalState),
+        gpuHelp: gpuShareHelp(share: Int(options.gpu) ?? config.config.gpuShare),
+        heatHelp: thermalHelp, adapterHelp: runningAdapterPath)
     }
   }
 
@@ -1477,12 +1528,16 @@ struct DashboardView: View {
 
   /// The GPU chip keeps the old pill's help: share, this run's pauses, and
   /// the flag that sets it.
-  private var gpuShareHelp: String {
-    "GPU share \(config.config.gpuShare) %"
+  private var gpuShareHelp: String { gpuShareHelp(share: config.config.gpuShare) }
+
+  /// The Live chip shows the configured share, the Metrics chip the one the
+  /// running server was started with, so each help names its own.
+  private func gpuShareHelp(share: Int) -> String {
+    "GPU share \(share) %"
       + (stats.latest?.gpuShare?.pausedMs.map {
         " · \(String(format: "%.1f", $0 / 1000)) s paused this run"
       } ?? "")
-      + " · --gpu-share \(config.config.gpuShare) (splash 1.8.1+)"
+      + " · --gpu-share \(share) (splash 1.8.1+)"
   }
 
   /// The heat chip keeps the old pill's help.
@@ -1556,68 +1611,6 @@ struct DashboardView: View {
   /// Accent color for decode throughput and power mode (Auto -> Blue, Performance -> Amber).
   private var decodeColor: Color {
     powerColor
-  }
-
-  private var powerChip: some View {
-    let color = powerColor
-    return Text("⏻ \(PowerMode.name(stats.powerMode))")
-      .font(f(.caption, .medium))
-      .padding(.horizontal, 8 * uiScale)
-      .padding(.vertical, 3 * uiScale)
-      .background(color.opacity(0.15), in: Capsule())
-      .foregroundStyle(color)
-  }
-
-  @ViewBuilder
-  private var thermalChip: some View {
-    if let thermal = stats.latest?.thermalState, !thermal.isEmpty {
-      let (color, icon, isElevated): (Color, String, Bool) = {
-        switch thermal {
-        case "serious", "critical":
-          return (.red, "flame.fill", true)
-        case "fair":
-          return (.orange, "flame.fill", true)
-        default:
-          return (.secondary, "thermometer.medium", false)
-        }
-      }()
-
-      if isElevated {
-        HStack(spacing: 4) {
-          Image(systemName: icon)
-            .font(f(size: 9))
-          Text(thermal.capitalized)
-            .font(f(.caption, .medium))
-        }
-        .padding(.horizontal, 8 * uiScale)
-        .padding(.vertical, 3 * uiScale)
-        .background(color.opacity(0.15), in: Capsule())
-        .foregroundStyle(color)
-        .help("Thermal state: \(thermal.capitalized). GPU/CPU throttling may occur.")
-      }
-    }
-  }
-
-  /// Present only while the engine is paced: 100 % is the absence of a
-  /// setting, not a state worth a badge. A deliberate energy choice uses
-  /// secondary ink, never warning.
-  @ViewBuilder
-  private var gpuShareChip: some View {
-    if config.config.gpuShare < 100 {
-      Text("GPU \(config.config.gpuShare)%")
-        .font(f(.caption, .medium))
-        .padding(.horizontal, 8 * uiScale)
-        .padding(.vertical, 3 * uiScale)
-        .background(Color.secondary.opacity(0.15), in: Capsule())
-        .foregroundStyle(.secondary)
-        .help(
-          "GPU share \(config.config.gpuShare) %"
-            + (stats.latest?.gpuShare?.pausedMs.map {
-              " · \(String(format: "%.1f", $0 / 1000)) s paused this run"
-            } ?? "")
-            + " · --gpu-share \(config.config.gpuShare) (splash 1.8.1+)"
-        )
-    }
   }
 
   /// The hero number is the sustained rate, so the caption says which

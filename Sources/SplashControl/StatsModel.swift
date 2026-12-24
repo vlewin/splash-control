@@ -83,6 +83,22 @@ struct Sample: Identifiable {
   var gap: Bool = false
 }
 
+/// The running options of the ticks so far, and the marker label a change
+/// between two of them earns: nil on the first reading, on an unchanged reading
+/// and on a `nil` (no server to read), which keeps the last known options.
+struct OptionMarkerTracker {
+  private var last: RunningOptions?
+
+  mutating func label(for options: RunningOptions?) -> String? {
+    guard let options else { return nil }
+    defer { last = options }
+    guard let previous = last, previous != options,
+      let change = RunningOptions.changeLabel(from: previous, to: options)
+    else { return nil }
+    return StatsModel.optionsMarkerPrefix + change
+  }
+}
+
 /// A vertical annotation on the charts (power-mode switches, thermal state changes, manual notes).
 struct Marker: Identifiable, Codable, Equatable {
   enum Severity: String, Codable {
@@ -355,6 +371,17 @@ final class StatsModel: ObservableObject {
   }
   @Published private(set) var powerMode: Int?
 
+  /// The prefix of an automatic option-change marker. The chart draws the label
+  /// without it: the line already says *what kind* of event this is.
+  nonisolated static let optionsMarkerPrefix = "Options: "
+
+  /// Which running options these samples come from, and the marker label a
+  /// change earns. Kept across ticks and never cleared by a `nil`: the server
+  /// goes down between a stop and the next start, and "no options" is not a
+  /// change. Pure, so the sequence rules are assertable without a `StatsModel`
+  /// writing the user's `markers.json`.
+  private var optionMarkers = OptionMarkerTracker()
+
   /// Retention covers the largest selectable chart window (5 h); the chart
   /// itself only displays the configured window on top of this buffer.
   static let retentionSeconds: TimeInterval = 5 * 3600
@@ -381,6 +408,7 @@ final class StatsModel: ObservableObject {
   private var lastThermalState: String?
   private var lastTurnPeakPages: Int?
   private var currentTurnPeakPages: Int = 0
+
   private var markersURL: URL {
     let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("SplashControl", isDirectory: true)
@@ -405,9 +433,14 @@ final class StatsModel: ObservableObject {
 
   // MARK: - Ingest
 
-  func ingest(_ status: StatusDTO, powerMode: Int?) {
+  /// `options` is the command line of the server these samples come from; the
+  /// first reading only sets it, a later different one marks the charts.
+  func ingest(_ status: StatusDTO, powerMode: Int?, options: RunningOptions? = nil) {
     let now = Date()
     self.powerMode = powerMode
+    if let label = optionMarkers.label(for: options) {
+      addMarker(label: label, automatic: true, severity: .info)
+    }
     if let pm = powerMode {
       if let previous = lastPowerMode, pm != previous {
         let label = "Power: \(PowerMode.name(pm))"

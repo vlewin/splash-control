@@ -2636,6 +2636,8 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/SplashConfig.swift \
   Sources/SplashControlKit/HardwarePreset.swift \
   Sources/SplashControlKit/ServerArguments.swift \
+  Sources/SplashControlKit/HeaderChip.swift \
+  Sources/SplashControlKit/RunningOptions.swift \
   Sources/SplashControlKit/PendingRestart.swift \
   Sources/SplashControlKit/ModelPreset.swift \
   Sources/SplashControlKit/BenchPreset.swift \
