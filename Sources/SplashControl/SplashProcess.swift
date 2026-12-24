@@ -87,7 +87,11 @@ final class SplashProcess: ObservableObject {
       Self.processArgs(pid: pid)
       ?? Self.runTool("/bin/ps", ["-p", String(pid), "-o", "args="])?
       .split(separator: " ").map(String.init)
-    adoptedArgs = args
+    adoptedArgs = args.map {
+      $0
+        + ServerArguments.launcherFlags(
+          servedBy: $0, savedLanguageOnly: config.languageOnly)
+    }
     let shown = args?.map { $0.contains(" ") ? "\"\($0)\"" : $0 }.joined(separator: " ")
     SplashLog.shared.log(
       "adopt_listener_args pid=\(pid) args=\(shown ?? "unknown")"

@@ -1,3 +1,4 @@
+import Foundation
 import SplashControlKit
 import Testing
 
@@ -193,5 +194,35 @@ struct ServerArgvConfigTests {
     // Same drop as the no-log path, and the line names the flag that went.
     #expect(kept == ["--keep=true", "positional"])
     #expect(logged == ["extra_args_dropped unverified=--allowed-origin reason=not in --help"])
+  }
+
+  /// `splash serve` keeps `--lora` and `--language-only` to itself; the served
+  /// directory's model.json is the only trace of the adapter.
+  @Test("an adopted server keeps its LoRA adapter")
+  func adoptedServerKeepsAdapter() throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("splash-manifest-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let args = ["python3", "-m", "server.server", dir.path, "--model", "m"]
+    func adopted(_ manifest: String, languageOnly: Bool = false) throws -> SplashConfig {
+      try Data(manifest.utf8).write(to: dir.appendingPathComponent("model.json"))
+      var base = SplashConfig()
+      base.loraAdapter = "/old/adapter"
+      base.languageOnly = languageOnly
+      let flags = ServerArguments.launcherFlags(servedBy: args, savedLanguageOnly: languageOnly)
+      return ServerArguments.configDescribingServer(args + flags, base: base, lan: nil)
+    }
+
+    let lora =
+      #"{"vision_format":"gguf","files":{"lora/adapter_config.json":{"path":"/a/my lora/adapter_config.json"}}}"#
+    #expect(try adopted(lora).loraAdapter == "/a/my lora")
+    #expect(try adopted(lora, languageOnly: true).languageOnly == false)
+
+    let plain = #"{"vision_format":"none","files":{}}"#
+    #expect(try adopted(plain).loraAdapter == nil)
+    #expect(try adopted(plain).languageOnly == false)
+    #expect(try adopted(plain, languageOnly: true).languageOnly)
+    #expect(ServerArguments.launcherFlags(servedBy: ["splash"], savedLanguageOnly: true).isEmpty)
   }
 }

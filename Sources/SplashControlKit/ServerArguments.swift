@@ -103,6 +103,34 @@ public enum ServerArguments {
     return "\(tokens / 1024)K"
   }
 
+  /// The flags `splash serve` consumes itself: the server's own command line
+  /// never names them, so an adopted argv needs them put back, or the config
+  /// synced from it loses the adapter. The served directory's `model.json`
+  /// lists the adapter's files. A server without vision either ran with
+  /// `--language-only` or has a text-only model, so only a saved flag is kept.
+  nonisolated public static func launcherFlags(
+    servedBy args: [String], savedLanguageOnly: Bool
+  ) -> [String] {
+    guard let module = args.firstIndex(of: "server.server"), module + 1 < args.count else {
+      return []
+    }
+    let manifest = URL(fileURLWithPath: args[module + 1]).appendingPathComponent("model.json")
+    guard let data = try? Data(contentsOf: manifest),
+      let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    else { return [] }
+    var flags: [String] = []
+    let files = json["files"] as? [String: Any]
+    if let adapter = files?["lora/adapter_config.json"] as? [String: Any],
+      let path = adapter["path"] as? String
+    {
+      flags += ["--lora", (path as NSString).deletingLastPathComponent]
+    }
+    if savedLanguageOnly, json["vision_format"] as? String == "none" {
+      flags.append("--language-only")
+    }
+    return flags
+  }
+
   /// The config that describes the server this command line runs. Every field
   /// the app can emit is taken from the flag; a flag the server never received
   /// resets that field (the server is the truth, not the old config), and every
