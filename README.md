@@ -224,6 +224,12 @@ an option:
 
 ---
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute. Report security issues privately as described in [SECURITY.md](SECURITY.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+---
+
 ## Credits & Acknowledgements
 
 - **[IncoAI](https://github.com/incoai)** for creating and open-sourcing the high-performance [Splash LLM Runtime](https://github.com/incoai/splash).
