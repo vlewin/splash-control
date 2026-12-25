@@ -9,13 +9,12 @@ struct MetricsOptionChips: View {
   let chips: [HeaderChip]
   /// Help texts handed to `HeaderChips`, matched by label.
   var gpuHelp: String?
-  var heatHelp: String?
   var adapterHelp: String?
 
   @Environment(\.uiScale) private var uiScale
 
   var body: some View {
-    let split = chips.firstIndex { ["GPU", "Power", "Heat"].contains($0.label) } ?? chips.count
+    let split = chips.firstIndex { ["GPU", "Power"].contains($0.label) } ?? chips.count
     ViewThatFits(in: .horizontal) {
       // Measured at its ideal width: a window too narrow for the row falls
       // through to two rows instead of clipping the adapter's name.
@@ -28,8 +27,7 @@ struct MetricsOptionChips: View {
   }
 
   private func row(_ chips: [HeaderChip]) -> some View {
-    HeaderChips(
-      chips: chips, gpuHelp: gpuHelp, heatHelp: heatHelp, adapterHelp: adapterHelp)
+    HeaderChips(chips: chips, gpuHelp: gpuHelp, adapterHelp: adapterHelp)
   }
 }
 
@@ -52,12 +50,11 @@ enum MetricsHeaderSnap {
       row(
         "Every option set",
         RunningOptions(
-          args: args(adapter: "/opt/adapters/qwen4-pi", kvFormat: "nvfp4")), thermal: "nominal")
-      row("No adapter", RunningOptions(args: args()), thermal: "nominal")
+          args: args(adapter: "/opt/adapters/qwen4-pi", kvFormat: "nvfp4")))
+      row("No adapter", RunningOptions(args: args()))
       row(
-        "Hot, with a long adapter name: the row splits before GPU",
-        RunningOptions(args: args(adapter: "/opt/adapters/qwen4-pi-long-context-experiment")),
-        thermal: "serious")
+        "A long adapter name: the row splits before GPU",
+        RunningOptions(args: args(adapter: "/opt/adapters/qwen4-pi-long-context-experiment")))
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     // The snap canvas is transparent; without a surface the dark render's white
@@ -65,18 +62,15 @@ enum MetricsHeaderSnap {
     .background(Color(nsColor: .windowBackgroundColor))
   }
 
-  private static func row(
-    _ caption: String, _ options: RunningOptions?, thermal: String
-  ) -> some View {
+  private static func row(_ caption: String, _ options: RunningOptions?) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(caption)
         .font(.caption)
         .foregroundStyle(.secondary)
       if let options {
         MetricsOptionChips(
-          chips: options.chips(powerName: "Auto", thermal: thermal),
-          gpuHelp: "GPU share 95 % · --gpu-share 95 (splash 1.8.1+)",
-          heatHelp: "Thermal state: \(thermal.capitalized). GPU/CPU throttling may occur.")
+          chips: options.chips(powerName: "Auto"),
+          gpuHelp: "GPU share 95 % · --gpu-share 95 (splash 1.8.1+)")
       }
     }
   }

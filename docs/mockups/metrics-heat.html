@@ -1,0 +1,58 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font:12px -apple-system,system-ui,sans-serif;color:CanvasText}
+.win{background:#1b242c;color:#e8edf1;border-radius:12px;padding:14px;--m:#94a0aa;--l:#34414c;--fg:#e8edf1;--box:#232e39;--chip:#ffffff12;--ye:#ffd60a;--mo:#ffe0a8;--off:#ffffff1c}
+.win.lt{background:#f2f4f6;color:#1d2329;--m:#5d6872;--l:#d5dbe0;--fg:#1d2329;--box:#fff;--chip:#0000000d;--ye:#a87900;--mo:#f5c26b;--off:#00000018}
+h4{margin:16px 0 6px;font-size:13px}
+.r{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.sp{flex:1}.m{color:var(--m)}
+.c{font-size:11px;padding:2px 6px;border-radius:4px;background:var(--chip);white-space:nowrap}.c span{color:var(--m);margin-right:4px}
+.g{display:grid;gap:10px;margin-top:10px}.g4{grid-template-columns:1.25fr 1fr 1.25fr 1fr}.g2{grid-template-columns:1fr 1fr}
+
+.b{background:var(--box);border-radius:9px;padding:9px 11px;min-width:0}
+.t{font-size:11px;color:var(--m)}.v{font-size:17px;font-weight:600;margin:3px 0 2px;white-space:nowrap}.v small{font-size:11px;font-weight:400;color:var(--m)}
+.st{display:flex;gap:3px;margin-top:6px}.st i{height:5px;flex:1;border-radius:3px;background:var(--off)}
+.h{display:flex;gap:9px;font-size:11px;font-weight:600;flex-wrap:wrap}.h b{font-weight:600}.k:before{content:"";display:inline-block;width:6px;height:6px;border-radius:9px;background:var(--k);margin-right:4px}
+.k{color:var(--m);font-weight:500}.k b{color:var(--fg)}
+svg{display:block;width:100%;margin-top:6px}svg text{font-size:10px;fill:var(--m);font-family:inherit}
+@media(max-width:520px){.g4,.g2{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}}
+</style></head><body><h4>Dark mode</h4><div class="win" id="d"></div><h4>Light mode</h4><div class="win lt" id="w"></div><h4>Fans off</h4><div class="win" id="a"></div><h4>This Mac gives no sensor values</h4><div class="win" id="z"></div><script>
+const LIM='var(--m)',N=60,O='#ff9f0a',R='#ff6961',B='#4596ff',T='#5ac8d8',P='#bf5af2',G='#8fd694',I='#7d7aff';
+const n=(i,s)=>Math.sin(i*1.3+s)*.5+Math.sin(i*.47+s*2)*.5;
+const S=f=>[...Array(N)].map((_,i)=>f(i));
+const k=(c,t,v)=>`<span class="k" style="--k:${c}">${t} <b>${v}</b></span>`;
+function ch(W,H,max,min,ticks,lines,o={}){const x=i=>4+i*(W-50)/(N-1),y=v=>H-18-(v-min)/(max-min)*(H-26);let s='';
+ if(o.heat)o.heat.forEach(([a,b,c,l])=>{s+=`<rect x="${x(a)}" y="8" width="${x(b)-x(a)}" height="${H-26}" fill="${c}" opacity=".13"/><text x="${x(a)+4}" y="18" style="fill:${c}">${l}</text>`});
+ ticks.forEach(t=>s+=`<line x1="4" x2="${W-36}" y1="${y(t)}" y2="${y(t)}" stroke="var(--l)"/><text x="${W-30}" y="${y(t)+3}">${t}</text>`);
+ if(o.top)o.bars.forEach((v,i)=>{const d=v*(.64+.06*n(i,6));if(v>0)s+=`<rect x="${x(i)-3}" width="${(W-40)/N-2}" y="${y(d)}" height="${y(min)-y(d)}" fill="${o.bc}"/><rect x="${x(i)-3}" width="${(W-40)/N-2}" y="${y(v)}" height="${y(d)-y(v)-1}" rx="1.5" fill="${o.top}"/>`});else if(o.bars)o.bars.forEach((v,i)=>{if(v>0)s+=`<rect x="${x(i)-3}" width="${(W-40)/N-2}" y="${y(v)}" height="${y(min)-y(v)}" rx="1.5" fill="${o.bc}" opacity=".85"/>`});
+ lines.forEach(([c,a])=>s+=`<polyline fill="none" stroke="${c}" stroke-width="${c==LIM?1.4:1.8}" ${c==LIM?'stroke-dasharray="4 3"':""} stroke-linejoin="round" points="${a.map((v,i)=>x(i)+','+y(v)).join(' ')}"/>`);
+ s+=`<line x1="${x(38)}" x2="${x(38)}" y1="8" y2="${H-18}" stroke="var(--fg)" stroke-opacity=".5" stroke-dasharray="3 3"/>`;
+ if(o.mark)s+=`<text x="${x(38)+4}" y="18" style="fill:var(--fg)">GPU 95 → 60%</text>`;
+ ['12:35','12:40','12:45','12:50'].forEach((t,i)=>s+=`<text x="${[4,(W-40)/3,(W-40)*2/3,W-40][i]}" y="${H-4}" text-anchor="${i==0?'start':i==3?'end':'middle'}">${t}</text>`);
+ return `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`}
+const cool=i=>i<38?0:1-Math.exp(-(i-38)/8),up=i=>1-Math.exp(-i/9);
+const gpuT=S(i=>58+20*up(i)-13*cool(i)+n(i,1)*1.2),cpuT=S(i=>56+18*up(i)-11*cool(i)+n(i,3)*1.6);
+const load=S(i=>i<3?20+i*25:(i<38?93:58.5)+n(i,5)*1.5),fan=S(i=>30+55*(1-Math.exp(-i/14))-28*cool(i));
+const dec=S(i=>i%17==5?0:(i<38?92:58)+n(i,2)*14),pre=S(i=>i%9<3?900+n(i,4)*500:0);
+const chip=(a,b)=>`<span class="c"><span>${a}</span>${b}</span>`;
+const tile=(t,v,s)=>`<div class="b"><div class="t">${t}</div><div class="v">${v}</div>${s}</div>`;
+w.innerHTML=`<div class="r"><b style="font-size:16px">Metrics</b><span class="c" style="color:#5fd37a;background:#30d15826">Decoding</span><span class="sp"></span><span class="m">Window:</span><span class="c" style="background:#2f7cf6">15 min</span><span class="c">30 min</span><span class="c">1 h</span></div>
+<div class="r" style="margin-top:8px">${chip('Adapter','qwen4-pi')}${chip('Thinking','Server default')}${chip('KV cache','NVFP4')}${chip('Context','256K')}${chip('Parallel','3')}${chip('GPU','60%')}${chip('Power','Performance')}</div>
+<div class="g g4">
+${tile('Heat',`<span style="color:var(--ye)">Moderate</span> <small>level 1 of 4</small>`,`<div class="st"><i style="background:var(--ye)"></i><i></i><i></i><i></i></div>`)}
+${tile('Chip temperature','65 °C','<div class="t">CPU 63 · GPU 65</div>')}
+${tile('Fans','4,480 · 4,600 <small>rpm</small>','<div class="t">58% of maximum</div>')}
+${tile('Power use','34 W','<div class="t">Battery 35 °C</div>')}
+</div>
+<div class="g"><div class="b"><div class="h">Decode throughput (tok/s)<span class="sp"></span>${k(O,'from draft','37')}${k('var(--mo)','from model','21')}<b>58 total</b></div>${ch(700,112,150,0,[0,50,100],[],{bars:dec,bc:O,top:'var(--mo)',mark:1})}</div></div>
+<div class="g g2">
+<div class="b"><div class="h">Temperature (°C)<span class="sp"></span>${k(R,'GPU','65')}${k(T,'CPU','63')}</div>${ch(340,128,100,40,[40,60,80,100],[[R,gpuT],[T,cpuT]],{heat:[[7,17,'var(--ye)','Moderate'],[17,46,O,'Heavy'],[46,59,'var(--ye)','Moderate']]})}</div>
+<div class="b"><div class="h">GPU and fans (%)<span class="sp"></span>${k(B,'model','60')}${k(LIM,'limit','60')}${k(G,'fans','58')}</div>${ch(340,128,100,0,[0,50,100],[[LIM,S(i=>i<38?95:60)],[B,load],[G,fan]])}</div>
+<div class="b"><div class="h">Prefill throughput (tok/s)<span class="sp"></span>${k(P,'sustained','900')}</div>${ch(340,112,1500,0,[0,500,1000],[],{bars:pre,bc:P})}</div>
+<div class="b"><div class="h">KV context cache (K tokens)<span class="sp"></span>${k(T,'active','296')}${k(I,'pool','1434')}</div>${ch(340,112,1600,0,[0,500,1000,1500],[[T,S(i=>180+i*2)],[I,S(i=>1434)]])}</div>
+</div>`;
+
+d.innerHTML=w.innerHTML;
+const t4=(x)=>'<div class="g g4" style="margin-top:0">'+x.join('')+'</div>',e='<i></i>';
+a.innerHTML=t4([tile('Heat','<span style="color:#30d158">Normal</span> <small>level 0 of 4</small>','<div class="st">'+e.repeat(4)+'</div>'),tile('Chip temperature','41 °C','<div class="t">CPU 41 · GPU 39</div>'),tile('Fans','Off','<div class="t">0 rpm</div>'),tile('Power use','9 W','<div class="t">Battery 31 °C</div>')]);
+const D='<span class="m">–</span>';
+z.innerHTML=t4([tile('Heat',D,'<div class="st">'+e.repeat(4)+'</div>'),tile('Chip temperature',D,'<div class="t">Not available</div>'),tile('Fans',D,'<div class="t">Not available</div>'),tile('Power use',D,'<div class="t">Not available</div>')]);
+</script></body></html>

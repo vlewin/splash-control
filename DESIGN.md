@@ -152,7 +152,8 @@ coloured pill. Line 2 holds condition chips with a `text-secondary` label and a
 - Server not running: only Adapter and GPU, with the values of the next start.
 
 **Metrics header** — the same chips for the options the running server uses:
-Adapter, Thinking, KV cache, Context, Parallel, GPU, Power, Heat. Never a saved
+Adapter, Thinking, KV cache, Context, Parallel, GPU, Power. GPU is the live limit
+from `/status`. No Heat chip here: the Heat tile (§ 2.10) shows it. Never a saved
 value that is not running yet. Too narrow: a second row from GPU on, or from
 Power when GPU is hidden. A changed option draws a dashed line with its
 text (`Adapter None → qwen4-pi`) in every chart.
@@ -267,11 +268,26 @@ Form cards follow the approved two-column row pattern (drawn in
   pattern makes Memory and Network taller — they may scroll, a documented
   exception alongside the Coding tab (§ 2.9).
 
-### 2.7 Telemetry charts (Grouped bars vs lines)
+### 2.7 Telemetry charts (Bars vs lines)
 
 - **Discrete batch rates** (decode throughput, tok/s) use bucketed grouped bar
   charts, never continuous lines. Lines deceptively interpolate between isolated
   bursts and idle pauses, rendering artificial hanging slopes.
+- **Same bars at every chart width**: a half-width bar chart doubles its bucket (20 s
+  instead of 10 s at 15 min), so bar width and gaps match the full-width chart.
+- **Parts of one total are stacked, never grouped**: decode throughput stacks
+  "from draft" (orange, bottom) and "from model" (light orange, top); the height
+  is the total, which the legend names. Independent series are never stacked.
+- **Heat level is a background band** (13 % fill, word at the top left of the
+  band) in the temperature chart, never a line of its own.
+- **The GPU limit is a dashed secondary line**, hidden while it is 100 %.
+- **The model GPU line is a trailing 10 s mean**, one average for line, legend
+  and scrub alike, and the title names it; the limit and fan lines stay raw.
+- **Marker badges reserve 22 pt below the plot**, only while a marker lies in
+  the visible x domain; the chart frame height never changes, so the axis stays.
+- **Metrics page order**: heat tiles; decode at full width; temperature | GPU and
+  fans; prefill | KV context cache. One marker line runs through all charts, its
+  text stands only in the first. Sketch: `docs/mockups/metrics-heat.html`.
 - **Zero-overlap geometry**: Never rely on continuous date `position(by:)` with
   fixed widths. Multi-series temporal bars must use deterministic sub-bucket time
   offsets (`barDate`), with intra-group spacing narrower than inter-group spacing
@@ -327,6 +343,14 @@ cache reset):
 - Style as a subtle 16×16 pt ghost icon button (`.buttonStyle(.plain)`).
 - Destructive operations (cache wipes, resets) must always present an AppKit
   confirmation dialog before proceeding.
+
+**Heat tiles** (Metrics) — four in one row: Heat, Chip temperature, Fans, Power
+use. Small secondary title, 17 pt semibold value, small secondary detail line.
+Heat shows a coloured word, "level N of 4" and a four-step bar. Colours: Normal
+`success`, Moderate `heatModerate`, Heavy `warning`, Trapping and Sleeping
+`danger`. `heatModerate` is `#ffd60a` in dark and `#a87900` in light mode, the
+only yellow in the app. Fans at 0 rpm read "Off". No sensor value: "–" and
+"Not available", never 0.
 
 ### 2.11 Layout safety rules
 

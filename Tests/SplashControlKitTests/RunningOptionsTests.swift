@@ -63,13 +63,13 @@ struct RunningOptionsTests {
     #expect(plain == slashed)
   }
 
-  @Test("the chips run in the § 2.4 order, GPU hidden at 100 and nominal heat hidden")
+  @Test("the chips run in the § 2.4 order, GPU hidden at 100, no Heat chip")
   func chipOrder() {
     let options = RunningOptions(
       args: RunningOptionsTests.launchedArgs(
         adapter: "/opt/adapters/qwen4-pi", kvFormat: "nvfp4", gpuShare: "95"))
     #expect(
-      options!.chips(powerName: "Auto", thermal: "nominal") == [
+      options!.chips(powerName: "Auto") == [
         HeaderChip(label: "Adapter", value: "qwen4-pi"),
         HeaderChip(label: "Thinking", value: "Server default"),
         HeaderChip(label: "KV cache", value: "NVFP4"),
@@ -79,18 +79,30 @@ struct RunningOptionsTests {
         HeaderChip(label: "Power", value: "Auto"),
       ])
 
-    // 100 % is the absence of a pacing setting, and `nominal` heat is not a
-    // state worth a chip.
+    // 100 % is the absence of a pacing setting, and the Metrics header never
+    // carries a Heat chip (the Heat tile shows it).
     let full = RunningOptions(args: RunningOptionsTests.launchedArgs(gpuShare: "100"))
-    let chips = full!.chips(powerName: nil, thermal: "nominal")
+    let chips = full!.chips(powerName: nil)
     #expect(!chips.contains { $0.label == "GPU" })
     #expect(!chips.contains { $0.label == "Heat" })
+  }
 
-    // Elevated heat is the one chip that needs attention, after Power.
-    let hot = RunningOptions(args: RunningOptionsTests.launchedArgs())
+  @Test("the GPU chip shows the live /status share, else the running argument")
+  func chipLiveGpu() {
+    // Started unpaced (100), paced live to 60: the chip shows the live one.
+    let unpaced = RunningOptions(args: RunningOptionsTests.launchedArgs(gpuShare: "100"))
     #expect(
-      hot!.chips(powerName: "Auto", thermal: "serious").last
-        == HeaderChip(label: "Heat", value: "Serious", needsAttention: true))
+      unpaced!.chips(powerName: nil, gpuPercent: 60).last
+        == HeaderChip(label: "GPU", value: "60%"))
+    // No live reading: the argument stands in.
+    let paced = RunningOptions(args: RunningOptionsTests.launchedArgs(gpuShare: "95"))
+    #expect(
+      paced!.chips(powerName: nil, gpuPercent: nil).contains(
+        HeaderChip(label: "GPU", value: "95%")))
+    // Live at 100 hides the chip even under a paced argument — the live share
+    // is what runs.
+    let lifted = RunningOptions(args: RunningOptionsTests.launchedArgs(gpuShare: "95"))
+    #expect(!lifted!.chips(powerName: nil, gpuPercent: 100).contains { $0.label == "GPU" })
   }
 
   @Test("a changed option draws its pair; more changes list two and count the rest")

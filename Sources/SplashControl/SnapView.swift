@@ -46,7 +46,9 @@ enum SnapView {
     let width: CGFloat =
       name == "saved-runs"
       ? 880
-      : name == "header-chips" || name == "metrics-header" || name == "metrics-marker"
+      : name == "header-chips" || name == "metrics-header" || name == "metrics-heat"
+        || name == "metrics-unmarked"
+        || name == "metrics-marker"
         ? 760
         : 480
     guard let png = renderPNG(name, dark: args.contains("--dark"), width: width),

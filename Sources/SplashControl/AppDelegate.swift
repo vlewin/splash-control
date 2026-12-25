@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Local key monitor for Cmd +/− (see `installZoomKeyShortcuts`).
   private var zoomKeyMonitor: Any?
   private var pollTask: Task<Void, Never>?
+  private let heat = SensorTelemetry.poller()
   private var lastHealthy: Bool?
   private var lastReady: Bool?
   private var lastAutoPurge: Date?
@@ -460,6 +461,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func pollOnce() async {
     let port = config.config.port
+    // Runs beside the requests below and is ready long before they are.
+    let poll = Date()
+    heat.start(poll: poll)
     // Port probe lives in published state, refreshed here — never from a
     // view getter, where the fork re-entered SwiftUI evaluation (BUG-17).
     await process.refreshPortListening(port: port)
@@ -500,7 +504,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         status, powerMode: power,
         options: RunningOptions(
           args: process.launchedArgs
-            ?? process.adoptedArgs))
+            ?? process.adoptedArgs),
+        heat: heat.values(poll: poll) ?? HeatValues())
       // Auto-purge is opt-in: freeing the weights costs a reload on the next
       // request, so it only fires when macOS is actually short of RAM and the
       // engine is idle. Critical pressure acts at once; warning only after

@@ -16,3 +16,20 @@ func inFlightGauges() {
   #expect(StatsModel.inFlight(status(#"{"scheduler":{"prefilling":1}}"#)))
   #expect(StatsModel.inFlight(status(#"{"scheduler":{"queued":1}}"#)))
 }
+
+@Test("heat: a poll without sensor values shows them as missing, not the last ones")
+@MainActor func missingHeatIsNotTheLastValue() {
+  let stats = StatsModel()
+  var heat = HeatValues()
+  heat.level = 2
+  heat.gpuTemperature = 88
+  heat.fanRpm = [7400]
+  stats.ingest(status("{}"), powerMode: nil, heat: heat)
+  #expect(stats.samples.last?.heatLevel == 2)
+  #expect(stats.samples.last?.gpuTemperature == 88)
+  #expect(stats.samples.last?.fanRpm == [7400])
+  stats.ingest(status("{}"), powerMode: nil)
+  #expect(stats.samples.last?.heatLevel == nil)
+  #expect(stats.samples.last?.gpuTemperature == nil)
+  #expect(stats.samples.last?.fanRpm == [])
+}
