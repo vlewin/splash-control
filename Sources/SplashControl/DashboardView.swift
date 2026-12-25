@@ -942,24 +942,6 @@ struct DashboardView: View {
     powerColor
   }
 
-  /// The hero number is the sustained rate, so the caption says which
-  /// evidence backs it: this step's draft acceptance — the only visible cause
-  /// of the per-batch rate spread (without it a 9x swing between two adjacent
-  /// readings looks like a broken counter rather than speculative decoding
-  /// having a bad round) — or, failing that, the last batch rate. Kept short
-  /// on purpose: the tile truncates, and a clipped acceptance ratio tells you
-  /// less than the batch rate does.
-  private var decodeCaption: String {
-    guard let b = stats.latestDecodeBatch else { return "sustained \u{b7} no batch yet" }
-    if let drafted = b.draftedTokens, drafted > 0 {
-      return "sustained \u{b7} step \(b.acceptedDraftTokens ?? 0)/\(drafted) accepted"
-    }
-    if let rate = b.tokensPerSecond {
-      return String(format: "sustained \u{b7} step %.0f tok/s", rate)
-    }
-    return "sustained \u{b7} no batch yet"
-  }
-
   private var hero: some View {
     HStack(spacing: 14) {
       HeroPanel(
@@ -967,7 +949,7 @@ struct DashboardView: View {
         value: fmt(stats.displayTps, "%.1f"),
         unit: "tok/s",
         accent: decodeColor,
-        caption: decodeCaption
+        caption: stats.decodeCaption
       )
       let prefillProg = stats.activePrefillProgress
       HeroPanel(

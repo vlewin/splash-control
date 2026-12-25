@@ -333,11 +333,7 @@ let full = dto("""
  "metrics":{"decode_tokens_per_second":17.5,"prefill_tokens_per_second":18.5,"decode_output_tokens":19,
    "prefill_input_tokens":20,"decode_wall_ms":21.0,"prefill_wall_ms":22.0,"draft_acceptance_rate":0.75,
    "drafted_tokens":23,"accepted_draft_tokens":24,"capacity_failures":25,"metal_failures":26,
-   "itl_ms":{"p50":27.0,"p95":28.0,"samples":29},"ttft_ms":{"p50":30.0,"p95":31.0,"samples":32},
-   "current_decode_batch":{"valid":true,"width":33,"input_tokens":34,"output_tokens":35,
-     "wall_ms":36.0,"tokens_per_second":37.5},
-   "current_prefill_batch":{"valid":true,"width":38,"input_tokens":39,"output_tokens":40,
-     "wall_ms":41.0,"tokens_per_second":42.5}},
+   "itl_ms":{"p50":27.0,"p95":28.0,"samples":29},"ttft_ms":{"p50":30.0,"p95":31.0,"samples":32}},
  "metal":{"healthy":true,"failure_reason":"none"},
  "transport":{"ready":true,"pending":43,"recovering":false,"restarts":44,"status_stale":true,
    "status_age_ms":2500.0,"last_crash_trace":null},
@@ -444,10 +440,6 @@ check("metrics.decode_tokens_per_second", full.metrics?.decodeTokensPerSecond, 1
 check("metrics.itl_ms.p95", full.metrics?.itlMs?.p95, 28.0)
 check("metrics.ttft_ms.p50", full.metrics?.ttftMs?.p50, 30.0)
 check("metrics.draft_acceptance_rate", full.metrics?.draftAcceptanceRate, 0.75)
-check("metrics.current_decode_batch.tokens_per_second",
-      full.metrics?.currentDecodeBatch?.tokensPerSecond, 37.5)
-check("metrics.current_prefill_batch.output_tokens",
-      full.metrics?.currentPrefillBatch?.outputTokens, 40)
 check("metal.failure_reason", full.metal?.failureReason, "none")
 check("transport.status_stale", full.transport?.statusStale, true)
 check("transport.status_age_ms", full.transport?.statusAgeMs, 2500.0)
@@ -533,7 +525,7 @@ for name in ((try? FileManager.default.contentsOfDirectory(atPath: "Tests/Fixtur
 }
 
 if !captured.isEmpty {
-    check("the newest fixture is the schema this DTO claims to mirror", highestSchema, 8)
+    check("the newest fixture is the schema this DTO claims to mirror", highestSchema, 9)
 
     // Legacy spellings are legal precisely because a schema 5 server sends them.
     // Anything not on this list is a key the server has never sent.
@@ -639,11 +631,6 @@ checkNil("unmodelled recent_requests ignored", withExtras.instance)
     checkNil("sustained decode survives a counter reset",
              StatsModel.sustainedDecode(current: snap(decodeTokens: 10, decodeWallMs: 20),
                                         previous: snap(decodeTokens: 33500, decodeWallMs: 289829.78)))
-
-    // Draft acceptance decodes, so the hero caption can name the cause.
-    let spec = dto(#"{"ready":true,"metrics":{"current_decode_batch":{"valid":true,"width":1,"output_tokens":2,"drafted_tokens":7,"accepted_draft_tokens":1,"wall_ms":26.7,"tokens_per_second":74.8}}}"#)
-    check("drafted_tokens decodes", spec.metrics?.currentDecodeBatch?.draftedTokens, 7)
-    check("accepted_draft_tokens decodes", spec.metrics?.currentDecodeBatch?.acceptedDraftTokens, 1)
 }
 // MARK: - ModelStats aggregation
 // min/avg/max must be exact over unbounded history; only percentiles may depend
@@ -694,7 +681,7 @@ func modelStatsChecks() {
     // Idle must not be recorded as zero, or an idle engine drags every average
     // toward nothing.
     let idle = Sample(date: Date())
-    checkNil("an idle sample has no decode rate", idle.decodeTps)
+    checkNil("an idle sample has no decode rate", idle.sustainedTps)
     checkNil("an idle sample has no prefill rate", idle.prefillTps)
     checkNil("an idle sample has no memory", idle.totalLoadBytes)
 
@@ -2194,7 +2181,7 @@ do {
 do {
     let ms = ModelStats(ephemeral: true)
     var s = Sample(date: Date())
-    s.decodeTps = 40
+    s.sustainedTps = 40
     let key = ModelStats.Key(model: "m", kvFormat: "q", maxContext: "128K",
                              maxMemory: "48G", maxCacheDisk: "32G")
     ms.record(s, key: key)
@@ -2222,15 +2209,15 @@ do {
     // 30 s at 1 s: decode at 10, then 30, then nothing at all.
     for i in 0..<30 {
         var s = Sample(date: t0.addingTimeInterval(TimeInterval(i)))
-        if i < 10 { s.decodeTps = 10 }
-        if i >= 10 && i < 20 { s.decodeTps = 30 }
+        if i < 10 { s.sustainedTps = 10 }
+        if i >= 10 && i < 20 { s.sustainedTps = 30 }
         s.gap = i == 12
         samples.append(s)
     }
 
     let pts = StatsModel.chartPoints(
         samples: samples[0...], series: ["tok/s"], duration: 10,
-        extract: { s, _ in s.decodeTps })
+        extract: { s, _ in s.sustainedTps })
     check("30 s at a 10 s bucket width is three buckets", pts.count, 3)
     check("bucket means average within the bucket",
           pts.map { $0.value ?? -1 }, [10.0, 30.0, -1.0])
@@ -2247,7 +2234,7 @@ do {
     // Identity must be stable for the same bucket and differ across buckets.
     let again = StatsModel.chartPoints(
         samples: samples[0...], series: ["tok/s"], duration: 10,
-        extract: { s, _ in s.decodeTps })
+        extract: { s, _ in s.sustainedTps })
     check("point ids are stable across recomputes", pts.map(\.id), again.map(\.id))
     check("ids differ per bucket", Set(pts.map(\.id)).count, 3)
     check("ids carry the series name", pts[0].id.hasPrefix("tok/s@"), true)

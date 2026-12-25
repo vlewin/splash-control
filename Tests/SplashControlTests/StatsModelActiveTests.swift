@@ -33,3 +33,26 @@ func inFlightGauges() {
   #expect(stats.samples.last?.gpuTemperature == nil)
   #expect(stats.samples.last?.fanRpm == [])
 }
+
+@Test("decode caption: nothing yet, drafts accepted, held while idle, no drafts")
+@MainActor func decodeCaptionStates() {
+  func poll(_ tokens: Int, _ ms: Int, _ drafted: Int, _ accepted: Int) -> StatusDTO {
+    status(
+      """
+      {"metrics":{"decode_output_tokens":\(tokens),"decode_wall_ms":\(ms),
+      "drafted_tokens":\(drafted),"accepted_draft_tokens":\(accepted)}}
+      """)
+  }
+  let stats = StatsModel()
+  stats.ingest(poll(100, 1000, 100, 20), powerMode: nil)
+  #expect(stats.displayTps == nil)
+  #expect(stats.decodeCaption == "no decode measured yet")
+  stats.ingest(poll(300, 2000, 300, 90), powerMode: nil)
+  #expect(stats.displayTps == 200)
+  #expect(stats.decodeCaption == "35% of drafts accepted")
+  stats.ingest(poll(300, 2000, 300, 90), powerMode: nil)
+  #expect(stats.decodeCaption == "35% of drafts accepted")
+  stats.ingest(poll(360, 3000, 300, 90), powerMode: nil)
+  #expect(stats.displayTps == 60)
+  #expect(stats.decodeCaption == "sustained")
+}

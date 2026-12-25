@@ -1195,7 +1195,7 @@ struct SettingsView: View {
         toggleRow(
           "Persist Cache Across Restarts",
           diskTierEnabled
-            ? "Retains conversation prompt prefix cache on SSD across restarts"
+            ? "Keeps prompts and recent replies on the SSD, unencrypted"
             : "Requires Disk Cache Tier above 0",
           flags: ["--persistent-cache"],
           isOn: $config.config.persistentCache,

@@ -319,6 +319,33 @@ func status190FixtureDecodes() throws {
   #expect(s.streamedTable?.fileCache == nil)
 }
 
+@Test("1.9.2 fixture decodes on schema 9 and keeps the counters the speeds need")
+func status192FixtureDecodes() throws {
+  let s = try JSONDecoder().decode(StatusDTO.self, from: try fixture("status_schema9_1_9_2.json"))
+  #expect(s.ready == true)
+  #expect(s.metrics?.decodeOutputTokens != nil)
+  #expect(s.metrics?.decodeWallMs != nil)
+  #expect(s.metrics?.prefillInputTokens != nil)
+  #expect(s.metrics?.prefillWallMs != nil)
+  #expect(s.metrics?.draftedTokens != nil)
+  #expect(s.metrics?.acceptedDraftTokens != nil)
+}
+
+@Test("draft acceptance is the growth between two polls, nil without drafts or after a restart")
+func draftAcceptanceBetweenPolls() {
+  func metrics(_ drafted: UInt64?, _ accepted: UInt64?) -> StatusDTO.Metrics {
+    var m = StatusDTO.Metrics()
+    m.draftedTokens = drafted
+    m.acceptedDraftTokens = accepted
+    return m
+  }
+  #expect(metrics(300, 90).draftAcceptance(since: metrics(100, 20)) == 0.35)
+  #expect(metrics(300, 20).draftAcceptance(since: metrics(100, 20)) == 0)
+  #expect(metrics(100, 20).draftAcceptance(since: metrics(100, 20)) == nil)
+  #expect(metrics(10, 2).draftAcceptance(since: metrics(100, 20)) == nil)
+  #expect(metrics(300, 90).draftAcceptance(since: metrics(nil, nil)) == nil)
+}
+
 @Test("a non-null streamed_table.file_cache decodes its four counters")
 func fileCacheDecodesWhenPresent() throws {
   // Wire shape from runtime/model/WeightSource.hpp: `cached` is a bool.

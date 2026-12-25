@@ -28,7 +28,9 @@ orchestrator does itself.
 - Start an agent with an **empty context** and the **project's model**. A built-in subagent may
   run on another model: check before you use it.
 - Give it its **own worktree**, or create one and name it in the brief.
-- Return its **final report** and tell you when it ends. Never poll.
+- Return its **final report** and tell you when it ends. Never poll. After the start, end your turn:
+  no `sleep`, no waiting loop. While you wait inside a turn, messages do not reach you and
+  `agent_check.py` counts you as a busy agent, so the second place stays empty.
 - Send it a follow-up, and stop it.
 
 If one is missing, say so. Do not improvise.
@@ -48,8 +50,10 @@ If one is missing, say so. Do not improvise.
 2. Goal in one sentence, and "done when" as something you can observe.
 3. Worktree, branch, start commit.
 4. Files it owns, files it must not touch.
-5. Facts you already know: file and line, exact signatures. Do not make it search.
-6. The real build and test commands, pasted.
+5. Facts you already know: file and line, exact signatures. Do not make it search. Timing or order
+   problem: also the design (which state, who owns it, which orders must work).
+6. The real build and test commands, pasted. Limit the proof: build once, at most 3 runs of the
+   new version and 1 of the old; it checks order and content, not milliseconds.
 7. Visible change: the approved picture and its design rules, word for word.
 8. The hard bans that apply here.
 9. "Never end your turn while a command runs. If blocked, report the cause and stop."

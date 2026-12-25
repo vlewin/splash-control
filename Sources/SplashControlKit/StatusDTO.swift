@@ -1,7 +1,7 @@
 import Foundation
 
-/// Codable mirror of `GET /status` as served by splash 1.2.0–1.9.1
-/// (`schema_version` 6 through 8; 1.6.0 raises it to 8).
+/// Codable mirror of `GET /status` as served by splash 1.2.0–1.9.2
+/// (`schema_version` 6 through 9; 1.6.0 raises it to 8, 1.9.2 to 9).
 /// Optional everywhere the server may omit a key; consumers must tolerate nils.
 /// Keys this DTO does not model yet (`latency`, `frontend`, `response_store`,
 /// `image_cache`, `grammar_cache`, `tokenizer_cache`, `http`,
@@ -645,30 +645,6 @@ public struct StatusDTO: Codable, Equatable {
     public var samples: Int?
   }
 
-  public struct Batch: Codable, Equatable {
-    public var valid: Bool?
-    public var width: Int?
-    public var inputTokens: Int?
-    public var outputTokens: Int?
-    public var wallMs: Double?
-    public var tokensPerSecond: Double?
-    /// Speculative decoding: how many tokens the drafter proposed for this
-    /// batch, and how many were accepted. The ratio is the only visible
-    /// cause of the per-batch rate spread — a batch that lands its whole
-    /// draft emits far more tokens for the same wall time.
-    public var draftedTokens: Int?
-    public var acceptedDraftTokens: Int?
-    public enum CodingKeys: String, CodingKey {
-      case valid, width
-      case inputTokens = "input_tokens"
-      case outputTokens = "output_tokens"
-      case wallMs = "wall_ms"
-      case tokensPerSecond = "tokens_per_second"
-      case draftedTokens = "drafted_tokens"
-      case acceptedDraftTokens = "accepted_draft_tokens"
-    }
-  }
-
   public struct Metrics: Codable, Equatable {
     public init() {}
     public var ttftMs: LatencyWindow?
@@ -684,8 +660,6 @@ public struct StatusDTO: Codable, Equatable {
     public var acceptedDraftTokens: UInt64?
     public var capacityFailures: UInt64?
     public var metalFailures: UInt64?
-    public var currentPrefillBatch: Batch?
-    public var currentDecodeBatch: Batch?
     /// splash 1.6.0+: the first-token time split into where it went —
     /// `own_prefill`, `claim_wait`, `decode`, `other_prefill`, `rest`. Each is a
     /// window with more digits than `LatencyWindow` keeps, which Codable ignores.
@@ -704,9 +678,17 @@ public struct StatusDTO: Codable, Equatable {
       case acceptedDraftTokens = "accepted_draft_tokens"
       case capacityFailures = "capacity_failures"
       case metalFailures = "metal_failures"
-      case currentPrefillBatch = "current_prefill_batch"
-      case currentDecodeBatch = "current_decode_batch"
       case ttftPartsMs = "ttft_parts_ms"
+    }
+
+    /// Share (0–1) of the drafted tokens accepted since `previous`. Nil without
+    /// new drafts, or when a counter went back (server restart).
+    public func draftAcceptance(since previous: Metrics) -> Double? {
+      guard let drafted = draftedTokens, let accepted = acceptedDraftTokens,
+        let oldDrafted = previous.draftedTokens, let oldAccepted = previous.acceptedDraftTokens,
+        drafted > oldDrafted, accepted >= oldAccepted
+      else { return nil }
+      return Double(accepted - oldAccepted) / Double(drafted - oldDrafted)
     }
   }
 
