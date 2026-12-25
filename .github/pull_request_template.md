@@ -23,6 +23,7 @@ Fixes #
 
 - [ ] Branch merged with `origin/main` (behind/ahead count reported)
 - [ ] `make verify` green
-- [ ] `make scan` green
+- [ ] `make scan` green (optional for outside contributors; GitHub runs it too)
+- [ ] Touches start, stop, restart, quit or the model picker: yes / no (if yes, the maintainer runs the VM test before merging)
 - [ ] `dist/Splash.app` rebuilt and relaunched for UI changes
 - [ ] No secrets, personal data or machine paths
