@@ -62,13 +62,13 @@ Everything here was traced in the `incoai/splash` source and probed against live
 ### 4.1 Version pinning
 The installed runtime is the Homebrew stable release `incoai/tap/splash` (`/opt/homebrew/bin/splash` → Cellar).
 - Check installed release: `splash --version`.
-- Live server serves **`schema_version 8`** (splash 1.6.0; 1.2.0–1.5.0 served 6).
+- Live server serves **`schema_version 9`** (splash 1.9.2; 1.6.0–1.9.1 served 8, 1.2.0–1.5.0 served 6).
 - Schema 6 renames/deletions:
   - `kv.resident_backing_bytes` → `kv.allocated_bytes` (conservative floor)
   - `latency.ttft` → `latency.http_ttft` (`splash_http_ttft_seconds` in `/metrics`)
   - New section in 1.2.1: `weights` (`idle_release_seconds`, `released`, `restores`).
 - `StatusDTO` must stay an **all-optional subset**: keys a release predates stay optional.
-- Supported splash range (tested-against, shown in the Info tab): **1.2.0 – 1.9.1**. Keep in sync with `InfoView.supportedSplash`. 1.4.1's and 1.5.0's `/status` are still schema 6 (11 is 1.4.1's native wire protocol, which this app never speaks); 1.6.0 raises it to 8.
+- Supported splash range (tested-against, shown in the Info tab): **1.2.0 – 1.9.2**. Keep in sync with `InfoView.supportedSplash`. 1.4.1's and 1.5.0's `/status` are still schema 6 (11 is 1.4.1's native wire protocol, which this app never speaks); 1.6.0 raises it to 8.
 - 1.3.0 adds `ane_ffn` (the Neural Engine prefill-FFN split; 8 keys, all optional in the DTO). `admission.held_behind_refusal`/`restoring` are schema-6 keys (on the wire since 1.2.0) the DTO never mirrored until now; they are admission's own marks, not sub-counters of `waiting`.
 - 1.3.1 adds `thermal_state` at root `/status` (macOS thermal throttling status: nominal/fair/serious/critical), `weights.restore_failures` (memory restore failures/timeouts after idle release), and `state.idle_context_windows`. Legacy Splash packages (`incoai/Qwen3.8-27B-Splash`) are deprecated upstream in favor of MLX targets (`mlx-community/Qwen3.8-27B-4bit`).
 - 1.3.2 adds `active_requests` (live in-flight request array with prompt/generation progress and phase), `weights.restoring` (boolean indicating active weight restoration into memory), `memory_plan.model.state_format` (`fp32` | `bf16`), governor host spare telemetry (`host_spare_bytes`, `host_spare_reserve_bytes`), dynamic disk limit/gating (`limit_bytes`, `volume_available_bytes`, `writes_gated`, `write_budget_bytes`), and `cache.deduplicated_kv_tokens`.
@@ -86,6 +86,7 @@ The installed runtime is the Homebrew stable release `incoai/tap/splash` (`/opt/
 - 1.8.2 keeps `schema_version` at **8** (`PROTOCOL_VERSION` 20). Pinned `serve_options.py` and `Status.cpp` reads at 1.8.1 vs 1.8.2 show **no** flag and no key delta — behaviour only, so the DTO needs nothing.
 - 1.9.0 keeps `schema_version` at **8** (`PROTOCOL_VERSION` 20, unchanged). New spawn flag: `--decode-gap MS` (default 500 ms, capped at the engine's loop-stall budget); it is not exposed in Settings, so it reaches the server through `extraArgs`. Additive keys: `scheduler.prefill_unit_causes` (five cause buckets, each with `ms`, `rows`, `lanes`, `overdue_leaders`, `long_prompt_ms`), root `step_residual_ms` (one lane-width key per measured lane, null before the first cycle), `warmup.prepared_steps`, `memory_plan.budget.context_bounds.asked`, `memory_plan.budget.typical_requests`, `http.video_frame_bytes`. `warmup.memory_limited_steps` looks removed to a per-literal grep because it moved into a table loop (`Status.cpp:772`) — the live capture still carries it. No consumer for any of the new keys yet. Live 1.9.0 probe captured as `Tests/Fixtures/status_schema8_1_9_0.json` (54 root keys, schema 8, a model whose streamed table reads uncached, so `file_cache` is null).
 - 1.9.1 keeps `schema_version` at **8** and adds no removed or renamed key; no `/status` key change was seen on a live server. New spawn flag: `--expert-file-cache {off,on}` (default `off`), now a Settings row. New `--kv-format` value `q4_gs32_zpf16` (Muse Glimmer only), gated on the literal `q4_gs32_zpf16` in `serve --help`.
+- 1.9.2 raises `schema_version` to **9** and removes `metrics.current_prefill_batch` and `metrics.current_decode_batch`. The tray reads neither on any release: speeds and draft acceptance come from the growth of the counters beside them. No flag added or removed. `--activations` now defaults to `auto` for Qwen4 and Muse Glimmer. With `--persistent-cache on`, recent reply tokens are stored unencrypted in `splash-replies`. `timings.prompt_n` excludes cached tokens (`cache_n`). Live capture: `Tests/Fixtures/status_schema9_1_9_2.json`.
 
 ### 4.2 Model acceptance
 `splash serve --model owner/repo[:VARIANT]` resolves targets from metadata alone (`config.json` or GGUF header).
@@ -98,7 +99,7 @@ The only live (not lifetime or last-batch) in-flight gauges are:
 `scheduler.prefilling`, `scheduler.decoding`, `scheduler.waiting_mask`, `scheduler.queued`, `scheduler.waiting_prefix`, `scheduler.waiting_resources`, `admission.waiting{,_memory,_concurrency}`, `admission.suspended`, `admission.draining`. All read 0 on an idle server.
 
 Traps:
-- `metrics.current_{prefill,decode}_batch` are **not live** (hold the last batch and stay valid while idle).
+- `metrics.current_{prefill,decode}_batch` (removed in 1.9.2) are **not live** (hold the last batch and stay valid while idle).
 - `frontend.active` reads 0 even mid-generation (preparation stage only).
 - `cache.hit_rate` is lifetime, not a window. Read `kv.pages_cache` instead.
 - There is no per-client or agent identity on any endpoint; displayed activity is aggregate engine state.

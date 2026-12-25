@@ -195,7 +195,7 @@ final class ModelStats: ObservableObject {
     // reset: the pollution is the problem, throwing away the history is not.
     guard !isSuppressed else { return }
     guard let i = index(for: key) else { return }
-    if let v = sample.decodeTps, v > 0 {
+    if let v = sample.sustainedTps, v > 0 {
       rows[i].decode.add(v)
       rows[i].decodeReservoir.add(v)
     }

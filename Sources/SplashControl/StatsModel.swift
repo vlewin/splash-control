@@ -6,27 +6,16 @@ import SplashControlKit
 struct Sample: Identifiable {
   let id = UUID()
   let date: Date
-  /// Engine decode rate for a newly observed batch or counter interval. Nil when no new decode event.
-  var decodeTps: Double?
   /// Sustained decode throughput: Δ`decode_output_tokens` / Δ`decode_wall_ms`
   /// over the poll interval, the same construction as `prefillTps`.
   ///
-  /// This — not `decodeTps` — is the number that means "throughput". The
-  /// server's own per-request log line is a near-identical construction
+  /// The server's own per-request log line is a near-identical construction
   /// (`server/metrics.py`: `(completion − first_token_batch_tokens) × 1000 /
   /// first_token_to_done_ms`); the only difference is that the log excludes
   /// the first emission batch, worth under 1% on a long generation.
-  ///
-  /// `decodeTps` cannot stand in for it. One engine batch decodes ~2 tokens in
-  /// ~27 ms, but how many depends on speculative-draft acceptance: a batch
-  /// whose whole draft lands reports ~300 tok/s, a batch that accepted 1 of 7
-  /// reports ~37. Measured spread on one model inside one request: 36.7 to
-  /// 323.7 tok/s. It is a per-batch reading, not a rate — see ARCHITECTURE.md § 4.3.
   var sustainedTps: Double?
   /// Engine prefill rate over the interval: Δprefill_tokens / Δprefill_wall. Nil when idle.
   var prefillTps: Double?
-  /// Instantaneous batch prefill rate reported by the engine's current prefill batch.
-  var prefillBatchTps: Double?
   /// Server-side rolling-window percentiles (last 4096 samples).
   var ttftP50Ms: Double?
   var ttftP95Ms: Double?
@@ -107,6 +96,9 @@ struct Sample: Identifiable {
   /// `sustainedTps`. Nil when it cannot be computed.
   var decodeDraftTps: Double?
   var decodeModelTps: Double?
+  /// Share (0–1) of drafted tokens accepted over the poll interval. Nil when
+  /// nothing was drafted. `draftAcceptance` is the server's lifetime rate.
+  var intervalDraftAcceptance: Double?
 }
 
 /// The running options of the ticks so far, and the marker label a change
@@ -512,36 +504,14 @@ final class StatsModel: ObservableObject {
     let prev = lastStatus
     let m = status.metrics
 
-    let currentBatch = m?.currentDecodeBatch
-    let previousBatch = prev?.metrics?.currentDecodeBatch
-    let batchChanged = currentBatch != previousBatch
-    var decodeTokenDelta: Double?
-    var decodeCountersAdvanced = false
     if let pt = m?.decodeOutputTokens, let pw = m?.decodeWallMs,
       let qpt = prev?.metrics?.decodeOutputTokens, let qdw = prev?.metrics?.decodeWallMs,
       pt > qpt, pw > qdw
     {
-      decodeTokenDelta = Double(pt - qpt) / (pw - qdw) * 1000
-      decodeCountersAdvanced = true
+      sample.sustainedTps = Double(pt - qpt) / (pw - qdw) * 1000
     }
-
-    let newDecodeBatch: Bool
-    if let batches = status.scheduler?.decodeBatches {
-      if let previousBatches = prev?.scheduler?.decodeBatches {
-        newDecodeBatch = batches != previousBatches
-      } else {
-        newDecodeBatch = true
-      }
-    } else {
-      newDecodeBatch = prev == nil || batchChanged || decodeCountersAdvanced
-    }
-
-    if newDecodeBatch, let batch = currentBatch,
-      batch.valid == true, let rate = batch.tokensPerSecond, rate > 0
-    {
-      sample.decodeTps = rate
-    } else if newDecodeBatch, let rate = decodeTokenDelta {
-      sample.decodeTps = rate
+    if let m, let previous = prev?.metrics {
+      sample.intervalDraftAcceptance = m.draftAcceptance(since: previous)
     }
 
     if let pt = m?.prefillInputTokens, let pw = m?.prefillWallMs,
@@ -550,22 +520,6 @@ final class StatsModel: ObservableObject {
     {
       sample.prefillTps = Double(pt - qpt) / (pw - qpw) * 1000
     }
-
-    if let batch = m?.currentPrefillBatch, batch.valid == true,
-      let rate = batch.tokensPerSecond, rate > 0
-    {
-      if sample.prefillTps != nil
-        || (m?.currentPrefillBatch != prev?.metrics?.currentPrefillBatch
-          && (status.scheduler?.prefilling ?? 0) > 0)
-      {
-        sample.prefillBatchTps = rate
-      }
-    }
-
-    // Sustained decode, by the same delta-of-cumulative-counters construction as
-    // prefill above. Independent of the batch reading, so it stays smooth
-    // while `decodeTps` swings on draft acceptance.
-    sample.sustainedTps = decodeTokenDelta
 
     sample.ttftP50Ms = m?.ttftMs?.p50
     sample.ttftP95Ms = m?.ttftMs?.p95
@@ -752,16 +706,8 @@ final class StatsModel: ObservableObject {
 
   // MARK: - Convenience for the hero panels
 
-  var latestDecodeTps: Double? {
-    latestDecodeSample?.decodeTps
-  }
-
-  private var latestDecodeSample: Sample? {
-    samples.last(where: { $0.decodeTps != nil })
-  }
-
   /// Last observed **windowed** prefill rate, held rather than blanked — the
-  /// same trick as `latestDecodeTps`, and for the same reason: prefill only
+  /// same trick as `displayTps`, and for the same reason: prefill only
   /// runs on a cache miss, and this engine serves ~97% of prompt tokens from
   /// cache, so a hero demanding a live sample would read "—" almost always.
   ///
@@ -812,19 +758,19 @@ final class StatsModel: ObservableObject {
   /// figure because it is the one that means "how fast is this model
   /// generating" and the one comparable to the server's own log line.
   var displayTps: Double? {
-    if let s = samples.last(where: { $0.sustainedTps != nil })?.sustainedTps { return s }
-    return latestDecodeTps
+    latestDecodeSample?.sustainedTps
   }
 
-  /// The most recent engine batch, for the hero caption. Not a rate — the
-  /// spread comes from speculative-draft acceptance, not engine speed.
-  var latestBatchTps: Double? {
-    latestDecodeTps
+  /// Hero caption under `displayTps`: the draft acceptance of the same
+  /// interval, the visible cause of a changing decode rate.
+  var decodeCaption: String {
+    guard let sample = latestDecodeSample else { return "no decode measured yet" }
+    guard let accepted = sample.intervalDraftAcceptance else { return "sustained" }
+    return String(format: "%.0f%% of drafts accepted", accepted * 100)
   }
 
-  /// The last observed batch, for its draft-acceptance detail.
-  var latestDecodeBatch: StatusDTO.Batch? {
-    latest?.metrics?.currentDecodeBatch
+  private var latestDecodeSample: Sample? {
+    samples.last(where: { $0.sustainedTps != nil })
   }
 
   var latestTTFTp95Ms: Double? {
