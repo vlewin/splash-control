@@ -1,6 +1,25 @@
 #!/bin/sh
-# Conventional Commits: version numbers are made from these words.
+# Two rules. Conventional Commits: version numbers are made from these words.
 # Switch on once per clone, worktrees included: git config core.hooksPath .agents/hooks
+
+# A task card may only turn to Done when it has acceptance criteria and every one is ticked.
+is_done() { sed -n '2,/^---$/p' | grep -q '^status: *["'"'"']*Done'; }
+open=$(git diff --cached --name-only --no-renames --diff-filter=AM -- ':(glob)**/tasks/*.md' | while IFS= read -r f; do
+  git show ":$f" | is_done || continue
+  git show "HEAD:$f" 2>/dev/null | is_done && continue
+  git show ":$f" | awk -v f="$f" '/^## /{on=/^## Acceptance Criteria/} on && /^- \[/{n++}
+    on && /^- \[ \]/{print "  " f ": " substr($0, 1, 90)} END{if (!n) print "  " f ": has no acceptance criteria"}'
+done)
+if [ -n "$open" ]; then
+  cat >&2 <<EOF
+Commit stopped, a card is Done but its acceptance criteria are open or missing:
+$open
+Proven by something that ran: tick it and name the proof. Not proven, or waiting for a person: the card is not Done.
+No criteria: write what the card had to deliver, then tick what is proven.
+EOF
+  exit 1
+fi
+
 subject=$(grep -v '^#' "$1" | sed '/./,$!d' | head -n 1)
 case "$subject" in [Mm]erge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;; esac
 printf '%s\n' "$subject" | grep -Eq \
