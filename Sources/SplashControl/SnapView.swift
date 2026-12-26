@@ -44,7 +44,7 @@ enum SnapView {
     // column, so it renders at a realistic window width. header-chips and the
     // two metrics cases render at the tab's 760 pt minimum width.
     let width: CGFloat =
-      name == "ask-field"
+      name == "ask-field" || name == "ask-panel" || name == "ask-panel-long"
       ? 1056
       : name == "saved-runs"
         ? 880

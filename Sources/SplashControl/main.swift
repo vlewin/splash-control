@@ -11,6 +11,8 @@ if CommandLine.arguments.contains("--snap") {
     SnapView.register("metrics-unmarked") { AnyView(MetricsHeatSnap.unmarked) }
     SnapView.register("metrics-marker") { AnyView(MetricsMarkerSnap.view) }
     SnapView.register("ask-field") { AnyView(AskFieldSnap.view) }
+    SnapView.register("ask-panel") { AnyView(AskPanelViewSnap.view) }
+    SnapView.register("ask-panel-long") { AnyView(AskPanelViewSnap.long) }
     SnapView.run(CommandLine.arguments)
   }
 }
