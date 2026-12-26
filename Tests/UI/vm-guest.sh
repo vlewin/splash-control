@@ -11,9 +11,23 @@ FROM="test/Alpha-gguf:Q4"
 TO="test/Beta-gguf:Q4"
 
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-brew tap openclaw/tap >/dev/null 2>&1
-brew trust --formula openclaw/tap/peekaboo >/dev/null 2>&1 || true
-brew install --quiet coreutils openclaw/tap/peekaboo >/dev/null 2>&1
+# Peekaboo is pinned: a UI test must not change its own click tool overnight, and
+# 4.11.1 answers `dialog list` with ACCESSIBILITY_INCOMPLETE in the guest.
+PEEKABOO_VERSION=v4.11.0
+PEEKABOO_SHA256=f1229f26f798050ca72ca6c1e39931c1a913e74e564fd90cd454d08d74902546
+brew install --quiet coreutils >/dev/null 2>&1
+mkdir -p "$HOME/bin"
+curl -fsSL -o /tmp/peekaboo.tar.gz \
+  "https://github.com/openclaw/Peekaboo/releases/download/$PEEKABOO_VERSION/peekaboo-macos-arm64.tar.gz"
+echo "$PEEKABOO_SHA256  /tmp/peekaboo.tar.gz" | shasum -a 256 -c - >/dev/null ||
+  { echo "FAIL: peekaboo checksum mismatch" >&2; exit 2; }
+mkdir -p /tmp/peekaboo && tar -xzf /tmp/peekaboo.tar.gz -C /tmp/peekaboo
+find /tmp/peekaboo -name peekaboo -type f -exec mv {} "$HOME/bin/peekaboo" \;
+find /tmp/peekaboo -name 'libswiftCompatibility*.dylib' -exec mv {} "$HOME/bin/" \;
+chmod +x "$HOME/bin/peekaboo"
+export PATH="$HOME/bin:$PATH"
+# The tool drives every click below, so its version belongs in the log.
+echo "vm-guest: peekaboo $(peekaboo --version 2>&1 | head -1)" >&2
 
 for model in "$FROM" "$TO"; do
   mkdir -p "$SUPPORT/Splash/models/$model"
