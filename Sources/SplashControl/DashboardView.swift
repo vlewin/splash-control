@@ -573,7 +573,10 @@ struct DashboardView: View {
     Task {
       do {
         _ = try await client.releaseMemory(port: port)
-        await MainActor.run { isPurging = false }
+        await MainActor.run {
+          isPurging = false
+          AskFeed.shared.cacheCleared(lowMemory: false, at: Date())
+        }
       } catch {
         await MainActor.run { isPurging = false }
       }

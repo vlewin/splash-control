@@ -600,7 +600,8 @@ final class TrayController: NSObject, NSMenuDelegate {
     let port = config.config.port
     let client = SplashClient()
     Task {
-      _ = try? await client.releaseMemory(port: port)
+      guard (try? await client.releaseMemory(port: port)) != nil else { return }
+      AskFeed.shared.cacheCleared(lowMemory: false, at: Date())
     }
   }
   @objc private func restartAction() {

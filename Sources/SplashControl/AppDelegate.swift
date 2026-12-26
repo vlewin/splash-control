@@ -96,6 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     process.onBlocked = { [weak self] message in
       self?.showBlocked(message)
     }
+    process.onServerEnded = { requested in
+      AskFeed.shared.serverEnded(requested: requested, at: Date())
+    }
     bench = BenchmarkEngine(config: config, process: process, stats: stats, history: modelStats)
 
     // The bench Adapter pick is a temporary server override (run-only). Once
@@ -494,6 +497,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if dashboardWindow?.isVisible == true, navigation.selectedTab == 6 {
       await callers.refresh(port: port, splashVerified: status != nil)
     }
+    let options = RunningOptions(args: process.launchedArgs ?? process.adoptedArgs)
+    if status == nil {
+      AskFeed.shared.poll(
+        status: nil, healthy: healthy, heat: heat.values(poll: poll), options: nil,
+        hasRequests: nil, at: poll)
+    }
     guard healthy else {
       stats.setWebUIAvailable(false)
       return
@@ -502,10 +511,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let power = await PowerMode.current()
       stats.ingest(
         status, powerMode: power,
-        options: RunningOptions(
-          args: process.launchedArgs
-            ?? process.adoptedArgs),
+        options: options,
         heat: heat.values(poll: poll) ?? HeatValues())
+      AskFeed.shared.poll(
+        status: status, healthy: healthy, heat: heat.values(poll: poll), options: options,
+        hasRequests: stats.hasActiveRequests, at: poll)
       // Auto-purge is opt-in: freeing the weights costs a reload on the next
       // request, so it only fires when macOS is actually short of RAM and the
       // engine is idle. Critical pressure acts at once; warning only after
@@ -529,7 +539,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastAutoPurge = now
         SplashLog.shared.log(
           "auto_purge pressure=\(status.memoryPressure ?? "unknown") sustained=\(sustained)s")
-        Task { _ = try? await client.releaseMemory(port: port) }
+        Task {
+          guard (try? await client.releaseMemory(port: port)) != nil else { return }
+          AskFeed.shared.cacheCleared(lowMemory: true, at: Date())
+        }
       }
     }
     // WebUI availability derives from our own --no-webui setting; the app
