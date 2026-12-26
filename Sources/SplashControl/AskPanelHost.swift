@@ -48,8 +48,8 @@ struct AskPanelHost: View {
 /// because the toolbar does not carry `environment(\.uiScale)`.
 ///
 /// The circle is 36 pt, the measured height of the tab pill, so the two read as
-/// one row. Light keeps the system glass the toolbar gives the item; dark hides
-/// it for the whole bar and the circle draws the pill's own fill and hairline.
+/// one row. The Ask ToolbarItem hides the shared background in dark, as the
+/// pill's does, and the circle then draws the pill's own fill and hairline.
 struct AskToolbarButton: View {
   static let accessibilityIdentifier = "main.ask"
 

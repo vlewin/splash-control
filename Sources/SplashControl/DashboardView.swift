@@ -460,6 +460,7 @@ struct DashboardView: View {
       ToolbarItem(placement: .primaryAction) {
         AskToolbarButton(isOpen: ask.isOpen, scale: uiScale, action: toggleAsk)
       }
+      .sharedBackgroundVisibility(colorScheme == .dark ? .hidden : .automatic)
     }
   }
 
