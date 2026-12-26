@@ -47,6 +47,14 @@ done
 open "$HERE/../../dist/Splash.app"
 sleep 2
 
-UI_REAL_CLICKS=1 bash "$HERE/verify-verdict.sh"
-UI_REAL_CLICKS=1 bash "$HERE/switch-model.sh" --to "Beta · Q4" --allow-server-restart
-UI_REAL_CLICKS=1 bash "$HERE/lifecycle.sh"
+# UI_VM_SCRIPTS picks the scripts to run, so a card that touches the window can
+# run only the switch flow instead of the whole test. Empty runs all three.
+wanted=${UI_VM_SCRIPTS:-verify-verdict switch-model lifecycle}
+for script in $wanted; do
+  case "$script" in
+    verify-verdict) UI_REAL_CLICKS=1 bash "$HERE/verify-verdict.sh" ;;
+    switch-model) UI_REAL_CLICKS=1 bash "$HERE/switch-model.sh" --to "Beta · Q4" --allow-server-restart ;;
+    lifecycle) UI_REAL_CLICKS=1 bash "$HERE/lifecycle.sh" ;;
+    *) echo "FAIL: unknown UI test '$script'" >&2; exit 2 ;;
+  esac
+done

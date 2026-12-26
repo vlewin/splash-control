@@ -23,6 +23,11 @@ Server start, stop, restart, crash, quit and take-over, the model picker, saved 
 | Bundle must change | `make app` |
 | Load a visible change | `make reload-ui`, the only restart an agent may do |
 | Before a pull request | `make scan`; risky changes also `make ui-vm-test`, run by the orchestrator |
+| A card that changes the window, the toolbar or a dialog | `make ui-vm-switch` before the card is done |
+
+The last row exists because the Ask panel's toolbar button broke the VM's dialog read for hours: the
+full VM test was only required before a pull request, so a card that changed the window shipped red.
+`make ui-vm-switch` runs the model switch flow alone (about a minute in the VM).
 
 Bare `swift build` or `swift test` fails: the Makefile sets the toolchain.
 
