@@ -7,11 +7,16 @@ public enum AskReadyAnswer {
   /// Why the speed is what it is: a stopped server, no measurement, slower
   /// than usual, or not slower (with its earlier slow stretch, if any).
   public static func slow(
-    serverRunning: Bool, speed: AskFacts.Speed?, slowStretches: [AskFacts.SlowStretch],
+    serverRunning: Bool, speed: AskFacts.Speed?, recent: Double?,
+    slowStretches: [AskFacts.SlowStretch],
     timeZone: TimeZone
   ) -> String {
     if !serverRunning {
       return "The server is stopped, so there is no speed right now."
+    }
+    if speed == nil, let recent {
+      return
+        "It runs at \(AskFacts.whole(recent)) tokens per second. The usual speed is not known yet, so there is nothing to compare it with."
     }
     guard let speed else {
       return "Nothing was measured in the last 10 minutes, so the speed is not known."

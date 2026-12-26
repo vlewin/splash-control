@@ -16,7 +16,7 @@ struct AskReadyAnswerTests {
   func slowStopped() {
     #expect(
       AskReadyAnswer.slow(
-        serverRunning: false, speed: nil, slowStretches: [], timeZone: utc)
+        serverRunning: false, speed: nil, recent: nil, slowStretches: [], timeZone: utc)
         == "The server is stopped, so there is no speed right now.")
   }
 
@@ -24,8 +24,17 @@ struct AskReadyAnswerTests {
   func slowNil() {
     #expect(
       AskReadyAnswer.slow(
-        serverRunning: true, speed: nil, slowStretches: [], timeZone: utc)
+        serverRunning: true, speed: nil, recent: nil, slowStretches: [], timeZone: utc)
         == "Nothing was measured in the last 10 minutes, so the speed is not known.")
+  }
+
+  @Test("slow: speed without usual")
+  func slowRecent() {
+    #expect(
+      AskReadyAnswer.slow(
+        serverRunning: true, speed: nil, recent: 120, slowStretches: [], timeZone: utc)
+        == "It runs at 120 tokens per second. The usual speed is not known yet, so there is nothing to compare it with."
+    )
   }
 
   @Test("slow: slower than usual with whole numbers")
@@ -34,7 +43,7 @@ struct AskReadyAnswerTests {
       last10MinutesTokens: 200, last10MinutesSeconds: 2, usual: 150, slower: true)
     #expect(
       AskReadyAnswer.slow(
-        serverRunning: true, speed: speed, slowStretches: [], timeZone: utc)
+        serverRunning: true, speed: speed, recent: nil, slowStretches: [], timeZone: utc)
         == "It is slower than usual right now: 100 instead of 150 tokens per second. The reason is not proven."
     )
   }
@@ -45,7 +54,7 @@ struct AskReadyAnswerTests {
       last10MinutesTokens: 160, last10MinutesSeconds: 1, usual: 150, slower: false)
     #expect(
       AskReadyAnswer.slow(
-        serverRunning: true, speed: speed, slowStretches: [], timeZone: utc)
+        serverRunning: true, speed: speed, recent: nil, slowStretches: [], timeZone: utc)
         == "It is not slower than usual right now.")
     // Two stretches: only the latest one is named.
     let stretches = [
@@ -58,7 +67,7 @@ struct AskReadyAnswerTests {
     ]
     #expect(
       AskReadyAnswer.slow(
-        serverRunning: true, speed: speed, slowStretches: stretches, timeZone: utc)
+        serverRunning: true, speed: speed, recent: nil, slowStretches: stretches, timeZone: utc)
         == "It is not slower than usual right now. It was slower from 09:53 to 09:58, the reason is not proven."
     )
   }
