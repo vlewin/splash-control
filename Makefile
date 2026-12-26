@@ -101,8 +101,8 @@ ui-fake-test: ## test the fake splash CLI and local HTTP status server
 ui-vm-test: app ## click through model switch, stop, start, crash and quit in a throwaway macOS VM (needs tart)
 	bash Tests/UI/vm.sh
 
-ui-vm-switch: app ## only the model switch flow in that VM: the gate for a card that changes the window, the toolbar or a dialog
-	UI_VM_SCRIPTS=switch-model bash Tests/UI/vm.sh
+ui-vm-switch: app ## the switch flow and the Ask toolbar click in that VM: the gate for a card that changes the window, the toolbar or a dialog
+	UI_VM_SCRIPTS="switch-model ask-button" bash Tests/UI/vm.sh
 
 snap-view: ## offscreen render of one view case (SNAP=select-widths)
 	./dist/Splash.app/Contents/MacOS/SplashControl --snap $(SNAP) --out /tmp/snap-$(SNAP).png $(if $(DARK),--dark,)
