@@ -476,6 +476,23 @@ Input states — every text input, select and text area shows the same ring:
 Applies to `.zoomField()` (text fields and `SelectField`) and to the literal
 text areas (`EditorChrome`). Animated `easeOut` 0.12 s; no border at rest.
 
+### 2.16 Ask panel
+A side panel to the right of the tab, 320 pt wide, 16 pt padding, `Divider`
+between tab and panel. Title "Ask" in `.title3` semibold; new question
+(`square.and.pencil`) and close (`xmark`) at the right.
+
+| Element | Look |
+|---|---|
+| ready question | row, `.callout`, `Color.primary` 10 %, radius 8, chevron |
+| asked question | right-aligned, `Color.accentColor` 18 %, radius 8 |
+| answer card | § 2.2 card: main sentence semibold, `Divider`, NUMBERS USED rows (label secondary, value `monospacedDigit`) |
+| explanation | same card below a `Divider`, header EXPLANATION, note "Written by your local model. It can be wrong." |
+| text field | bottom of the panel, `Color.primary` 6 %, radius 8, hairline; send `arrow.up.circle.fill`, stop `stop.circle.fill` |
+| notes | icon + semibold title + secondary text; orange only for a failed answer |
+
+The app writes the main sentence and the numbers; the model only adds the
+explanation. A stopped server hides the text field, never the ready answers.
+
 ## 3. Do / Don't
 
 **Do** — separate disparate workflows with nested tabs; use uppercase bold
