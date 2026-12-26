@@ -263,16 +263,22 @@ public struct AskRecorder {
       let all = AskFacts.events(
         samples: samples, minutes: minutes, usual: usual ?? 0, known: events,
         timeZone: timeZone)
-      let window = Array(
-        all.filter { $0.time > now.addingTimeInterval(-3600) && $0.time <= now }
-          .sorted { $0.time < $1.time }
-          .suffix(8))
+      let window = all.filter { $0.time > now.addingTimeInterval(-3600) && $0.time <= now }
+        .sorted { $0.time < $1.time }
+      let shown = window.suffix(8)
+      let hidden = window.count - shown.count
+      // The sentence counts every event, so the list says what it leaves out.
+      let earlier =
+        hidden > 0
+        ? [Number(label: "\(hidden) earlier event\(hidden == 1 ? "" : "s")", value: "not shown")]
+        : []
       return Answer(
         sentence: AskReadyAnswer.lastHour(
           events: all, now: now, dataStart: start, timeZone: timeZone),
-        numbers: window.map {
-          Number(label: AskFacts.hhmm($0.time, timeZone: timeZone), value: $0.text)
-        })
+        numbers: earlier
+          + shown.map {
+            Number(label: AskFacts.hhmm($0.time, timeZone: timeZone), value: $0.text)
+          })
 
     case .memory:
       let gb = 1_073_741_824.0

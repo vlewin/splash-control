@@ -320,7 +320,7 @@ struct AskRecorderTests {
           numbers: [num("09:47", "server started")]))
   }
 
-  @Test("lastHour: 9 events show only the latest 8")
+  @Test("lastHour: 9 events show the latest 8 and say that 1 is missing")
   func lastHourEight() {
     var r = AskRecorder(start: at(-7200))
     // 9 events, one per minute from 09:40 to 09:48; the last hour keeps all 9
@@ -332,9 +332,21 @@ struct AskRecorderTests {
       r.answer(.lastHour, usual: nil, now: at(0), timeZone: utc)
         == AskRecorder.Answer(
           sentence: "9 events were recorded in the last hour, the last one at 09:48: server stopped.",
-          numbers: (1...8).map {
-            num(String(format: "09:%02d", 40 + $0), "server stopped")
-          }))
+          numbers: [num("1 earlier event", "not shown")]
+            + (1...8).map {
+              num(String(format: "09:%02d", 40 + $0), "server stopped")
+            }))
+  }
+
+  @Test("lastHour: exactly 8 events hide nothing, 11 events hide 3")
+  func lastHourHidden() {
+    for (count, first) in [(8, "09:40"), (11, "3 earlier events")] {
+      var r = AskRecorder(start: at(-7200))
+      for i in 0..<count { r.add(.serverStopped, at: at(-480.0 + 30.0 * Double(i))) }
+      let numbers = r.answer(.lastHour, usual: nil, now: at(0), timeZone: utc).numbers
+      #expect(numbers.first?.label == first)
+      #expect(numbers.count == (count == 8 ? 8 : 9))
+    }
   }
 
   @Test("lastHour: every Known text")

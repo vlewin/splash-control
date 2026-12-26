@@ -57,9 +57,11 @@ enum AskPanelViewSnap {
     "Requests were running for 84 % of the time the Mac was hot. That is why model "
     + "work is the likely reason. Other apps and the room temperature were not measured."
 
-  private static let eventRows = (41...48).map {
-    AskRecorder.Number(label: String(format: "09:%02d", $0), value: "server stopped")
-  }
+  private static let eventRows =
+    [AskRecorder.Number(label: "1 earlier event", value: "not shown")]
+    + (41...48).map {
+      AskRecorder.Number(label: String(format: "09:%02d", $0), value: "server stopped")
+    }
 
   private static let longExplanation =
     "The server stopped at 09:48 after the last request finished. Nothing else "
