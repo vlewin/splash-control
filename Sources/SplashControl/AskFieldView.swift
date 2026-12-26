@@ -74,10 +74,13 @@ struct AskFieldView: View {
   let onNew: () -> Void
   let onClose: () -> Void
 
+  @Environment(\.uiScale) private var uiScale
+  private var f: ScaledFont { ScaledFont(s: uiScale) }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 10) {
-        Text("Ask").font(.title3.weight(.semibold))
+        Text("Ask").font(f(.title3, .semibold))
         Spacer()
         if state.showsNewButton {
           Button(action: onNew) {
@@ -107,55 +110,56 @@ struct AskFieldView: View {
     switch state {
     case .opened:
       Text("Ask about speed, heat, memory or settings.")
-        .font(.callout)
+        .font(f(.callout))
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
     case .working(let question, let seconds):
-      questionBubble(question)
+      questionBubble(question, f: f)
       HStack(spacing: 8) {
         Image(systemName: "hourglass").foregroundStyle(.secondary)
         Text("Working on an answer… \(seconds) s")
-          .font(.callout)
+          .font(f(.callout))
           .foregroundStyle(.secondary)
           .monospacedDigit()
         Spacer()
         if state.showsStopButton {
-          actionButton("Stop", action: onStop)
+          actionButton("Stop", f: f, action: onStop)
         }
       }
     case .answered(let question, let sentence, let numbers):
-      questionBubble(question)
+      questionBubble(question, f: f)
       card {
-        bodyText(sentence)
+        bodyText(sentence, f: f)
         if !numbers.isEmpty {
           Divider()
-          sectionHeader("Numbers used")
+          sectionHeader("Numbers used", f: f)
           ForEach(Array(numbers.enumerated()), id: \.offset) { _, row in
-            factRow(row.label, row.value)
+            factRow(row.label, row.value, f: f)
           }
         }
         Divider()
-        modelNote
+        modelNote(f: f)
       }
     case .failed(let question):
-      questionBubble(question)
+      questionBubble(question, f: f)
       note(
         "exclamationmark.triangle.fill", .orange, "No answer after 3 minutes",
-        "The model did not finish in time.")
+        "The model did not finish in time.", f: f)
       if state.showsRetryButton {
-        actionButton("Try Again", action: onRetry)
+        actionButton("Try Again", f: f, action: onRetry)
       }
     case .loading:
       note(
         "hourglass", .secondary, "The model is loading",
-        "You can ask as soon as it is ready.")
+        "You can ask as soon as it is ready.", f: f)
     case .stopped:
       note(
         "stop.circle", .secondary, "The server is stopped",
-        "Answers to your own questions come from the model on this Mac, so they need a running server."
+        "Answers to your own questions come from the model on this Mac, so they need a running server.",
+        f: f
       )
       if state.showsStartButton {
-        actionButton("Start Server", action: onStart)
+        actionButton("Start Server", f: f, action: onStart)
       }
     }
   }
@@ -168,14 +172,14 @@ struct AskFieldView: View {
         // against the macOS 26 SDK and falls back to a darker grey.
         TextField("Ask a question", text: $text, prompt: Text(verbatim: ""))
           .textFieldStyle(.plain)
-          .font(.callout)
+          .font(f(.callout))
           .onSubmit {
             state.submit(text: text, onSend: onSend)
           }
           .overlay(alignment: .leading) {
             if text.isEmpty {
               Text("Ask a question")
-                .font(.callout)
+                .font(f(.callout))
                 .foregroundStyle(.tertiary)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -198,89 +202,9 @@ struct AskFieldView: View {
       .overlay(
         RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.15), lineWidth: 0.5))
       Text("Runs on your local model. It can read data but change nothing.")
-        .font(.caption)
+        .font(f(.caption))
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
     }
-  }
-
-  private func questionBubble(_ text: String) -> some View {
-    HStack {
-      Spacer(minLength: 40)
-      Text(text)
-        .font(.callout)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
-    }
-  }
-
-  private func note(_ icon: String, _ color: Color, _ title: String, _ text: String) -> some View {
-    HStack(alignment: .top, spacing: 8) {
-      Image(systemName: icon).foregroundStyle(color)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.callout.weight(.semibold))
-        Text(text)
-          .font(.callout)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-    }
-  }
-
-  private func bodyText(_ text: String) -> some View {
-    Text(text)
-      .font(.callout)
-      .fixedSize(horizontal: false, vertical: true)
-  }
-
-  private var modelNote: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 6) {
-      Image(systemName: "sparkles")
-      Text("Written by your local model. It can be wrong.")
-        .fixedSize(horizontal: false, vertical: true)
-    }
-    .font(.caption)
-    .foregroundStyle(.secondary)
-  }
-
-  private func sectionHeader(_ text: String) -> some View {
-    Text(text.uppercased())
-      .font(.caption2.weight(.bold))
-      .foregroundStyle(.secondary)
-  }
-
-  private func factRow(_ label: String, _ value: String) -> some View {
-    HStack {
-      Text(label).foregroundStyle(.secondary)
-      Spacer()
-      Text(value).monospacedDigit()
-    }
-    .font(.callout)
-  }
-
-  private func actionButton(_ title: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      Text(title)
-        .font(.callout.weight(.medium))
-        .foregroundStyle(Color.primary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-        .contentShape(RoundedRectangle(cornerRadius: 8))
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(title)
-  }
-
-  private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-    VStack(alignment: .leading, spacing: 8, content: content)
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(16)
-      .background(.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
-      .overlay(
-        RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
   }
 }
