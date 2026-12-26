@@ -14,12 +14,13 @@ struct AskRecorderTests {
     _ offset: Double, running: Bool = true, model: String? = "m", decodeTokens: Double? = nil,
     decodeMs: Double? = nil, requests: Bool? = nil, heat: Int? = nil, pressure: String? = nil,
     limit: UInt64? = nil, available: UInt64? = nil, total: UInt64? = nil,
-    server: UInt64? = nil
+    server: UInt64? = nil, peak: UInt64? = nil
   ) -> AskRecorder.Poll {
     AskRecorder.Poll(
       time: at(offset), serverRunning: running, model: model, decodeTokens: decodeTokens,
       decodeMs: decodeMs, hasRequests: requests, heatLevel: heat, memoryPressure: pressure,
-      limitBytes: limit, availableBytes: available, totalBytes: total, serverBytes: server)
+      limitBytes: limit, availableBytes: available, totalBytes: total, serverBytes: server,
+      serverPeakBytes: peak)
   }
 
   private func num(_ label: String, _ value: String) -> AskRecorder.Number {
@@ -349,12 +350,15 @@ struct AskRecorderTests {
 
   /// A poll with a made-up 64 GB Mac: `other` is what the rest of the machine
   /// uses, so available = 64 - server - other.
-  private func memoryPoll(_ offset: Double, limit: Double, server: Double, other: Double)
+  private func memoryPoll(
+    _ offset: Double, limit: Double, server: Double, other: Double, peak: Double? = nil
+  )
     -> AskRecorder.Poll
   {
     poll(
       offset, limit: UInt64(limit * gb), available: UInt64((64 - server - other) * gb),
-      total: UInt64(64 * gb), server: UInt64(server * gb))
+      total: UInt64(64 * gb), server: UInt64(server * gb),
+      peak: peak.map { UInt64($0 * gb) })
   }
 
   @Test("memory: normal, the limit fits and can be raised")
@@ -434,5 +438,255 @@ struct AskRecorderTests {
       r.answer(.memory, usual: nil, now: at(60), timeZone: utc)
         == AskRecorder.Answer(
           sentence: "It is not known whether your memory limit fits.", numbers: []))
+  }
+
+  // MARK: facts
+
+  private func lines(_ r: AskRecorder, usual: Double? = nil, openToNetwork: Bool? = nil, hasPassword: Bool? = nil, now: Date? = nil) -> [String: [String]] {
+    Dictionary(
+      uniqueKeysWithValues: r.facts(
+        usual: usual, openToNetwork: openToNetwork, hasPassword: hasPassword,
+        now: now ?? at(180), timeZone: utc
+      ).map { ($0.name, $0.lines) })
+  }
+
+  @Test("facts: the recorded speed and its usual comparison")
+  func factsSpeed() {
+    let r = runningRecorder()
+    #expect(
+      lines(r, usual: 150)["speed"]!
+        == [
+          "speed now: 100 output tokens per second in the last 10 minutes, usual is 150: slower than usual",
+          "reason for the slow speed now: not proven. This holds for every possible reason, also heat, low memory and other apps: none is confirmed and none is ruled out",
+          "what would make the server faster: not worked out",
+        ])
+  }
+
+  @Test("facts: measured speed without a usual value")
+  func factsSpeedNoUsual() {
+    let r = runningRecorder()
+    #expect(
+      lines(r)["speed"]![0]
+        == "speed now: 100 output tokens per second in the last 10 minutes, the usual speed is not known yet: not known whether it is slower"
+    )
+  }
+
+  @Test("facts: nothing measured gives the frozen no-data line")
+  func factsSpeedNothing() {
+    let r = AskRecorder(start: at(0))
+    #expect(
+      lines(r, now: at(0))["speed"]!
+        == [
+          "speed now: not known, nothing was measured in the last 10 minutes",
+          "what would make the server faster: not worked out",
+        ])
+  }
+
+  @Test("facts: slow stretches need a usual value")
+  func factsSlowStretches() {
+    var r = AskRecorder(start: at(-7200))
+    r.record(poll(-360, decodeTokens: 0, decodeMs: 0))
+    // Five slow minutes 09:43–09:47 at 120 tok/s, then one fast minute at 300.
+    r.record(poll(-300, decodeTokens: 7200, decodeMs: 60_000))
+    r.record(poll(-240, decodeTokens: 14_400, decodeMs: 120_000))
+    r.record(poll(-180, decodeTokens: 21_600, decodeMs: 180_000))
+    r.record(poll(-120, decodeTokens: 28_800, decodeMs: 240_000))
+    r.record(poll(-60, decodeTokens: 36_000, decodeMs: 300_000))
+    r.record(poll(0, decodeTokens: 66_000, decodeMs: 360_000))
+    #expect(
+      lines(r, usual: 150)["speed"]!
+        == [
+          "speed now: 183 output tokens per second in the last 10 minutes, usual is 150: not slower than usual",
+          "earlier slow stretch: 09:43 to 09:47, 120 to 120 output tokens per second, back at 09:48 with 500. Its reason: not proven, no possible reason is confirmed and none is ruled out",
+          "speed before that: not below usual before 09:43, in the data since 09:42",
+          "what would make the server faster: not worked out",
+        ])
+    // Without a usual value there are no stretches at all.
+    #expect(lines(r)["speed"]!.contains { $0.hasPrefix("earlier slow stretch") } == false)
+  }
+
+  @Test("facts: heat from the current poll")
+  func factsHeat() {
+    var r = AskRecorder(start: at(-7200))
+    r.record(poll(0, requests: true, heat: 2))
+    #expect(lines(r, now: at(0))["heat"]![0] == "heat now: the Mac is hot, level 2 of 4 Heavy")
+    // An old poll: the heat level is no longer today's.
+    #expect(lines(r, now: at(60))["heat"]![0] == "heat now: not known")
+  }
+
+  @Test("facts: memory lines from the current poll")
+  func factsMemory() {
+    var r = AskRecorder(start: at(-7200))
+    r.record(memoryPoll(0, limit: 32, server: 30, other: 20))
+    let m = lines(r, now: at(0))["memory"]!
+    #expect(
+      m[0]
+        == "memory limit: fits. If the server used its full limit: limit 32 GB + other apps and system 20 GB = 52 GB of the 64 GB in this Mac. This is the limit plus the other apps, not the memory used now"
+    )
+    #expect(m[1] == "lower the limit: not needed, because 32 GB fits")
+    // An old poll: nothing about the limit is current.
+    #expect(lines(r, now: at(60))["memory"]![0] == "memory limit: not known whether it fits")
+  }
+
+  @Test("facts: the peak reading reaches the server memory line")
+  func factsPeak() {
+    var r = AskRecorder(start: at(-7200))
+    r.record(memoryPoll(0, limit: 32, server: 30, other: 20, peak: 40))
+    #expect(
+      lines(r, now: at(0))["memory"]![3]
+        == "server memory: 30 GB now. The highest value so far was 40 GB; it is a separate reading and must not be added to anything"
+    )
+    // No peak reading: the whole line is unknown.
+    var noPeak = AskRecorder(start: at(-7200))
+    noPeak.record(memoryPoll(0, limit: 32, server: 30, other: 20))
+    #expect(lines(noPeak, now: at(0))["memory"]![3] == "server memory: not known")
+  }
+
+  @Test("facts: low memory periods, and unknown without any reading")
+  func factsLowMemory() {
+    var withPressure = AskRecorder(start: at(-7200))
+    withPressure.record(poll(0, pressure: "warning"))
+    #expect(
+      lines(withPressure, now: at(0))["memory"]![2] == "low memory: macOS reported it 1 times: at 09:48"
+    )
+     var withoutPressure = AskRecorder(start: at(-7200))
+    withoutPressure.record(poll(0, pressure: "normal"))
+    #expect(lines(withoutPressure, now: at(0))["memory"]!.last == "low memory: macOS reported none")
+     var noReading = AskRecorder(start: at(-7200))
+    noReading.record(poll(0))
+    #expect(lines(noReading, now: at(0))["memory"]!.last == "low memory: not known")
+  }
+
+  @Test("facts: starts, stops and unexpected stops come from the events")
+  func factsLifecycle() {
+    var r = AskRecorder(start: at(-7200))
+    r.add(.serverStarted, at: at(-60))
+    r.add(.serverStopped, at: at(-50))
+    r.add(.serverEndedUnexpectedly, at: at(-40))
+    #expect(
+      lines(r)["server start and stop"]!
+        == [
+          "crash: the server ended unexpectedly 1 time, 09:47. Reason: not recorded",
+          "other server stops: 09:47. Reason: not recorded",
+          "server starts: 09:47",
+          "who or what started or stopped the server: not recorded",
+          "app and server are separate: a restart of the app is not a restart of the server",
+        ])
+  }
+
+  @Test("facts: a restart without a stop is a start, never a crash")
+  func factsRestartNotCrash() {
+    var r = AskRecorder(start: at(-7200))
+    r.add(.serverStarted, at: at(-10))  // the app restarted the server: no stop before it
+    #expect(
+      lines(r)["server start and stop"]!
+        == [
+          "crash: none recorded", "server starts: 09:47",
+          "who or what started or stopped the server: not recorded",
+          "app and server are separate: a restart of the app is not a restart of the server",
+        ])
+  }
+
+  @Test("facts: dataStart is the start, 3 hours ago, or the model change")
+  func factsDataStart() {
+    // A stretch at 09:43–09:47 with a model change at 09:47.
+    var r = AskRecorder(start: at(-7200))
+    r.record(poll(-360, decodeTokens: 0, decodeMs: 0))
+    r.record(poll(-300, decodeTokens: 7200, decodeMs: 60_000))
+    r.record(poll(-240, decodeTokens: 14_400, decodeMs: 120_000))
+    r.record(poll(-180, decodeTokens: 21_600, decodeMs: 180_000))
+    r.record(poll(-120, decodeTokens: 28_800, decodeMs: 240_000))
+    r.record(poll(-60, decodeTokens: 36_000, decodeMs: 300_000))
+    r.record(poll(0, model: "m2"))
+    // The model change at 09:48 deletes the minutes: no stretch, no speed.
+    #expect(
+      lines(r, usual: 150, now: at(0))["speed"]!
+        == [
+          "speed now: not known, nothing was measured in the last 10 minutes",
+          "what would make the server faster: not worked out",
+        ])
+  }
+
+  /// Slow minutes at 100 tok/s from `first` to `last` (seconds, one per minute).
+  private func slowMinutes(_ r: inout AskRecorder, model: String, _ first: Double, _ last: Double) {
+    for (i, t) in stride(from: first - 60, through: last, by: 60).enumerated() {
+      r.record(
+        poll(t, model: model, decodeTokens: Double(i) * 6000, decodeMs: Double(i) * 60_000))
+    }
+  }
+
+  @Test("facts: the data starts at the first poll of the current model")
+  func factsDataStartModel() {
+    var r = AskRecorder(start: at(-7200))
+    r.record(poll(-1200, decodeTokens: 0, decodeMs: 0))
+    r.record(poll(-900, model: "m2"))
+    slowMinutes(&r, model: "m2", -300, 0)
+    #expect(
+      lines(r, usual: 150, now: at(0))["speed"]!.contains(
+        "speed before that: not below usual before 09:43, in the data since 09:33"))
+  }
+
+  @Test("facts: the data starts at most 3 hours ago")
+  func factsDataStartWindow() {
+    var r = AskRecorder(start: at(-5 * 3600))
+    r.record(poll(-4 * 3600, decodeTokens: 0, decodeMs: 0))
+    slowMinutes(&r, model: "m", -300, 0)
+    #expect(
+      lines(r, usual: 150, now: at(0))["speed"]!.contains(
+        "speed before that: not below usual before 09:43, in the data since 06:48"))
+  }
+
+  @Test("facts: known events count for 24 hours")
+  func factsKnownAge() {
+    var r = AskRecorder(start: at(-3 * 86_400))
+    r.add(.serverStarted, at: at(-25 * 3600))
+    r.add(.cacheCleared(lowMemory: true), at: at(-25 * 3600))
+    r.add(.serverStarted, at: at(-23 * 3600))
+    r.add(.cacheCleared(lowMemory: false), at: at(-3600))
+    #expect(
+      lines(r, now: at(0))["server start and stop"]!.contains("server starts: 10:48 yesterday"))
+    #expect(
+      lines(r, now: at(0))["speed"]!.contains(
+        "effect of clearing the cache at 08:48: not proven"))
+  }
+
+  @Test("facts: polls in the same clock minute add up in one minute")
+  func factsSameMinute() {
+    var r = AskRecorder(start: at(-7200))
+    r.record(poll(0, decodeTokens: 6000, decodeMs: 60_000))
+    r.record(poll(10, decodeTokens: 9000, decodeMs: 70_000))
+    r.record(poll(20, decodeTokens: 15_000, decodeMs: 80_000))
+    // The first poll only anchors the counters; the two later polls land in
+    // the 09:48 minute and add up: 9000 tokens over 20 s of decode = 450 tok/s.
+    #expect(
+      lines(r, usual: 100, now: at(60))["speed"]![0]
+        == "speed now: 450 output tokens per second in the last 10 minutes, usual is 100: not slower than usual"
+    )
+  }
+
+  @Test("facts: the poll that brings a new model adds no speed difference")
+  func factsModelChangeNoSpeed() {
+    var r = runningRecorder()
+    r.record(poll(200, model: "m2", decodeTokens: 24_500, decodeMs: 245_000))
+    #expect(
+      lines(r, usual: 150, now: at(200))["speed"]![0]
+        == "speed now: not known, nothing was measured in the last 10 minutes")
+  }
+
+  @Test("facts: the network parameters pass through")
+  func factsNetwork() {
+    let r = AskRecorder(start: at(-7200))
+    #expect(
+      lines(r, openToNetwork: false)["network"]! == ["network access: only this Mac can reach the server"]
+    )
+    #expect(
+      lines(r, openToNetwork: true, hasPassword: true)["network"]!
+        == ["network access: open to the network, protected by a password"])
+    #expect(
+      lines(r, openToNetwork: true, hasPassword: false)["network"]!
+        == [
+          "network access: open to the network without a password, any device that can reach this Mac can use the server"
+        ])
+    #expect(lines(r)["network"]! == ["network access: not known"])
   }
 }

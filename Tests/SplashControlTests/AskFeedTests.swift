@@ -275,4 +275,32 @@ struct AskFeedTests {
     row.decodeReservoir.add(150)
     #expect(feed.usual(row: row) == 75.5)
   }
+
+  @Test("peak_bytes from the status reaches the server memory line")
+  func peakBytesReachFacts() throws {
+    let feed = AskFeed(start: start)
+    let status = try decodeStatus(
+      #"""
+      {
+        "memory_governor": {"limit_bytes": \#(32 * gb), "host_available_bytes": \#(14 * gb), "host_measurement_valid": true},
+        "memory_plan": {"device": {"physical_memory_bytes": \#(64 * gb)}},
+        "memory_actual": {"current_bytes": \#(30 * gb), "peak_bytes": \#(38 * gb)}
+      }
+      """#
+    )
+    feed.poll(status: status, healthy: true, heat: nil, options: nil, hasRequests: nil, at: at(60))
+
+    let groups = feed.facts(
+      usual: nil, openToNetwork: nil, hasPassword: nil, now: at(60), timeZone: utc)
+    let memory = groups.first { $0.name == "memory" }!
+    #expect(
+      memory.lines
+        == [
+          "memory limit: fits. If the server used its full limit: limit 32 GB + other apps and system 20 GB = 52 GB of the 64 GB in this Mac. This is the limit plus the other apps, not the memory used now",
+          "lower the limit: not needed, because 32 GB fits",
+          "raise the limit: possible, to at most 44 GB while the other apps are open",
+          "server memory: 30 GB now. The highest value so far was 38 GB; it is a separate reading and must not be added to anything",
+          "low memory: not known",
+        ])
+  }
 }

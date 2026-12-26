@@ -11,8 +11,11 @@ public struct AskRecorder {
   private var samples: [AskFacts.Sample] = []
   private var minutes: [AskFacts.Minute] = []
   private var events: [AskFacts.Event] = []
+  private var known: [(time: Date, event: Known)] = []
   private var lastPoll: Poll?
   private var lastKnownModel: String?
+  /// The first poll of the current model; its minutes begin here.
+  private var modelSince: Date?
 
   public init(start: Date) {
     self.start = start
@@ -33,11 +36,14 @@ public struct AskRecorder {
     public let availableBytes: UInt64?
     public let totalBytes: UInt64?
     public let serverBytes: UInt64?
+    /// The server's peak memory so far, a separate reading from `serverBytes`.
+    public let serverPeakBytes: UInt64?
 
     public init(
       time: Date, serverRunning: Bool, model: String?, decodeTokens: Double?, decodeMs: Double?,
       hasRequests: Bool?, heatLevel: Int?, memoryPressure: String?, limitBytes: UInt64?,
-      availableBytes: UInt64?, totalBytes: UInt64?, serverBytes: UInt64?
+      availableBytes: UInt64?, totalBytes: UInt64?, serverBytes: UInt64?,
+      serverPeakBytes: UInt64? = nil
     ) {
       self.time = time
       self.serverRunning = serverRunning
@@ -51,6 +57,7 @@ public struct AskRecorder {
       self.availableBytes = availableBytes
       self.totalBytes = totalBytes
       self.serverBytes = serverBytes
+      self.serverPeakBytes = serverPeakBytes
     }
   }
 
@@ -122,6 +129,7 @@ public struct AskRecorder {
       lastKnownModel = model
       minutes.removeAll()
       modelChanged = true
+      modelSince = poll.time
     }
 
     if !modelChanged, let prev = lastPoll, poll.serverRunning, prev.serverRunning,
@@ -146,11 +154,17 @@ public struct AskRecorder {
     samples.removeAll { $0.time < cutoff }
     minutes.removeAll { $0.time < cutoff }
     events.removeAll { $0.time < cutoff }
+    known.removeAll { $0.time < poll.time.addingTimeInterval(-Self.knownAge) }
   }
 
-  /// Adds a known event with its text.
+  /// How long the times of known events are kept for `facts`.
+  private static let knownAge: TimeInterval = 24 * 3600
+
+  /// Adds a known event with its text. The `Known` value is kept with its
+  /// time for `facts`; the event texts are never searched.
   public mutating func add(_ known: Known, at time: Date) {
     events.append(AskFacts.Event(time: time, text: Self.text(known)))
+    self.known.append((time, known))
   }
 
   static func text(_ known: Known) -> String {
@@ -181,16 +195,20 @@ public struct AskRecorder {
     return window.reduce(0) { $0 + $1.decodeTokens } / seconds
   }
 
+  /// The latest poll as a current reading: at most 30 s older than `now`.
+  private func currentPoll(now: Date) -> Poll? {
+    lastPoll.flatMap {
+      now.timeIntervalSince($0.time) >= 0 && now.timeIntervalSince($0.time) <= 30 ? $0 : nil
+    }
+  }
+
   /// The answer to one question. `usual` is the usual tokens per second, nil
   /// when not known. The latest poll counts as current only when it is at most
   /// 30 s older than `now`.
   public func answer(_ question: Question, usual: Double?, now: Date, timeZone: TimeZone)
     -> Answer
   {
-    let current =
-      lastPoll.flatMap {
-        now.timeIntervalSince($0.time) >= 0 && now.timeIntervalSince($0.time) <= 30 ? $0 : nil
-      }
+    let current = currentPoll(now: now)
     let running = current?.serverRunning ?? true
     let recentSpeed = Self.windowSpeed(minutes, now: now)
 
@@ -295,5 +313,66 @@ public struct AskRecorder {
       return Answer(
         sentence: AskReadyAnswer.memory(memory, limitGB: limitGB), numbers: numbers)
     }
+  }
+
+  /// The fact lines for the Ask panel from the recorded data. `usual` and the
+  /// network values come in as parameters; every value the app may lack stays
+  /// nil. `dataStart` is the latest of the recorder start, 3 hours before
+  /// `now`, and the first poll of the current model. Known events count for
+  /// 24 hours, because the lines name a day only as today or "yesterday".
+  public func facts(
+    usual: Double?, openToNetwork: Bool?, hasPassword: Bool?, now: Date, timeZone: TimeZone
+  ) -> [AskConclusions.Group] {
+    let gb = 1_073_741_824.0
+    let current = currentPoll(now: now)
+    let stretches = usual == nil ? [] : AskFacts.slowStretches(minutes: minutes, usual: usual!)
+
+    // Heat follows `answer(.hot)`: unknown when the current poll has no level.
+    let heat = current?.heatLevel == nil ? nil : AskFacts.heat(samples: samples)
+
+    // Memory follows `answer(.memory)`: the current poll with all four byte
+    // readings of a running server.
+    let memoryPoll =
+      current.flatMap {
+        poll -> (limit: UInt64, available: UInt64, total: UInt64, server: UInt64)? in
+        guard poll.serverRunning, let limit = poll.limitBytes,
+          let available = poll.availableBytes,
+          let total = poll.totalBytes, let server = poll.serverBytes
+        else { return nil }
+        return (limit, available, total, server)
+      }
+    var memory: AskFacts.Memory?
+    var limitGB: Double?
+    var usesGB: Double?
+    var totalGB: Double?
+    if let memoryPoll {
+      let limitGBValue = Double(memoryPoll.limit) / gb
+      let serverGB = Double(memoryPoll.server) / gb
+      let totalGBValue = Double(memoryPoll.total) / gb
+      memory = AskFacts.memory(
+        limitGB: limitGBValue, serverUsesGB: serverGB, totalGB: totalGBValue,
+        availableGB: Double(memoryPoll.available) / gb)
+      limitGB = limitGBValue
+      usesGB = serverGB
+      totalGB = totalGBValue
+    }
+
+    let dataStart = Swift.max(
+      Swift.max(start, now.addingTimeInterval(-3 * 3600)), modelSince ?? start)
+    let recent = known.filter { $0.time > now.addingTimeInterval(-Self.knownAge) }
+    func times(_ event: Known) -> [Date] { recent.filter { $0.event == event }.map(\.time) }
+    let clears = times(.cacheCleared(lowMemory: true)) + times(.cacheCleared(lowMemory: false))
+    return AskConclusions.groups(
+      speed: AskFacts.speed(minutes: minutes, now: now, usual: usual ?? 0),
+      recent: Self.windowSpeed(minutes, now: now), usual: usual,
+      slowStretches: stretches, heat: heat,
+      memory: memory, limitGB: limitGB, usesGB: usesGB,
+      peakGB: lastPoll?.serverPeakBytes.map { Double($0) / gb }, totalGB: totalGB,
+      lowMemory: samples.contains { $0.memoryPressure != nil }
+        ? AskFacts.lowMemoryPeriods(samples: samples) : nil,
+      starts: times(.serverStarted), stops: times(.serverStopped),
+      unexpectedStops: times(.serverEndedUnexpectedly),
+      openToNetwork: openToNetwork, hasPassword: hasPassword,
+      cacheClearedAt: clears.max(), dataStart: dataStart, now: now, timeZone: timeZone)
   }
 }

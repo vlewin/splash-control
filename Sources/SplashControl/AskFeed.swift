@@ -63,7 +63,8 @@ final class AskFeed {
         limitBytes: governor?.limitBytes,
         availableBytes: availableBytes,
         totalBytes: status?.memoryPlan?.device?.physicalMemoryBytes,
-        serverBytes: status?.memoryActual?.currentBytes))
+        serverBytes: status?.memoryActual?.currentBytes,
+        serverPeakBytes: status?.memoryActual?.peakBytes))
   }
 
   /// Records that the managed server ended, distinguishing a requested stop
@@ -91,5 +92,18 @@ final class AskFeed {
     timeZone: TimeZone
   ) -> AskRecorder.Answer {
     recorder.answer(question, usual: usual, now: now, timeZone: timeZone)
+  }
+
+  /// Passes the fact lines through to the underlying `AskRecorder`.
+  func facts(
+    usual: Double?,
+    openToNetwork: Bool?,
+    hasPassword: Bool?,
+    now: Date,
+    timeZone: TimeZone
+  ) -> [AskConclusions.Group] {
+    recorder.facts(
+      usual: usual, openToNetwork: openToNetwork, hasPassword: hasPassword, now: now,
+      timeZone: timeZone)
   }
 }
