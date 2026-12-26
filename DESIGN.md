@@ -483,6 +483,7 @@ between tab and panel. Title "Ask" in `.title3` semibold; new question
 
 | Element | Look |
 |---|---|
+| toolbar button | `questionmark.bubble` at the right end of the window toolbar, tooltip "Ask", accent colour while the panel is open; the window grows by the panel width, on a small screen the tab gives way |
 | ready question | row, `.callout`, `Color.primary` 10 %, radius 8, chevron |
 | asked question | right-aligned, `Color.accentColor` 18 %, radius 8 |
 | answer card | § 2.2 card: main sentence semibold, `Divider`, NUMBERS USED rows (label secondary, value `monospacedDigit`) |

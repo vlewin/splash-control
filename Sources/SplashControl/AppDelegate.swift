@@ -24,6 +24,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private let navigation = DashboardNavigation()
   private var dashboardWindow: NSWindow?
+  /// The Ask panel's state for the life of the app: a tab switch never touches
+  /// it, so the question, its answer and the explanation under it survive the
+  /// tab you left.
+  private var askModel: AskPanelModel!
+  /// Points the window grew when the panel opened, so closing gives back what
+  /// opening actually took — on a small screen less than the panel width.
+  private var askAddedWidth: CGFloat = 0
   /// Last zoom step applied to the open window's size, so the config sink
   /// re-fits only when the step actually changed (and can scale the current
   /// height by the step ratio).
@@ -100,6 +107,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       AskFeed.shared.serverEnded(requested: requested, at: Date())
     }
     bench = BenchmarkEngine(config: config, process: process, stats: stats, history: modelStats)
+
+    askModel = AskPanelModel(
+      answerQuestion: { question in
+        // Keyed on the live model *and* the spawn settings, the same key
+        // StatsModel records under: one model name can have several rows.
+        let model = self.stats.latest?.instance?.model ?? self.config.config.model
+        let row = self.modelStats.rows.first { $0.key == self.stats.conditions.withModel(model) }
+        return AskFeed.shared.answer(
+          question, usual: AskFeed.shared.usual(row: row), now: Date(), timeZone: .current)
+      },
+      // Placeholder: the next step sends the real request to the local model.
+      startExplain: { _, _, report in
+        report(.failed(.noAnswer))
+        return {}
+      }
+    )
 
     // The bench Adapter pick is a temporary server override (run-only). Once
     // a run leaves .running — finished, failed or cancelled — drop it and
@@ -309,6 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationWillTerminate(_ notification: Notification) {
     pollTask?.cancel()
+    askModel?.shutdown()
     // Server stopping happens earlier, in applicationShouldTerminate; only
     // the history flush remains.
     if ownsHistory {
@@ -325,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     pollTask?.cancel()
     terminating = true
+    askModel?.shutdown()
     // An update relaunch is a UI restart: keep the server and never ask. The
     // swap helper gives up after 30 s, so a pending dialog aborted the update.
     if case .readyToRestart = UpdateManager.shared.state { keepServerOnQuit = true }
@@ -774,7 +799,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let view = DashboardView(
       stats: stats, process: process, config: config,
       modelStats: modelStats, bench: bench, coding: codingBench, navigation: navigation,
-      callers: callers)
+      callers: callers,
+      ask: askModel,
+      toggleAsk: { [weak self] in self?.toggleAskPanel() })
     let hosting = NSHostingController(rootView: view)
     let window = NSWindow(contentViewController: hosting)
     window.title = "Splash"
@@ -835,6 +862,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  /// Open or close the Ask panel, together with the window width that goes
+  /// with it. The only door: both the toolbar button and the panel's X come
+  /// through here, so the remembered `askAddedWidth` can never disagree with
+  /// the frame.
+  ///
+  /// Opening sets the wider frame *before* the model opens. The tab's
+  /// `minWidth` is a SwiftUI minimum, so an open panel would widen the window
+  /// on its own and the frame here would grow it a second time. Closing is the
+  /// mirror image: the model closes first so the minimum drops, and only then
+  /// may the frame shrink — hence the next main-queue turn. Neither is
+  /// animated; height and top edge stay, only width and the left edge move.
+  func toggleAskPanel() {
+    guard let window = dashboardWindow, !config.config.dashboardFullScreen,
+      let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+    else {
+      // Fill Screen owns the frame (issue #55): the panel fits beside the tab
+      // in the space the screen already gives, so nothing is added or taken.
+      askAddedWidth = 0
+      askModel.toggle()
+      return
+    }
+    let s = Double(config.config.dashboardScaleFactor)
+    let visibleWidth = Double(visible.width)
+    if askModel.isOpen {
+      let width = window.frame.width
+      let closed = CGFloat(
+        AskPanelLayout.closedWidth(current: Double(width), added: Double(askAddedWidth)))
+      askModel.toggle()
+      askAddedWidth = 0
+      SplashLog.shared.log("ask_panel close width=\(Int(width)) -> \(Int(closed))")
+      DispatchQueue.main.async {
+        var frame = window.frame
+        frame.size.width = closed
+        frame.origin.x = CGFloat(
+          AskPanelLayout.originX(
+            x: Double(frame.origin.x), width: Double(closed),
+            visibleMinX: Double(visible.minX), visibleMaxX: Double(visible.maxX)))
+        window.setFrame(frame, display: true)
+      }
+      return
+    }
+    let was = window.frame.width
+    let opened = CGFloat(
+      AskPanelLayout.openedWidth(current: Double(was), scale: s, visibleWidth: visibleWidth))
+    askAddedWidth = opened - was
+    var frame = window.frame
+    frame.size.width = opened
+    frame.origin.x = CGFloat(
+      AskPanelLayout.originX(
+        x: Double(frame.origin.x), width: Double(opened),
+        visibleMinX: Double(visible.minX), visibleMaxX: Double(visible.maxX)))
+    window.setFrame(frame, display: true)
+    SplashLog.shared.log("ask_panel open width=\(Int(was)) -> \(Int(opened))")
+    askModel.toggle()
+  }
+
   /// Apply a new zoom step to the open dashboard (Tray ▸ Zoom through the
   /// config sink). The step lives in the SwiftUI environment, so the content
   /// re-renders at the new text size on its own and reports a new height a
@@ -860,12 +943,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let visible = (window.screen ?? NSScreen.main)?.visibleFrame
     else { return }
     if config.config.dashboardFullScreen {
+      askAddedWidth = 0
       SplashLog.shared.log("zoom s=\(s) fill -> \(Int(visible.width))x\(Int(visible.height))")
       window.setFrame(visible, display: true)
       window.displayIfNeeded()
       return
     }
-    let width = min(880 * s, visible.width - 16)
+    // The panel's share of the frame is the same clamped difference the open
+    // button used, so a zoom step while open keeps the pair consistent.
+    let visibleWidth = Double(visible.width)
+    let width = CGFloat(
+      AskPanelLayout.windowWidth(
+        open: askModel.isOpen, scale: Double(s), visibleWidth: visibleWidth))
+    askAddedWidth = CGFloat(
+      AskPanelLayout.windowWidth(open: true, scale: Double(s), visibleWidth: visibleWidth)
+        - AskPanelLayout.windowWidth(open: false, scale: Double(s), visibleWidth: visibleWidth))
     SplashLog.shared.log(
       "zoom s=\(s) -> width=\(Int(width)) (was \(Int(window.frame.width)))")
     var frame = window.frame
@@ -907,6 +999,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 // resize itself catches that late clamp (and any later one) instead of
 // racing it.
 extension AppDelegate: NSWindowDelegate {
+  func windowWillClose(_ notification: Notification) {
+    guard notification.object as? NSWindow === dashboardWindow else { return }
+    // Only a request still in flight is dropped, and only the request: the
+    // question, its answer and a finished explanation stay on the model, so
+    // the next window shows the panel where it was.
+    if case .explaining = askModel.explain { askModel.stop() }
+  }
+
   func windowDidResize(_ notification: Notification) {
     guard let window = dashboardWindow, notification.object as? NSWindow === window,
       config.config.dashboardFullScreen, !window.inLiveResize,

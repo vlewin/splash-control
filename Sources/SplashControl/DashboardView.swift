@@ -254,6 +254,12 @@ struct DashboardView: View {
   @ObservedObject var coding: CodingBenchEngine
   @ObservedObject var navigation: DashboardNavigation
   @ObservedObject var callers: CallerMonitor
+  /// The Ask panel's state, owned by the app: one object for the life of the
+  /// window, so a tab switch never clears the question, answer or explanation.
+  @ObservedObject var ask: AskPanelModel
+  /// The single door that opens and closes the panel and moves the window with
+  /// it (`AppDelegate.toggleAskPanel`).
+  let toggleAsk: () -> Void
   /// The scrub instant shared by every chart in the Live tab.
   @State private var hoverDate: Date?
   /// True for a beat after a clipboard write, so the buttons confirm.
@@ -266,7 +272,8 @@ struct DashboardView: View {
   init(
     stats: StatsModel, process: SplashProcess, config: ConfigStore,
     modelStats: ModelStats, bench: BenchmarkEngine, coding: CodingBenchEngine,
-    navigation: DashboardNavigation = DashboardNavigation(), callers: CallerMonitor
+    navigation: DashboardNavigation = DashboardNavigation(), callers: CallerMonitor,
+    ask: AskPanelModel, toggleAsk: @escaping () -> Void
   ) {
     self.stats = stats
     self.process = process
@@ -276,6 +283,8 @@ struct DashboardView: View {
     self.coding = coding
     self.navigation = navigation
     self.callers = callers
+    self.ask = ask
+    self.toggleAsk = toggleAsk
   }
 
   /// Coding bench "Fresh server": wipe the SSD prefix cache, restart the
@@ -304,34 +313,60 @@ struct DashboardView: View {
     return false
   }
 
+  /// Width the display actually gives the window. Read here, not from the
+  /// window: a SwiftUI view has no handle on the frame it is hosted in.
+  private var visibleWidth: CGFloat {
+    NSScreen.main?.visibleFrame.width ?? 1512
+  }
+
+  /// The narrowest the tab may get while the panel sits beside it.
+  private var tabMinWidth: CGFloat {
+    CGFloat(
+      AskPanelLayout.tabMinWidth(
+        open: ask.isOpen, scale: Double(uiScale), visibleWidth: Double(visibleWidth)))
+  }
+
   var body: some View {
-    VStack(spacing: 0) {
-      // Each branch builds its view only when selected, so the Logs tab's
-      // 2 s refresh stops the moment you switch away.
-      switch navigation.selectedTab {
-      case 0: live
-      case 1: metrics
-      case 2:
-        StatsView(
-          stats: modelStats, bench: bench, config: config, coding: coding,
-          prepareFreshServer: prepareFreshServer)
-      case 3: LogsView()
-      case 4: SettingsView(config: config, process: process, stats: stats, onClose: nil)
-      case 5: InfoView(config: config, process: process, stats: stats)
-      case 6: ClientsView(monitor: callers, config: config)
-      default: InfoView(config: config, process: process, stats: stats)
+    HStack(spacing: 0) {
+      VStack(spacing: 0) {
+        // Each branch builds its view only when selected, so the Logs tab's
+        // 2 s refresh stops the moment you switch away.
+        switch navigation.selectedTab {
+        case 0: live
+        case 1: metrics
+        case 2:
+          StatsView(
+            stats: modelStats, bench: bench, config: config, coding: coding,
+            prepareFreshServer: prepareFreshServer)
+        case 3: LogsView()
+        case 4: SettingsView(config: config, process: process, stats: stats, onClose: nil)
+        case 5: InfoView(config: config, process: process, stats: stats)
+        case 6: ClientsView(monitor: callers, config: config)
+        default: InfoView(config: config, process: process, stats: stats)
+        }
+      }
+      // The floor for *every* tab, pinned on the tab column rather than on each
+      // branch: LogsView has no intrinsic height (its content is a scroll view
+      // over a list that is briefly empty while the next channel is read), so on
+      // the switch the hosting controller recomputed the fitting size from the
+      // header + footer alone and shrank the window to ~150 pt, leaving three log
+      // rows. One pin here covers all seven tabs.
+      //
+      // 380, not 560: the window no longer stays at full screen height, so the
+      // floor only has to clear the shortest tab (`AppDelegate.tabHeights`).
+      // Below this the hosting controller would refuse to shrink further.
+      // `maxWidth: .infinity` is what gives the tab the space the window has
+      // left after the panel; `minWidth` is the point where the panel starts
+      // eating the tab instead of the window.
+      .frame(minWidth: tabMinWidth, maxWidth: .infinity, minHeight: 380)
+      if ask.isOpen {
+        // The rule between tab and panel is an overlay, not a member of the
+        // HStack: a column of its own would take layout space the panel's
+        // 320 pt frame does not account for. The inner HStack makes it vertical.
+        AskPanelHost(model: ask, process: process, stats: stats, onClose: toggleAsk)
+          .overlay(alignment: .leading) { HStack(spacing: 0) { Divider() } }
       }
     }
-    // The floor for *every* tab, pinned on the container rather than on each
-    // branch: LogsView has no intrinsic height (its content is a scroll view
-    // over a list that is briefly empty while the next channel is read), so on
-    // the switch the hosting controller recomputed the fitting size from the
-    // header + footer alone and shrank the window to ~150 pt, leaving three log
-    // rows. One pin here covers all seven tabs.
-    //
-    // 380, not 560: the window no longer stays at full screen height, so the
-    // floor only has to clear the shortest tab (`AppDelegate.tabHeights`).
-    // Below this the hosting controller would refuse to shrink further.
     // Weg B: the tray Zoom step scales typography and icons only. Injected
     // here (not per tab) so every child `ScaledFont` reads the same step,
     // and the window geometry, grids and native chrome stay exactly as at
@@ -419,6 +454,12 @@ struct DashboardView: View {
       // navy toolbar branch; `.hidden` there stripped the bar of its container
       // and left only the selected segment.
       .sharedBackgroundVisibility(colorScheme == .dark ? .hidden : .automatic)
+      // The Ask panel's door at the right end of the bar. `scale:` is explicit
+      // for the same reason the pill passes it: a ToolbarItem's environment
+      // does not reliably reach the representable's own environment reads.
+      ToolbarItem(placement: .primaryAction) {
+        AskToolbarButton(isOpen: ask.isOpen, scale: uiScale, action: toggleAsk)
+      }
     }
   }
 

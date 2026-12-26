@@ -260,6 +260,23 @@ private func answerFor(_ question: AskRecorder.Question) -> AskRecorder.Answer {
   #expect(fake.cancels == 0)
 }
 
+@Test("a tab switch leaves the open panel, its answer and a running explanation alone")
+@MainActor func tabSwitchKeepsThePanelAndItsRequest() {
+  let (model, fake) = makeModel()
+  let navigation = DashboardNavigation(selectedTab: 0)
+  model.toggle()
+  model.ask(.slow)
+  model.requestExplain()
+
+  navigation.selectedTab = 2
+  navigation.selectedTab = 5
+
+  #expect(model.isOpen)
+  #expect(model.question == AskRecorder.Question.slow && model.answer == slowAnswer)
+  #expect(model.explain == AskExplain.explaining(seconds: 0))
+  #expect(fake.starts == 1 && fake.cancels == 0)
+}
+
 @Test("tick advances only a running explanation")
 @MainActor func tickOnlyWhileExplaining() {
   let (model, fake) = makeModel()
