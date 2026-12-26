@@ -96,3 +96,10 @@ func newQuestionVisibility() {
     #expect(state.showsNewButton == expected)
   }
 }
+
+@Test("Start Server is shown only while the server is stopped")
+func startServerVisibility() {
+  for state in allStates {
+    #expect(state.showsStartButton == (state == .stopped))
+  }
+}

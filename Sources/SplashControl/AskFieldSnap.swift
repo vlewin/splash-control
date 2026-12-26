@@ -40,6 +40,7 @@ enum AskFieldSnap {
         onSend: {},
         onStop: {},
         onRetry: {},
+        onStart: {},
         onNew: {},
         onClose: {}
       )

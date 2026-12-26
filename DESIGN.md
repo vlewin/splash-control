@@ -491,7 +491,8 @@ between tab and panel. Title "Ask" in `.title3` semibold; new question
 | notes | icon + semibold title + secondary text; orange only for a failed answer |
 
 The app writes the main sentence and the numbers; the model only adds the
-explanation. A stopped server hides the text field, never the ready answers.
+explanation. A stopped server hides the text field, never the ready answers, and
+shows Start Server as a plain button. Placeholder and idle send icon: `.tertiary`.
 
 ## 3. Do / Don't
 

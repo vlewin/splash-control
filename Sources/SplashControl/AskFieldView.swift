@@ -50,6 +50,10 @@ enum AskFieldState: Equatable, Sendable {
     return false
   }
 
+  var showsStartButton: Bool {
+    self == .stopped
+  }
+
   var showsNewButton: Bool {
     switch self {
     case .working, .answered, .failed:
@@ -66,6 +70,7 @@ struct AskFieldView: View {
   let onSend: () -> Void
   let onStop: () -> Void
   let onRetry: () -> Void
+  let onStart: () -> Void
   let onNew: () -> Void
   let onClose: () -> Void
 
@@ -149,6 +154,9 @@ struct AskFieldView: View {
         "stop.circle", .secondary, "The server is stopped",
         "Answers to your own questions come from the model on this Mac, so they need a running server."
       )
+      if state.showsStartButton {
+        actionButton("Start Server", action: onStart)
+      }
     }
   }
 
@@ -156,16 +164,29 @@ struct AskFieldView: View {
     let canSend = state.canSend(text: text)
     return VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 8) {
-        TextField("Ask a question", text: $text)
+        // Drawn here because a coloured `prompt:` loses its colour in builds
+        // against the macOS 26 SDK and falls back to a darker grey.
+        TextField("Ask a question", text: $text, prompt: Text(verbatim: ""))
           .textFieldStyle(.plain)
           .font(.callout)
           .onSubmit {
             state.submit(text: text, onSend: onSend)
           }
+          .overlay(alignment: .leading) {
+            if text.isEmpty {
+              Text("Ask a question")
+                .font(.callout)
+                .foregroundStyle(.tertiary)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+          }
         Button(action: onSend) {
           Image(systemName: "arrow.up.circle.fill")
             .font(.title3)
-            .foregroundStyle(canSend ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+            // A disabled plain button dims its label by half: `.secondary` ends
+            // up at the `.tertiary` tone of the design.
+            .foregroundStyle(canSend ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
         }
         .buttonStyle(.plain)
         .disabled(!canSend)
