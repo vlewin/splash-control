@@ -221,7 +221,7 @@ public struct AskRecorder {
         numbers.append(
           Number(label: "Last 10 minutes", value: "\(AskFacts.whole(recentSpeed)) tok/s"))
       }
-      if let usual, usual > 0, running {
+      if let usual, usual > 0 {
         numbers.append(Number(label: "Usual", value: "\(AskFacts.whole(usual)) tok/s"))
       }
       if running, let stretch = stretches.last {

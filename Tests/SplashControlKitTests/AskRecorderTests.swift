@@ -58,7 +58,7 @@ struct AskRecorderTests {
       r.answer(.slow, usual: 150, now: at(200), timeZone: utc)
         == AskRecorder.Answer(
           sentence: "The server is stopped, so there is no speed right now.",
-          numbers: []))
+          numbers: [num("Usual", "150 tok/s")]))
   }
 
   @Test("slow: nothing measured yet, no poll at all")

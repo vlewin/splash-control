@@ -110,7 +110,7 @@ struct AskFeedTests {
 
     let slow = feed.answer(.slow, usual: 100, now: at(60), timeZone: utc)
     #expect(slow.sentence == "The server is stopped, so there is no speed right now.")
-    #expect(slow.numbers.isEmpty)
+    #expect(!slow.numbers.contains { $0.label == "Last 10 minutes" })
   }
 
   @Test("stale status drops decode counters and hasRequests")
