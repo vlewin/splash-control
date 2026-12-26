@@ -259,16 +259,34 @@ live_shows() { # <model id> — Live shows the id without its publisher; it lags
 # the AX press, so Peekaboo may press twice and stack a second alert. Cancel the
 # extras (topmost first) and confirm exactly one.
 # A VM grants no Apple Events, so real-click mode uses Peekaboo's dialog commands.
+# Reads one `peekaboo dialog list` answer on stdin. Prints the number of dialogs,
+# or exits 2 when the answer is not a reading at all. Separated from the call so
+# the recorded answers can be checked without a VM (dialog-count.sh).
+dialog_count_answer() {
+  local out code msg
+  out=$(cat)
+  if jq -e '.success == true' >/dev/null 2>&1 <<<"$out"; then
+    jq '[.data | select(.subrole == "AXDialog")] | length' <<<"$out"
+    return 0
+  fi
+  code=$(jq -r '.error.code // ""' <<<"$out")
+  msg=$(jq -r '.error.message // ""' <<<"$out")
+  # "No dialog matched" is the alert being gone: a reading of zero, not a fault.
+  if [ "$code" = "INTERACTION_FAILED" ] &&
+    [ "$msg" = "No dialog matched the selected target." ]; then
+    echo 0
+    return 0
+  fi
+  head -3 <<<"$out" >&2
+  return 2
+}
+
 dialog_count() {
   if [ "${UI_REAL_CLICKS:-0}" = 1 ]; then
-    # `see` reads the main window, never the alert. This finds one dialog at
-    # most. Exit 2 = the tool could not read the hierarchy: that is NOT zero.
+    # `see` reads the main window, never the alert. This finds one dialog at most.
     local out
-    out=$(timeout "$STEP_TO" peekaboo dialog list --app "$APP" --json --no-remote 2>&1) ||
-      { echo "$out" >&2; return 2; }
-    jq -e 'select(.success and (.data | type == "object"))' >/dev/null 2>&1 <<<"$out" ||
-      { echo "$out" | head -3 >&2; return 2; }
-    jq '[.data | select(.subrole=="AXDialog")] | length' <<<"$out"
+    out=$(timeout "$STEP_TO" peekaboo dialog list --app "$APP" --json --no-remote 2>&1) || true
+    printf '%s' "$out" | dialog_count_answer
     return
   fi
   osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"$APP\") to count (windows whose subrole is \"AXDialog\")" 2>/dev/null
