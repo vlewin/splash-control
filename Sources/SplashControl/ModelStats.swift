@@ -108,7 +108,8 @@ final class ModelStats: ObservableObject {
       if values.count < limit {
         values.append(v)
       } else {
-        values[values.count - 1] = v  // cheap bounded rotation
+        values.removeFirst()
+        values.append(v)
       }
     }
 
@@ -239,7 +240,8 @@ final class ModelStats: ObservableObject {
     // Merge rather than replace, so a stats.json written by an older build
     // (or a duplicate row) cannot silently drop history.
     var merged: [String: Row] = [:]
-    for row in decoded {
+    // Oldest first: a full reservoir drops what was merged first.
+    for row in decoded.sorted(by: { $0.lastSeen < $1.lastSeen }) {
       if var existing = merged[row.id] {
         existing.decode.merge(row.decode)
         existing.decodeReservoir.merge(row.decodeReservoir)
