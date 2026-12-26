@@ -64,6 +64,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.applicationIconImage = icon
   }
 
+  /// Median decode speed of the model actually serving. Keyed on the live
+  /// model *and* the spawn settings, the same key StatsModel records under:
+  /// one model name can have several rows.
+  private func usualSpeed() -> Double? {
+    let model = stats.latest?.instance?.model ?? config.config.model
+    let row = modelStats.rows.first { $0.key == stats.conditions.withModel(model) }
+    return AskFeed.shared.usual(row: row)
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
     // Creates the log file; logs launch for diagnosis.
     SplashLog.shared.log(
@@ -110,17 +119,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     askModel = AskPanelModel(
       answerQuestion: { question in
-        // Keyed on the live model *and* the spawn settings, the same key
-        // StatsModel records under: one model name can have several rows.
-        let model = self.stats.latest?.instance?.model ?? self.config.config.model
-        let row = self.modelStats.rows.first { $0.key == self.stats.conditions.withModel(model) }
-        return AskFeed.shared.answer(
-          question, usual: AskFeed.shared.usual(row: row), now: Date(), timeZone: .current)
+        AskFeed.shared.answer(
+          question, usual: self.usualSpeed(), now: Date(), timeZone: .current)
       },
-      // Placeholder: the next step sends the real request to the local model.
-      startExplain: { _, _, report in
-        report(.failed(.noAnswer))
-        return {}
+      startExplain: { [weak self] question, answer, report in
+        guard let self else { return {} }
+        // None of the four questions is about the network or a key, and the app
+        // does not always know either, so both stay unknown in the prompt.
+        let facts = AskFeed.shared.facts(
+          usual: self.usualSpeed(), openToNetwork: nil, hasPassword: nil,
+          now: Date(), timeZone: .current)
+        let system: String
+        do {
+          system = try AskPrompt.system(question: question, answer: answer, facts: facts)
+        } catch {
+          report(.failed(.noAnswer))
+          return {}
+        }
+        let client = self.client
+        let port = self.config.config.port
+        let apiKey = self.config.config.apiKey
+        return AskExplainer.start(
+          system: system,
+          user: AskPrompt.user(question: question),
+          complete: { body in
+            try await client.complete(
+              port: port, body: body, timeout: AskRequest.timeout, apiKey: apiKey)
+          },
+          tick: { [weak self] seconds in self?.askModel?.tick(seconds: seconds) },
+          report: report
+        )
       }
     )
 
