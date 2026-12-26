@@ -10,6 +10,7 @@ if CommandLine.arguments.contains("--snap") {
     SnapView.register("metrics-heat") { AnyView(MetricsHeatSnap.view) }
     SnapView.register("metrics-unmarked") { AnyView(MetricsHeatSnap.unmarked) }
     SnapView.register("metrics-marker") { AnyView(MetricsMarkerSnap.view) }
+    SnapView.register("ask-field") { AnyView(AskFieldSnap.view) }
     SnapView.run(CommandLine.arguments)
   }
 }

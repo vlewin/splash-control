@@ -44,13 +44,15 @@ enum SnapView {
     // column, so it renders at a realistic window width. header-chips and the
     // two metrics cases render at the tab's 760 pt minimum width.
     let width: CGFloat =
-      name == "saved-runs"
-      ? 880
-      : name == "header-chips" || name == "metrics-header" || name == "metrics-heat"
-        || name == "metrics-unmarked"
-        || name == "metrics-marker"
-        ? 760
-        : 480
+      name == "ask-field"
+      ? 1056
+      : name == "saved-runs"
+        ? 880
+        : name == "header-chips" || name == "metrics-header" || name == "metrics-heat"
+          || name == "metrics-unmarked"
+          || name == "metrics-marker"
+          ? 760
+          : 480
     guard let png = renderPNG(name, dark: args.contains("--dark"), width: width),
       (try? png.write(to: URL(fileURLWithPath: out))) != nil
     else {
