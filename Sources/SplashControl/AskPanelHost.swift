@@ -46,17 +46,30 @@ struct AskPanelHost: View {
 
 /// The toolbar button that toggles the panel. The zoom step is a parameter
 /// because the toolbar does not carry `environment(\.uiScale)`.
+///
+/// The circle is 36 pt, the measured height of the tab pill, so the two read as
+/// one row. Light keeps the system glass the toolbar gives the item; dark hides
+/// it for the whole bar and the circle draws the pill's own fill and hairline.
 struct AskToolbarButton: View {
   static let accessibilityIdentifier = "main.ask"
+
+  /// The tab pill's height, measured in the running window at 100 %.
+  static let side: CGFloat = 36
 
   let isOpen: Bool
   let scale: CGFloat
   let action: () -> Void
 
   var body: some View {
+    let side = Self.side * scale
     Button(action: action) {
       Image(systemName: "questionmark.bubble")
-        .font(.system(size: 16 * scale))
+        .font(.system(size: 15 * scale))
+        .frame(width: side, height: side)
+        .background(Circle().fill(Color(nsColor: Surfaces.pillBackground)))
+        .overlay(Circle().strokeBorder(Color(nsColor: Surfaces.pillHairline), lineWidth: 1))
+        // The whole circle is the button, not only the icon's strokes.
+        .contentShape(Circle())
     }
     .buttonStyle(.plain)
     .foregroundStyle(isOpen ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
