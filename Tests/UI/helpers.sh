@@ -304,9 +304,13 @@ confirm_restart() {
       tail -5 | sed 's/^/  dialog list: /'
     local windows
     windows=$(timeout "$STEP_TO" peekaboo see --app "$APP" --no-screenshot --json --no-remote 2>&1 |
-      jq -r 'if .success then (.data.windows[]? | "\(.title // "?") \(.subrole // "")") else "see failed: \(.error.code // .error.message // "?")" end' 2>/dev/null)
-    [ -n "$windows" ] && echo "$windows" | sed 's/^/  window: /' ||
-      echo "  window: none listed and no error text" | sed 's/^/  /'
+      jq -r 'if .success then (.data.windows[]? | "  window: \(.title // "?") \(.subrole // "")")
+             else "  window: see failed \(.error.code // .error.message // "?")" end' 2>/dev/null)
+    if [ -n "$windows" ]; then
+      echo "$windows"
+    else
+      echo "  window: none listed and no error text"
+    fi
     tail -20 "$SPLASH_LOG" 2>/dev/null | sed 's/^/  log: /'
     fail "confirmation dialog never appeared"
     return 1
