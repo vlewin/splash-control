@@ -55,3 +55,11 @@ retry in the background, or edit files you do not own to get around it.
 ## 6. Before a PR (orchestrator)
 `make pre-pr` (fmt → verify → scan); `make scan` must be green before a PR is
 opened or marked ready.
+
+- `make scan` runs `semgrep`, `qlty check --all`, `shellcheck Scripts/*.sh` and
+  `gitleaks` over history and tree (~1 min; install `semgrep qlty gitleaks`).
+  CI runs the same script. A finding is new drift: fix it or suppress that line
+  with a reason (`# nosemgrep`), never by widening config or deleting a plugin.
+- The semgrep rules are fetched at the commit pinned in `Scripts/scan.sh` (their
+  license forbids vendoring). To upgrade: `make scan-rules`, review the diff,
+  move `RULES_COMMIT`, commit.
