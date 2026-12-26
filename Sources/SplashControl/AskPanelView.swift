@@ -245,6 +245,7 @@ struct AskPanelView: View {
         Image(systemName: "hourglass").font(f(.body)).foregroundStyle(.secondary)
         Text("Explaining… \(seconds) s")
           .font(f(.callout))
+          .monospacedDigit()
           .foregroundStyle(.secondary)
         Spacer()
         actionButton("Stop", f: f, action: onStop).accessibilityIdentifier("ask.stop")

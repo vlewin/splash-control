@@ -488,12 +488,12 @@ between tab and panel. Title "Ask" in `.title3` semibold; new question
 | asked question | right-aligned, `Color.accentColor` 18 %, radius 8 |
 | answer card | § 2.2 card: main sentence semibold, `Divider`, NUMBERS USED rows (label secondary, value `monospacedDigit`) |
 | explanation | same card below a `Divider`, header EXPLANATION, note "Written by your local model. It can be wrong." |
-| text field | bottom of the panel, `Color.primary` 6 %, radius 8, hairline; send `arrow.up.circle.fill`, disabled while an answer is written; Stop is a button beside the "Working…" line |
+| ~~text field~~ | deferred: not in the first version. When it comes: bottom of the panel, `Color.primary` 6 %, radius 8, hairline; send `arrow.up.circle.fill`, disabled while an answer is written; Stop is a button beside the "Working…" line |
 | notes | icon + semibold title + secondary text; orange only for a failed answer |
 
 The app writes the main sentence and the numbers; the model only adds the
-explanation. A stopped server hides the text field, never the ready answers, and
-shows Start Server as a plain button. Placeholder and idle send icon: `.tertiary`.
+explanation. A stopped server never hides the ready answers, and shows Start
+Server as a plain button. Placeholder and idle send icon: `.tertiary`.
 
 ## 3. Do / Don't
 
