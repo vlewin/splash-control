@@ -2,128 +2,143 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Agents and the model · mockup v2</title>
+<title>Agents and the model · mockup v3</title>
 <style>
   html[data-theme="dark"] {
     --primary: #0A84FF; --warning: #FF9F0A; --success: #30D158;
     --bg: #1c1c1e; --card: #1E2D3B;
     --text: #f5f5f7; --text2: #98989d; --text3: #6c6c70;
-    --hair: rgba(255,255,255,0.08); --row: rgba(255,255,255,0.05);
-    --tile: rgba(255,255,255,0.04);
+    --hair: rgba(255,255,255,0.08); --row: rgba(255,255,255,0.05); --tile: rgba(255,255,255,0.04);
   }
   html[data-theme="light"] {
     --primary: #0A84FF; --warning: #B25000; --success: #248A3D;
     --bg: #FFFFFF; --card: #F2F2F7;
     --text: #1d1d1f; --text2: #6c6c70; --text3: #8e8e93;
-    --hair: rgba(0,0,0,0.10); --row: rgba(0,0,0,0.035);
-    --tile: rgba(0,0,0,0.03);
+    --hair: rgba(0,0,0,0.10); --row: rgba(0,0,0,0.035); --tile: rgba(0,0,0,0.03);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: var(--bg); color: var(--text);
     font: 13px/1.45 -apple-system, "SF Pro Text", sans-serif; padding: 26px; width: 1180px; }
-  h1 { font-size: 18px; } .sub { color: var(--text2); font-size: 12.5px; margin: 3px 0 20px; }
-  h2 { font-size: 14px; margin: 26px 0 8px; }
+  h1 { font-size: 18px; } .sub { color: var(--text2); font-size: 12.5px; margin: 3px 0 18px; }
+  h2 { font-size: 14px; margin: 24px 0 6px; }
+  .cap { font-size: 11.5px; color: var(--text2); margin-bottom: 7px; }
   code { font-family: ui-monospace, monospace; font-size: 11.5px; background: var(--row);
     padding: 1px 5px; border-radius: 5px; }
   .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .cap { font-size: 11px; color: var(--text2); margin-bottom: 6px; }
   .window { border: 1px solid var(--hair); border-radius: 12px; overflow: hidden; background: var(--bg); }
   .titlebar { display: flex; gap: 7px; padding: 9px 15px; border-bottom: 1px solid var(--hair); }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text3); opacity: .45; }
-  .tabs { display: flex; gap: 2px; padding: 8px 13px 0; }
-  .tab { font-size: 11px; color: var(--text2); padding: 4px 10px; border-radius: 999px; }
+  .tabs { display: flex; gap: 2px; padding: 8px 12px 0; }
+  .tab { font-size: 11px; color: var(--text2); padding: 4px 9px; border-radius: 999px; }
   .tab.on { background: var(--card); color: var(--text); box-shadow: inset 0 1px 0 var(--hair); }
+  .subs { display: flex; gap: 1px; padding: 10px 14px 0; justify-content: center; }
+  .sub-tab { font-size: 11px; color: var(--text2); padding: 4px 12px; border: 1px solid var(--hair);
+    background: var(--row); }
+  .sub-tab:first-child { border-radius: 8px 0 0 8px; }
+  .sub-tab:last-child { border-radius: 0 8px 8px 0; }
+  .sub-tab.on { background: var(--primary); color: #fff; border-color: transparent; }
   .winbody { padding: 12px 14px 14px; }
-  .card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 4px 14px; }
+  .card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 2px 14px 10px; }
   .card-title { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--text2);
-    text-transform: uppercase; padding: 10px 0 2px; }
-  .row { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center;
-    padding: 9px 0; border-top: 1px solid var(--hair); }
-  .row .lb { font-size: 12.5px; font-weight: 500; }
-  .row .lb small { display: block; font-weight: 400; color: var(--text2); font-size: 11px; margin-top: 1px; }
+    text-transform: uppercase; padding: 10px 0 4px; }
+  .r { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; padding: 8px 0; }
+  .r .lb { font-size: 12.5px; font-weight: 500; }
+  .r .lb small { display: block; font-weight: 400; color: var(--text2); font-size: 11px; margin-top: 1px; }
+  .seg { display: inline-flex; border: 1px solid var(--hair); border-radius: 7px; overflow: hidden; }
+  .seg span { font-size: 11px; padding: 3px 10px; color: var(--text2); }
+  .seg span.on { background: var(--primary); color: #fff; }
   .switch { width: 34px; height: 20px; border-radius: 999px; background: var(--row);
     border: 1px solid var(--hair); position: relative; }
   .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
     border-radius: 50%; background: var(--text2); }
   .switch.on { background: var(--primary); border-color: transparent; }
   .switch.on::after { left: 16px; background: #fff; }
-  .dim { opacity: .38; }
   .val { font-size: 12px; color: var(--text2); }
-  .val b { color: var(--text); font-weight: 500; letter-spacing: .04em; }
-  .btn { display: inline-block; font-size: 11.5px; font-weight: 500; padding: 3px 9px;
-    border-radius: 7px; background: var(--row); border: 1px solid var(--hair); }
+  .val b { color: var(--text); font-weight: 500; letter-spacing: .05em; }
+  .btn { display: inline-block; font-size: 11px; font-weight: 500; padding: 3px 8px; border-radius: 7px;
+    background: var(--row); border: 1px solid var(--hair); }
   .btn.p { background: var(--primary); color: #fff; border-color: transparent; }
+  .new { outline: 1.5px dashed var(--primary); outline-offset: 3px; border-radius: 6px; }
   .banner { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--hair);
-    border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; background: var(--row); }
+    border-radius: 12px; padding: 10px 12px; margin-bottom: 9px; background: var(--row); }
   .banner.on { background: rgba(10,132,255,0.14); }
   .banner.warn { background: rgba(255,159,10,0.13); }
   .banner .t { flex: 1; font-size: 12.5px; }
-  .banner .t b { font-weight: 600; }
   .banner .t small { display: block; color: var(--text2); font-size: 11.5px; margin-top: 2px; }
-  .banner .acts { display: flex; gap: 6px; }
   .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .tile { background: var(--tile); border: 1px solid var(--hair); border-radius: 10px; padding: 8px 10px; }
   .tile .k { font-size: 9.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--text2); }
-  .tile .v { font-size: 17px; font-weight: 600; margin-top: 2px; }
-  .head { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; }
+  .tile .v { font-size: 16px; font-weight: 600; margin-top: 2px; }
+  .head { display: flex; align-items: center; gap: 8px; padding-bottom: 9px; }
   .head .m { font-size: 12.5px; font-weight: 600; }
-  .chip { font-size: 10.5px; color: var(--text2); border: 1px solid var(--hair);
-    border-radius: 6px; padding: 1px 6px; }
-  .chip.ok { color: var(--success); border-color: transparent; background: var(--tile); }
+  .chip { font-size: 10.5px; color: var(--text2); border: 1px solid var(--hair); border-radius: 6px; padding: 1px 6px; }
 </style>
 </head>
 <body>
 <script>document.documentElement.dataset.theme = location.hash.slice(1) || "dark";</script>
-<h1>Agents can read the setup and switch the model</h1>
-<div class="sub">Settings rows as they are today (label, control, caption) · the banner sits on the
-Live tab above the tiles · one banner, one job.</div>
+<h1>One switch in Settings &gt; App lets agents use Splash Control</h1>
+<div class="sub">Real sub-tabs and the real card, its rows unchanged · one switch, and the key and the
+address only while it is on · the Live tab keeps its one banner.</div>
 
-<h2>Settings, default and switched on</h2>
+<h2>Settings &gt; App: off, and on</h2>
 <div class="cols">
   <div>
-    <div class="cap">Default: both off, nothing is listening, no key to copy</div>
+    <div class="cap">Off by default: only the switch row, nothing listens</div>
     <div class="window">
       <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
       <div class="tabs"><span class="tab">Live</span><span class="tab">Metrics</span><span class="tab">Statistics</span>
         <span class="tab">Logs</span><span class="tab">Clients</span><span class="tab on">Settings</span><span class="tab">Info</span></div>
+      <div class="subs"><span class="sub-tab">Model</span><span class="sub-tab">Memory</span>
+        <span class="sub-tab">Compute</span><span class="sub-tab">Storage</span><span class="sub-tab">Network</span>
+        <span class="sub-tab on">App</span><span class="sub-tab">CLI</span></div>
       <div class="winbody"><div class="card">
-        <div class="card-title">Agents on this Mac</div>
-        <div class="row"><span class="lb">Let agents read<small>Status and the model list</small></span>
-          <span class="switch"></span></div>
-        <div class="row dim"><span class="lb">Let agents change<small>Load a model. Needs reading first.</small></span>
-          <span class="switch"></span></div>
-        <div class="row dim"><span class="lb">Agents need this key<small>One key for every agent on this Mac</small></span>
-          <span class="val">off</span></div>
-        <div class="row dim"><span class="lb">Address</span><span class="val">off</span></div>
+        <div class="card-title">Application &amp; lifecycle</div>
+        <div class="r"><span class="lb">Theme<small>Auto follows macOS · Dark uses the navy window</small></span>
+          <span class="seg"><span class="on">Auto</span><span>Light</span><span>Dark</span></span></div>
+        <div class="r"><span class="lb">Launch at login<small>Open SplashControl automatically when you log in</small></span><span class="switch"></span></div>
+        <div class="r"><span class="lb">Start server on launch<small>Run splash serve automatically when SplashControl starts</small></span><span class="switch on"></span></div>
+        <div class="r"><span class="lb">Restart server automatically<small>If it ends unexpectedly · at most 3 times in 10 minutes</small></span><span class="switch on"></span></div>
+        <div class="r"><span class="lb">Stop server on quit<small>Terminate splash server when SplashControl exits</small></span><span class="switch on"></span></div>
+        <div class="r"><span class="lb">Allow Idle Sleep<small>Let the Mac sleep while requests run</small></span><span class="switch on"></span></div>
+        <div class="r new"><span class="lb">Let agents use Splash Control<small>They can see the status and switch the model</small></span><span class="switch"></span></div>
+        <div class="r"><span class="lb">Menu bar token rate<small>Show decode tokens/sec beside the tray icon</small></span><span class="switch on"></span></div>
       </div></div>
     </div>
   </div>
   <div>
-    <div class="cap">On: reading is on, changing is off until the user turns it on too</div>
+    <div class="cap">On: the server runs, and the key and the address appear under the switch</div>
     <div class="window">
       <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
       <div class="tabs"><span class="tab">Live</span><span class="tab">Metrics</span><span class="tab">Statistics</span>
         <span class="tab">Logs</span><span class="tab">Clients</span><span class="tab on">Settings</span><span class="tab">Info</span></div>
+      <div class="subs"><span class="sub-tab">Model</span><span class="sub-tab">Memory</span>
+        <span class="sub-tab">Compute</span><span class="sub-tab">Storage</span><span class="sub-tab">Network</span>
+        <span class="sub-tab on">App</span><span class="sub-tab">CLI</span></div>
       <div class="winbody"><div class="card">
-        <div class="card-title">Agents on this Mac</div>
-        <div class="row"><span class="lb">Let agents read<small>Status and the model list</small></span>
-          <span class="switch on"></span></div>
-        <div class="row"><span class="lb">Let agents change<small>Load a model. Needs reading first.</small></span>
-          <span class="switch"></span></div>
-        <div class="row"><span class="lb">Agents need this key<small>One key for every agent on this Mac</small></span>
+        <div class="card-title">Application &amp; lifecycle</div>
+        <div class="r"><span class="lb">Theme<small>Auto follows macOS · Dark uses the navy window</small></span>
+          <span class="seg"><span class="on">Auto</span><span>Light</span><span>Dark</span></span></div>
+        <div class="r"><span class="lb">Launch at login<small>Open SplashControl automatically when you log in</small></span><span class="switch"></span></div>
+        <div class="r"><span class="lb">Start server on launch<small>Run splash serve automatically when SplashControl starts</small></span><span class="switch on"></span></div>
+        <div class="r"><span class="lb">Restart server automatically<small>If it ends unexpectedly · at most 3 times in 10 minutes</small></span><span class="switch on"></span></div>
+        <div class="r"><span class="lb">Stop server on quit<small>Terminate splash server when SplashControl exits</small></span><span class="switch on"></span></div>
+        <div class="r"><span class="lb">Allow Idle Sleep<small>Let the Mac sleep while requests run</small></span><span class="switch on"></span></div>
+        <div class="r new"><span class="lb">Let agents use Splash Control<small>They can see the status and switch the model</small></span><span class="switch on"></span></div>
+        <div class="r new"><span class="lb">Agents need this key<small>One key for every agent on this Mac</small></span>
           <span class="val"><b>7f3c 91ad 4e02</b> &nbsp;<span class="btn">Replace</span> <span class="btn">Copy</span></span></div>
-        <div class="row"><span class="lb">Address</span>
+        <div class="r new"><span class="lb">Address</span>
           <span class="val"><code>http://127.0.0.1:9001/mcp</code> · this Mac only</span></div>
+        <div class="r"><span class="lb">Menu bar token rate<small>Show decode tokens/sec beside the tray icon</small></span><span class="switch on"></span></div>
       </div></div>
     </div>
   </div>
 </div>
 
-<h2>Live tab: one banner, three moments</h2>
-<div class="cap" style="margin-bottom:8px">The blue "is running" banner and the orange "did not start" banner are alternatives; they never appear together. Both are drawn here only to show the shapes.</div>
+<h2>Live tab: the one banner stays</h2>
+<div class="cap">The blue and the orange banner are alternatives, never together; both are drawn to
+show the shapes.</div>
 <div class="cols">
   <div>
-    <div class="cap">An agent is switching. Stop also works while the model loads.</div>
     <div class="window">
       <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
       <div class="tabs"><span class="tab on">Live</span><span class="tab">Metrics</span><span class="tab">Statistics</span>
@@ -131,7 +146,7 @@ Live tab above the tiles · one banner, one job.</div>
       <div class="winbody">
         <div class="banner on"><span class="t"><b>Swift-Qwen4 35B</b> is being replaced by
           <b>Qwen3.8 Flash</b><small>Claude Code asked for this · 20 s elapsed</small></span>
-          <span class="acts"><span class="btn">Stop</span></span></div>
+          <span class="btn">Stop</span></div>
         <div class="head"><span class="m">Qwen3.8 Flash</span><span class="chip">loading</span></div>
         <div class="tiles">
           <div class="tile"><div class="k">Decode</div><div class="v">— tok/s</div></div>
@@ -142,19 +157,16 @@ Live tab above the tiles · one banner, one job.</div>
     </div>
   </div>
   <div>
-    <div class="cap">Done, and the failure the app repaired by itself</div>
     <div class="window">
       <div class="titlebar"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
       <div class="tabs"><span class="tab on">Live</span><span class="tab">Metrics</span><span class="tab">Statistics</span>
         <span class="tab">Logs</span><span class="tab">Clients</span><span class="tab">Settings</span><span class="tab">Info</span></div>
       <div class="winbody">
         <div class="banner on"><span class="t"><b>Qwen3.8 Flash</b> is running<small>Claude Code asked for this ·
-          back to <b>Swift-Qwen4 35B</b> with one click</small></span>
-          <span class="acts"><span class="btn p">Undo</span></span></div>
+          back to <b>Swift-Qwen4 35B</b> with one click</small></span><span class="btn p">Undo</span></div>
         <div class="banner warn"><span class="t"><b>Qwen3.8 Flash</b> did not start, <b>Swift-Qwen4 35B</b> is back
-          <small>Splash Control restored your model on its own</small></span>
-          <span class="acts"><span class="btn">Open log</span></span></div>
-        <div class="head"><span class="m">Swift-Qwen4 35B</span><span class="chip ok">Idle</span></div>
+          <small>Splash Control restored your model on its own</small></span><span class="btn">Open log</span></div>
+        <div class="head"><span class="m">Swift-Qwen4 35B</span><span class="chip">Idle</span></div>
         <div class="tiles">
           <div class="tile"><div class="k">Decode</div><div class="v">205 tok/s</div></div>
           <div class="tile"><div class="k">Memory</div><div class="v">27.9 GiB</div></div>
