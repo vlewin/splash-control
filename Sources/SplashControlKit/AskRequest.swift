@@ -8,9 +8,10 @@ import Foundation
 /// the request through an injected `complete`, and one outcome for the UI.
 /// No prompt wording, no UI, no network of its own.
 public enum AskRequest {
-  /// A local model answering in prose needs longer than the 4 s poll
-  /// requests, and far less than the bench's 180 s per completion.
-  public static let timeout: TimeInterval = 60
+  /// The panel promises "No explanation after 3 minutes", so the request has
+  /// to end right there: a prose answer from a local model needs far more than
+  /// the 4 s of a poll request, and anything past 180 s is already too late.
+  public static let timeout: TimeInterval = 180
 
   private struct Message: Encodable {
     let role: String

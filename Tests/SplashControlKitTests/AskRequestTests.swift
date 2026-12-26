@@ -42,6 +42,37 @@ func bodyKeepsAwkwardText() throws {
   #expect(messages.last?["content"] as? String == question)
 }
 
+@Test("the request timeout is the 3 minutes the panel promises")
+func timeoutMatchesThePromise() {
+  #expect(AskRequest.timeout == 180)
+}
+
+@Test("the completion request carries the body, the timeout and the key only when there is one")
+func completionRequestBuildsTheHeaders() throws {
+  let body = Data(#"{"model":"default"}"#.utf8)
+  let request = try #require(
+    SplashClient.completionRequest(port: 9000, body: body, timeout: 180, apiKey: "test-key")
+  )
+  #expect(request.url?.absoluteString == "http://127.0.0.1:9000/v1/chat/completions")
+  #expect(request.httpMethod == "POST")
+  #expect(request.httpBody == body)
+  #expect(request.timeoutInterval == 180)
+  #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+  #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
+  // A key with padding is still one key; nil, "" and blanks mean no key at all,
+  // because an empty Bearer header is a refusal rather than an anonymous request.
+  #expect(
+    SplashClient.completionRequest(port: 9000, body: body, timeout: 60, apiKey: "  test-key  ")?
+      .value(forHTTPHeaderField: "Authorization") == "Bearer test-key"
+  )
+  for key in [nil, "", "  "] {
+    #expect(
+      SplashClient.completionRequest(port: 9000, body: body, timeout: 60, apiKey: key)?
+        .value(forHTTPHeaderField: "Authorization") == nil
+    )
+  }
+}
+
 @Test("a finished answer comes back trimmed, an empty or cut-off one does not")
 func outcomeReadsTheFirstChoice() throws {
   #expect(
