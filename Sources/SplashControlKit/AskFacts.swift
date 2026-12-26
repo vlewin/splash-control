@@ -136,7 +136,7 @@ public enum AskFacts {
     }
   }
 
-  private static func hhmm(_ time: Date, timeZone: TimeZone) -> String {
+  static func hhmm(_ time: Date, timeZone: TimeZone) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
     f.dateFormat = "HH:mm"
@@ -144,7 +144,7 @@ public enum AskFacts {
     return f.string(from: time)
   }
 
-  private static func whole(_ value: Double) -> Int {
+  static func whole(_ value: Double) -> Int {
     Int(value.rounded())
   }
 

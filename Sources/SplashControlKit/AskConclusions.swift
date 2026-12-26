@@ -5,7 +5,7 @@ import Foundation
 public enum AskConclusions {
   /// A GB value: whole numbers without ".0", one decimal otherwise
   /// ("40", "40.4").
-  private static func gb(_ value: Double) -> String {
+  static func gb(_ value: Double) -> String {
     let rounded = (value * 10).rounded() / 10
     return rounded == rounded.rounded() ? "\(Int(rounded))" : String(format: "%.1f", rounded)
   }
@@ -17,7 +17,8 @@ public enum AskConclusions {
   public static func list(
     speed: AskFacts.Speed?, slowStretches: [AskFacts.SlowStretch], heat: AskFacts.Heat?,
     memory: AskFacts.Memory?, limitGB: Double, openToNetwork: Bool, hasPassword: Bool,
-    unexpectedStops: Int?
+    unexpectedStops: Int?,
+    cacheClearedAt: Date?, timeZone: TimeZone
   ) -> [String] {
     var lines: [String] = []
 
@@ -29,9 +30,29 @@ public enum AskConclusions {
       lines.append("speed now: not known, nothing was measured in the last 10 minutes")
     }
 
-    // The earlier slow stretch has no proven reason.
-    if !slowStretches.isEmpty {
+    // Slow now and slow earlier are two topics: a stretch that is not back yet
+    // belongs to "now".
+    let slowNow = speed?.slower == true
+    if slowNow { lines.append("reason for the slow speed now: not proven") }
+    if slowStretches.contains(where: { $0.backAt != nil || !slowNow }) {
       lines.append("reason for the earlier slow stretch: not proven")
+    }
+
+    // Whether clearing the cache brought the speed back: only the last stretch
+    // that started before the clear counts.
+    if let cacheClearedAt {
+      let candidates = slowStretches.filter { $0.period.start < cacheClearedAt }
+      let clear = AskFacts.hhmm(cacheClearedAt, timeZone: timeZone)
+      if let stretch = candidates.last,
+        let backAt = stretch.backAt, backAt < cacheClearedAt
+      {
+        let back = AskFacts.hhmm(backAt, timeZone: timeZone)
+        lines.append(
+          "effect of clearing the cache: it did not bring the speed back, the speed was back at \(back) and the cache was cleared at \(clear)"
+        )
+      } else {
+        lines.append("effect of clearing the cache: not proven")
+      }
     }
 
     // Heat now.
@@ -59,7 +80,7 @@ public enum AskConclusions {
 
     // Heat from other apps and room temperature is never measured.
     lines.append(
-      "heat from other apps and room temperature: not measured, so the app cannot say whether they add heat"
+      "another app as a reason for the heat: not known, other apps were not measured"
     )
 
     // Memory limit.
