@@ -152,6 +152,17 @@ struct AskRecorderTests {
           numbers: [num("Usual", "150 tok/s")]))
   }
 
+  @Test("slow: after a restart the speed is measured again from the second poll")
+  func slowMeasuredAfterRestart() {
+    var r = AskRecorder(start: at(-7200))
+    r.record(poll(0, decodeTokens: 900_000, decodeMs: 9_000_000))
+    r.record(poll(30, decodeTokens: 0, decodeMs: 0))  // restarted, same model
+    r.record(poll(60, decodeTokens: 3000, decodeMs: 20_000))
+    #expect(
+      r.answer(.slow, usual: 150, now: at(60), timeZone: utc).numbers
+        == [num("Last 10 minutes", "150 tok/s"), num("Usual", "150 tok/s")])
+  }
+
   @Test("slow: gap over 60 s records no minute")
   func slowGap() {
     var r = AskRecorder(start: at(-7200))
