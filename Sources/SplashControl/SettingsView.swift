@@ -38,6 +38,8 @@ struct SettingsView: View {
   static let subTabDefaultsKey = "settings_subtab_v2"
   @AppStorage(SettingsView.subTabDefaultsKey) private var subTab: SettingsSubTab = .memory
   @State private var copiedEndpoint = false
+  /// True for the moment after the MCP address or key Copy was pressed.
+  @State private var copiedMCP: String? = nil
   @State private var extraArgsFocused = false
   @State private var envFocused = false
   @State private var hostsFocused = false
@@ -122,6 +124,7 @@ struct SettingsView: View {
             }
           case .app:
             lifecycleCard
+            mcpCard
           case .cli:
             cliCard
           }
@@ -1765,6 +1768,107 @@ struct SettingsView: View {
         }
       }
     }
+  }
+
+  /// The MCP server card (docs/mockups/mcp-model-switch.html): one switch,
+  /// and while it is on the address and the key. No second key: Change opens
+  /// the existing key field in Settings > Network.
+  private var mcpCard: some View {
+    card("MCP server") {
+      VStack(alignment: .leading, spacing: 11) {
+        toggleRow(
+          "Let agents use Splash Control",
+          "They can see the status and switch the model",
+          isOn: Binding(
+            get: { config.config.mcpEnabled },
+            set: { newValue in
+              config.config.mcpEnabled = newValue
+              MCPController.shared.setEnabled(newValue, config: config.config)
+            }
+          ),
+          help:
+            "A local MCP endpoint on 127.0.0.1:9001/mcp that agents on this Mac can reach. They can read the server status and the installed model ids. Nothing leaves this machine."
+        )
+
+        if config.config.mcpEnabled {
+          // Address + Copy.
+          formRow("Address", "") {
+            HStack(spacing: 6) {
+              Text(Self.mcpAddress)
+                .font(f(.callout, nil, design: .monospaced))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .zoomField(editable: false)
+                .disabled(true)
+              copyChip(id: "address", value: Self.mcpAddress, label: "Copy MCP address")
+            }
+            .controlWidth(.xl, scale: uiScale)
+          }
+
+          // API key: the model server's key, never a second one.
+          formRow("API key", "Same key as the model server") {
+            HStack(spacing: 6) {
+              Text(hasAPIKey ? "Set" : "None")
+                .font(f(.callout))
+                .foregroundStyle(hasAPIKey ? Color.primary : Color.secondary)
+              if hasAPIKey {
+                copyChip(
+                  id: "key", value: config.config.apiKey ?? "", label: "Copy MCP API key")
+                Button("Change") {
+                  subTab = .network
+                }
+                .controlSize(.small)
+                .accessibilityIdentifier("settings.mcp.changeKey")
+              }
+            }
+          }
+        }
+      }
+      .onChange(of: stats.latest?.instance?.model) { refreshMCPSnapshot() }
+      .onChange(of: stats.latest?.ready) { refreshMCPSnapshot() }
+      .onChange(of: process.state) { refreshMCPSnapshot() }
+    }
+  }
+
+  /// The endpoint the switch turns on; the listener binds 127.0.0.1:9001.
+  static let mcpAddress = "http://127.0.0.1:9001/mcp"
+
+  /// Keeps the listener's `status` answer current while this view is open.
+  private func refreshMCPSnapshot() {
+    MCPTools.statusSnapshot = MCPTools.Snapshot(
+      model: stats.latest?.instance?.model,
+      ready: stats.latest?.ready,
+      state: {
+        switch process.state {
+        case .running: return "running"
+        case .starting, .restarting: return "starting"
+        default: return "stopped"
+        }
+      }()
+    )
+  }
+
+  /// The small Copy chip the address and key rows share: copies `value`,
+  /// ticks for a moment, identifies itself by `id`.
+  private func copyChip(id: String, value: String, label: String) -> some View {
+    Button {
+      let pb = NSPasteboard.general
+      pb.clearContents()
+      pb.setString(value, forType: .string)
+      copiedMCP = id
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+        if copiedMCP == id { copiedMCP = nil }
+      }
+    } label: {
+      Image(systemName: copiedMCP == id ? "checkmark" : "doc.on.doc")
+        .foregroundStyle(copiedMCP == id ? Color.green : Color.secondary)
+        .frame(width: 18 * uiScale, height: 18 * uiScale)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+    .help(label)
   }
 
   // MARK: - Sub-Tab 7: CLI & Binary

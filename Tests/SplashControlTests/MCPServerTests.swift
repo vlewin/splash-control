@@ -131,7 +131,7 @@ struct MCPServerTests {
     }
   }
 
-  @Test("tools/list answers with an empty tool list")
+  @Test("tools/list answers with the two tools the endpoint serves")
   func toolsList() throws {
     try withServer { port in
       let (status, _, body) = post(
@@ -139,7 +139,9 @@ struct MCPServerTests {
         body: Data(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.utf8))
       #expect(status == 200)
       let result = jsonBody(body)["result"] as? [String: Any] ?? [:]
-      #expect((result["tools"] as? [Any])?.isEmpty == true)
+      let tools = result["tools"] as? [[String: Any]] ?? []
+      #expect(tools.count == 2)
+      #expect(tools.compactMap { $0["name"] as? String }.sorted() == ["list_models", "status"])
     }
   }
 
@@ -291,7 +293,7 @@ struct MCPServerTests {
       let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
       #expect(process.terminationStatus == 0, "the client failed: \(text)")
       #expect(text.contains("\"version\":\"SplashControl\""))
-      #expect(text.contains("\"tools\":0"))
+      #expect(text.contains("\"tools\":2"))
     }
   }
 }

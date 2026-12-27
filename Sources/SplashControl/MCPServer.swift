@@ -240,14 +240,9 @@ final class MCPServer {
     case "ping":
       return [:]
     case "tools/list":
-      return ["tools": [[String: Any]]()]
+      return MCPTools.toolsList()
     case "tools/call":
-      return [
-        "error": [
-          "code": -32602,
-          "message": "Unknown tool: \(toolName ?? "(none)")",
-        ]
-      ]
+      return MCPTools.call(toolName ?? "", arguments: arguments)
     default:
       return [:]
     }

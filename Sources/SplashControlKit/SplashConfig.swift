@@ -230,6 +230,10 @@ public struct SplashConfig: Codable, Equatable {
   public var maxImagePixels: String? = nil
   /// --api-key; nil = SPLASH_API_KEY env / unset
   public var apiKey: String? = nil
+  /// Let agents reach the built-in MCP listener (Settings → App). Off by
+  /// default: nothing listens until the switch is on. The listener uses the
+  /// same `apiKey`; there is no second key.
+  public var mcpEnabled: Bool = false
   /// Coding benchmark (Harbor) setup: dataset ref, agent harness, and the
   /// jobs directory Harbor writes `<job name>/result.json` into. Empty jobs
   /// dir = the app-managed Application Support path.
@@ -512,7 +516,7 @@ public struct SplashConfig: Codable, Equatable {
       languageOnly,
       disableAne, allowIdleSleep, autoPurgeOnPressure, gpuShare, strictThinking, pleFileCache,
       expertFileCache, allowedHost, bindScope, bindHost,
-      maxRequestSize, maxImagePixels, apiKey, extraArgs, envVars, splashPath,
+      maxRequestSize, maxImagePixels, apiKey, mcpEnabled, extraArgs, envVars, splashPath,
       codingDataset, codingAgent, codingEffort, codingFreshStart, codingJobsDir,
       codingTaskCount,
       servedModelName, announceServedName, reasoningEffort, loopAdapter, loopAdapterEnabled,
@@ -589,6 +593,7 @@ public struct SplashConfig: Codable, Equatable {
     maxRequestSize = try c.decodeIfPresent(String.self, forKey: .maxRequestSize) ?? d.maxRequestSize
     maxImagePixels = try c.decodeIfPresent(String.self, forKey: .maxImagePixels) ?? d.maxImagePixels
     apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? d.apiKey
+    mcpEnabled = try c.decodeIfPresent(Bool.self, forKey: .mcpEnabled) ?? d.mcpEnabled
     codingDataset = try c.decodeIfPresent(String.self, forKey: .codingDataset) ?? d.codingDataset
     codingAgent = try c.decodeIfPresent(String.self, forKey: .codingAgent) ?? d.codingAgent
     codingEffort = try c.decodeIfPresent(String.self, forKey: .codingEffort) ?? d.codingEffort
