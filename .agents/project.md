@@ -84,3 +84,5 @@ Every build compiles all files, so only one agent, the orchestrator included, ed
 - Read the end of a file before appending: tests inside a function broke `make verify`.
 - UI spikes use `make snap-view`, never a standalone app: one hung the shell.
 - A clicking agent gets one turn. After that, add or fix a Make target.
+- No `withUnsafeContinuation` in tests: a lost resume hangs the suite forever; `withCheckedContinuation` behind one lock traps a double resume instead.
+- Every full test run gets a timeout: a hang ends with a readable log instead of holding the run (release CI: `timeout-minutes`).
