@@ -200,6 +200,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // from the previous day.
         self.config.save()
         self.process.updateConfig(cfg)
+        // The listener follows the saved flag here, at the one funnel every
+        // config change passes through: on at launch when the flag is on,
+        // stopped when it goes off, without Settings ever being opened.
+        MCPController.shared.syncEnabled(config: cfg)
         // The pickers scan the app's own environment, which a GUI launch
         // inherits from launchd — not the `HF_*` lines configured here.
         self.applyHubCacheRoot(cfg)
@@ -547,6 +551,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lastHealthy = healthy
     lastReady = ready
     process.reconcile(healthy: healthy)
+    refreshMCPSnapshot()
     if dashboardWindow?.isVisible == true, navigation.selectedTab == 6 {
       await callers.refresh(port: port, splashVerified: status != nil)
     }
@@ -606,6 +611,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func restartPolling() {
     // The poll loop re-reads config each tick, so port/model changes apply
     // within 2 s without restarting the task.
+  }
+
+  /// Keeps the listener's `status` answer fresh from the app's own poll, so
+  /// the snapshot is current whether or not Settings was ever opened.
+  private func refreshMCPSnapshot() {
+    MCPTools.statusSnapshot = MCPTools.Snapshot(
+      model: stats.latest?.instance?.model,
+      ready: stats.latest?.ready,
+      state: MCPTools.stateString(process.state)
+    )
   }
 
   /// Mirror the configured Hugging Face cache into the app's own model scan.

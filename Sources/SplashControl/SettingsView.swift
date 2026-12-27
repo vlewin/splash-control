@@ -1792,8 +1792,9 @@ struct SettingsView: View {
             set: { newValue in
               // The override is a fact about a render, not a new setting.
               guard mcpOverride == nil else { return }
+              // The app's config sink owns the listener: it syncs with the
+              // saved flag, so the switch only writes the flag.
               config.config.mcpEnabled = newValue
-              MCPController.shared.setEnabled(newValue, config: config.config)
             }
           ),
           help:
@@ -1836,9 +1837,6 @@ struct SettingsView: View {
           }
         }
       }
-      .onChange(of: stats.latest?.instance?.model) { refreshMCPSnapshot() }
-      .onChange(of: stats.latest?.ready) { refreshMCPSnapshot() }
-      .onChange(of: process.state) { refreshMCPSnapshot() }
     }
   }
 
@@ -1859,21 +1857,6 @@ struct SettingsView: View {
 
   /// The endpoint the switch turns on; the listener binds 127.0.0.1:9001.
   static let mcpAddress = "http://127.0.0.1:9001/mcp"
-
-  /// Keeps the listener's `status` answer current while this view is open.
-  private func refreshMCPSnapshot() {
-    MCPTools.statusSnapshot = MCPTools.Snapshot(
-      model: stats.latest?.instance?.model,
-      ready: stats.latest?.ready,
-      state: {
-        switch process.state {
-        case .running: return "running"
-        case .starting, .restarting: return "starting"
-        default: return "stopped"
-        }
-      }()
-    )
-  }
 
   /// The small Copy chip the address and key rows share: copies `value`,
   /// ticks for a moment, identifies itself by `id`.

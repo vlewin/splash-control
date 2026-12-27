@@ -1,13 +1,16 @@
 import Darwin
+import Dispatch
 import Foundation
 import SplashControlKit
 import Testing
 
 @testable import SplashControl
 
-/// The two MCP tools and the switch that owns the listener: `status` answers
-/// with the serving model, `list_models` with the installed ids, and the
-/// controller the Settings switch drives makes the port listen and stop.
+/// The MCP surface in one serialized suite: the tools and the controller
+/// (MCPToolsTests' original ground), the listener over real sockets
+/// (MCPServerTests' ground), and the wiring that keeps the listener running
+/// and the snapshot fresh (the three faults). One suite because all of it
+/// drives the same `MCPTools` seams, which parallel suites would clobber.
 @MainActor
 @Suite("MCPTools", .serialized)
 struct MCPToolsTests {
@@ -312,5 +315,489 @@ struct MCPToolsTests {
     defer { controller.stop() }
     controller.setEnabled(false, config: SplashConfig())
     #expect(controller.boundPort == nil)
+  }
+
+  // MARK: - The listener over real sockets.
+
+  private func post(
+    to port: Int, path: String = "/mcp", origin: String? = nil, authorization: String? = nil,
+    body: Data = Data("{}".utf8)
+  ) -> (status: Int, headers: [String: String], body: Data) {
+    var request = "POST \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n"
+    if let origin { request += "Origin: \(origin)\r\n" }
+    if let authorization { request += "Authorization: \(authorization)\r\n" }
+    request += "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+    return send(
+      to: port, raw: Data((request + String(data: body, encoding: .utf8)!).utf8))
+  }
+
+  private func get(to port: Int, path: String = "/mcp") -> (status: Int, body: Data) {
+    let raw = "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\n\r\n"
+    let (status, _, body) = send(to: port, raw: Data(raw.utf8))
+    return (status, body)
+  }
+
+  private func send(to port: Int, raw: Data) -> (status: Int, headers: [String: String], body: Data)
+  {
+    let fd = socket(AF_INET, SOCK_STREAM, 0)
+    defer { close(fd) }
+    var address = sockaddr_in()
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = UInt16(port).bigEndian
+    address.sin_addr = in_addr(s_addr: UInt32(0x7F00_0001).bigEndian)
+    precondition(
+      withUnsafeBytes(of: &address) {
+        connect(
+          fd, $0.bindMemory(to: sockaddr.self).baseAddress,
+          socklen_t(MemoryLayout<sockaddr_in>.size))
+      } == 0, "connect to the listener failed")
+    // A listener that never answers must fail the test, not hang it.
+    var timeout = timeval(tv_sec: 10, tv_usec: 0)
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+
+    var written = 0
+    raw.withUnsafeBytes { buffer in
+      while written < buffer.count {
+        let n = Darwin.send(
+          fd, buffer.baseAddress!.advanced(by: written), buffer.count - written, 0)
+        precondition(n > 0, "send failed")
+        written += n
+      }
+    }
+    var data = Data()
+    var chunk = [UInt8](repeating: 0, count: 4096)
+    while true {
+      let n = recv(fd, &chunk, chunk.count, 0)
+      if n <= 0 { break }
+      data.append(contentsOf: chunk.prefix(n))
+    }
+    // Split the answer into status line, headers and body.
+    guard let headEnd = data.range(of: Data("\r\n\r\n".utf8)) else {
+      Issue.record("no header terminator in the answer")
+      return (-1, [:], Data())
+    }
+    let head = String(decoding: data[data.startIndex..<headEnd.lowerBound], as: UTF8.self)
+      .split(separator: "\r\n")
+    let status = Int(head.first?.split(separator: " ")[1] ?? "") ?? -1
+    var headers: [String: String] = [:]
+    for line in head.dropFirst() {
+      guard let colon = line.firstIndex(of: ":") else { continue }
+      headers[String(line[..<colon]).lowercased()] =
+        String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+    }
+    // The body begins right after the terminator; an empty body ends there.
+    let bodyStart = headEnd.upperBound
+    let body = bodyStart < data.endIndex ? Data(data[bodyStart...]) : Data()
+    return (status, headers, body)
+  }
+
+  private func jsonBody(_ body: Data) -> [String: Any] {
+    (try? JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:]
+  }
+
+  private func withServer(
+    apiKey: String = "", _ run: (Int) throws -> Void
+  ) throws {
+    let server = MCPServer(port: 0, apiKey: apiKey)
+    try server.start()
+    defer { server.stop() }
+    try run(server.boundPort)
+  }
+
+  @Test("initialize answers with the protocol version and the server info")
+  func initialize() throws {
+    try withServer { port in
+      let (status, _, body) = post(
+        to: port,
+        body: Data(
+          """
+          {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+          """.utf8))
+      #expect(status == 200)
+      let json = jsonBody(body)
+      #expect(json["id"] as? Int == 1)
+      let result = json["result"] as? [String: Any] ?? [:]
+      #expect(result["protocolVersion"] as? String == "2025-11-25")
+      #expect(result["serverInfo"] as? [String: Any] != nil)
+      #expect((result["capabilities"] as? [String: Any])?["tools"] as? [String: Any] != nil)
+    }
+  }
+
+  @Test("a notification is accepted with 202 and an empty body")
+  func notification() throws {
+    try withServer { port in
+      let (status, _, body) = post(
+        to: port,
+        body: Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8))
+      #expect(status == 202)
+      #expect(body.isEmpty)
+    }
+  }
+
+  @Test("tools/list answers with the three tools the endpoint serves")
+  func toolsList() throws {
+    try withServer { port in
+      let (status, _, body) = post(
+        to: port,
+        body: Data(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.utf8))
+      #expect(status == 200)
+      let result = jsonBody(body)["result"] as? [String: Any] ?? [:]
+      let tools = result["tools"] as? [[String: Any]] ?? []
+      #expect(tools.count == 3)
+      #expect(tools.compactMap { $0["name"] as? String }.sorted()
+        == ["list_models", "load_model", "status"])
+    }
+  }
+
+  @Test("ping answers with an empty result")
+  func ping() throws {
+    try withServer { port in
+      let (status, _, body) = post(
+        to: port, body: Data(#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#.utf8))
+      #expect(status == 200)
+      let result = jsonBody(body)["result"] as? [String: Any] ?? [:]
+      #expect(result.isEmpty)
+    }
+  }
+
+  /// Facts as they make `qwen3.8-flash:Q4` installable, serving and idle, so
+  /// a success and a refusal differ only in the requested id.
+  private func installSeam() {
+    MCPTools.loadModelFacts = MCPTools.LoadModelFacts(
+      installed: ["qwen3.8-flash:Q4"], serves: "ukisai/Swift-Qwen4:Q4_K_XL")
+  }
+
+  private func callTool(_ port: Int, _ name: String, _ model: String? = nil) -> (Int, [String: Any])
+  {
+    var params: [String: Any] = ["name": name, "arguments": NSNull()]
+    if let model {
+      params["arguments"] = ["model": model]
+    }
+    let body = try! JSONSerialization.data(
+      withJSONObject: ["jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": params])
+    let (status, _, reply) = post(to: port, body: body)
+    return (status, jsonBody(reply))
+  }
+
+  @Test("a successful tools/call carries content and structuredContent")
+  func callSuccess() throws {
+    installSeam()
+    MCPTools.statusSnapshot = nil  // The answer describes no snapshot, whatever ran before.
+    defer { MCPTools.loadModelFacts = nil }
+    try withServer { port in
+      let (status, json) = callTool(port, "status")
+      #expect(status == 200)
+      #expect(json["error"] == nil)
+      let result = try #require(json["result"] as? [String: Any])
+      let content = result["content"] as? [[String: Any]]
+      #expect((content?.first?["text"] as? String)?.contains("state") == true)
+      let structured = try #require(result["structuredContent"] as? [String: Any])
+      #expect(structured["state"] as? String == "stopped")
+      #expect(structured["serving"] is NSNull)
+    }
+  }
+
+  @Test("a refused tools/call answers with a result carrying isError true")
+  func callRefusal() throws {
+    installSeam()
+    defer { MCPTools.loadModelFacts = nil }
+    try withServer { port in
+      let (status, json) = callTool(port, "load_model", "nope:Q8")
+      #expect(status == 200)
+      #expect(json["error"] == nil)
+      let result = try #require(json["result"] as? [String: Any])
+      #expect(result["isError"] as? Bool == true)
+      let content = try #require(result["content"] as? [[String: Any]])
+      #expect((content.first?["text"] as? String)?.contains("nope:Q8") == true)
+      let structured = try #require(result["structuredContent"] as? [String: Any])
+      #expect(structured["status"] as? String == "refused")
+      #expect(structured["requested"] as? String == "nope:Q8")
+    }
+  }
+
+  @Test("an unknown tool is a JSON-RPC error -32602, not a result")
+  func callUnknownTool() throws {
+    try withServer { port in
+      let (status, json) = callTool(port, "delete_everything")
+      #expect(status == 200)
+      let error = try #require(json["error"] as? [String: Any])
+      #expect(error["code"] as? Int == -32602)
+      #expect((error["message"] as? String)?.contains("delete_everything") == true)
+      #expect(json["result"] == nil)
+    }
+  }
+
+  @Test("a GET on /mcp is refused with 405: no SSE stream")
+  func getRefused() throws {
+    try withServer { port in
+      #expect(get(to: port).status == 405)
+    }
+  }
+
+  @Test("a path that is not /mcp is refused with 404")
+  func notFound() throws {
+    try withServer { port in
+      #expect(post(to: port, path: "/").status == 404)
+      #expect(post(to: port, path: "/mcp/").status == 404)
+    }
+  }
+
+  @Test("a browser Origin is refused with 403")
+  func badOrigin() throws {
+    try withServer { port in
+      let (status, _, _) = post(to: port, origin: "https://evil.example")
+      #expect(status == 403)
+    }
+  }
+
+  @Test("a set key needs the same bearer token: 401 without it, 200 with it")
+  func key() throws {
+    try withServer(apiKey: "test-key") { port in
+      let (missing, _, _) = post(to: port)
+      #expect(missing == 401)
+      let (wrong, _, _) = post(to: port, authorization: "Bearer other")
+      #expect(wrong == 401)
+      let (right, _, body) = post(
+        to: port, authorization: "Bearer test-key",
+        body: Data(#"{"jsonrpc":"2.0","id":4,"method":"ping"}"#.utf8))
+      #expect(right == 200)
+      let result = jsonBody(body)["result"] as? [String: Any] ?? [:]
+      #expect(result.isEmpty)
+    }
+  }
+
+  @Test("a body that is not a JSON-RPC request is refused with 400")
+  func malformed() throws {
+    try withServer { port in
+      #expect(post(to: port, body: Data("nope".utf8)).status == 400)
+    }
+  }
+
+  @Test("an unknown method answers with the JSON-RPC error -32601")
+  func unknownMethod() throws {
+    try withServer { port in
+      let (status, _, body) = post(
+        to: port, body: Data(#"{"jsonrpc":"2.0","id":5,"method":"resources/list"}"#.utf8))
+      #expect(status == 200)
+      let error = jsonBody(body)["error"] as? [String: Any]
+      #expect(error?["code"] as? Int == -32601)
+    }
+  }
+
+  // MARK: - The wiring: the listener runs and the status stays fresh.
+
+  // #filePath = Tests/SplashControlTests/MCPToolsTests.swift
+  private static var repoRoot: URL {
+    URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent()  // SplashControlTests
+      .deletingLastPathComponent()  // Tests
+      .deletingLastPathComponent()  // repo root
+  }
+
+  private static func source(_ name: String) -> String {
+    (try? String(
+      contentsOfFile: repoRoot.appendingPathComponent("Sources/SplashControl/\(name)").path,
+      encoding: .utf8)) ?? ""
+  }
+
+  @Test("the app refreshes the status snapshot from its own poll, not from Settings")
+  func appOwnsTheRefresh() {
+    let delegate = Self.source("AppDelegate.swift")
+    let settings = Self.source("SettingsView.swift")
+    #expect(
+      delegate.contains("refreshMCPSnapshot"),
+      "AppDelegate never refreshes MCPTools.statusSnapshot: without Settings open, status is stale")
+    #expect(
+      !settings.contains("refreshMCPSnapshot"),
+      "SettingsView still owns the snapshot refresh; it belongs at app level")
+  }
+
+  @Test("the process state maps onto the snapshot's contract strings")
+  func stateMapping() {
+    #expect(MCPTools.stateString(.running) == "running")
+    #expect(MCPTools.stateString(.starting) == "starting")
+    #expect(MCPTools.stateString(.restarting) == "starting")
+    #expect(MCPTools.stateString(.stopped) == "stopped")
+    #expect(MCPTools.stateString(.failed("boom")) == "stopped")
+  }
+
+  @Test("the app starts the listener at launch from the saved flag and stops it when off")
+  func appOwnsTheListener() {
+    let delegate = Self.source("AppDelegate.swift")
+    #expect(
+      delegate.contains("MCPController.shared.syncEnabled"),
+      "AppDelegate never syncs the listener with the saved mcpEnabled flag")
+  }
+
+  @Test("syncEnabled listens while the flag is on and stops when it goes off")
+  func syncEnabledFollowsTheFlag() throws {
+    let controller = MCPController(port: 0)
+    defer { controller.stop() }
+    var cfg = SplashConfig()
+    cfg.mcpEnabled = true
+
+    controller.syncEnabled(config: cfg)
+    let port = try #require(controller.boundPort, "the flag is on but nothing listens")
+    #expect(controller.boundPort == port)
+
+    // The same flag again changes nothing: no pointless rebind.
+    controller.syncEnabled(config: cfg)
+    #expect(controller.boundPort == port)
+
+    cfg.mcpEnabled = false
+    controller.syncEnabled(config: cfg)
+    #expect(controller.boundPort == nil, "the flag went off but the listener survived")
+
+    // And back on binds again.
+    cfg.mcpEnabled = true
+    controller.syncEnabled(config: cfg)
+    #expect(controller.boundPort != nil)
+  }
+
+  @Test("the shared snapshot and facts are lock-protected, not plain statics")
+  func sharedStateIsLocked() {
+    let tools = Self.source("MCPTools.swift")
+    #expect(tools.contains("NSLock"), "MCPTools has no lock over its shared state")
+    for name in ["statusSnapshot", "loadModelFacts"] {
+      #expect(
+        tools.contains("static var \(name):"),
+        "\(name) is still a plain static var: written on the main thread, read on the listener's thread")
+    }
+  }
+
+  @Test("the listener's read path survives concurrent writes to the shared state")
+  func concurrentAccessIsSafe() {
+    MCPTools.statusSnapshot = MCPTools.Snapshot(model: "m", ready: true, state: "running")
+    MCPTools.loadModelFacts = MCPTools.LoadModelFacts(installed: ["a"], serves: "b")
+    defer {
+      MCPTools.statusSnapshot = nil
+      MCPTools.loadModelFacts = nil
+    }
+    // The listener's thread reads through `call` while the main thread writes:
+    // with the lock in place this is safe by construction; without it the test
+    // at least proves the read path never crashes or tears under load.
+    let group = DispatchGroup()
+    let readers = (0..<3).map { _ in
+      Thread {
+        group.enter()
+        for _ in 0..<20_000 {
+          let result = MCPTools.call("status", arguments: nil)
+          let state = (
+            (result["result"] as? [String: Any])?["structuredContent"] as? [String: Any]
+          )?["state"]
+          #expect(state is String, "the status answer tore under concurrent writes")
+        }
+        group.leave()
+      }
+    }
+    readers.forEach { $0.start() }
+    for i in 0..<20_000 {
+      MCPTools.statusSnapshot = MCPTools.Snapshot(
+        model: "m\(i)", ready: i % 2 == 0, state: "running")
+    }
+    group.wait()
+  }
+
+  // MARK: - A real MCP client, end to end.
+
+  /// The SDK lives in the npx cache on this machine; when it or node is
+  /// absent the test skips with the reason below instead of failing: a test
+  /// must not depend on what happens to be installed.
+  nonisolated private static func sdkRoot() -> String? {
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let cache = home.appendingPathComponent(".npm/_npx")
+    guard
+      let entries = try? FileManager.default.contentsOfDirectory(
+        at: cache, includingPropertiesForKeys: nil)
+    else { return nil }
+    for entry in entries {
+      let candidate = entry.appendingPathComponent(
+        "node_modules/@modelcontextprotocol/sdk/dist/cjs/client/index.js")
+      if FileManager.default.fileExists(atPath: candidate.path) {
+        return entry.appendingPathComponent("node_modules/@modelcontextprotocol/sdk").path
+      }
+    }
+    return nil
+  }
+
+  /// The node binary and the SDK this machine happens to have; both are the
+  /// skip condition of `realClient`, never a silent pass.
+  nonisolated private static func nodeBinary() -> String? {
+    let nvm = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent(".nvm/versions/node")
+    let nvmNodes: [String] =
+      ((try? FileManager.default.contentsOfDirectory(at: nvm, includingPropertiesForKeys: nil))
+      ?? [])
+      .map { $0.appendingPathComponent("bin/node").path }
+    let candidates = ["/usr/local/bin/node", "/opt/homebrew/bin/node", "/usr/bin/node"] + nvmNodes
+    return candidates.first { FileManager.default.fileExists(atPath: $0) }
+  }
+
+  @Test(
+    "a real MCP client completes initialize, tools/list and one call of each tool",
+    .enabled(
+      if: Self.nodeBinary() != nil && Self.sdkRoot() != nil,
+      "needs a node binary and the @modelcontextprotocol/sdk in the npx cache")
+  )
+  func realClient() throws {
+    let node = try #require(Self.nodeBinary())
+    let sdk = try #require(Self.sdkRoot())
+
+    // The seams the three tools read: a known model list, and facts as they
+    // make `probe:Q4` installable, not serving and idle, so its load is allowed.
+    let models = MCPTools.modelListProvider
+    let facts = MCPTools.loadModelFacts
+    MCPTools.modelListProvider = { ["probe:Q4"] }
+    MCPTools.loadModelFacts = MCPTools.LoadModelFacts(
+      installed: ["probe:Q4"], serves: "other:Q4")
+    MCPTools.statusSnapshot = MCPTools.Snapshot(model: "other:Q4", ready: true, state: "running")
+    defer {
+      MCPTools.modelListProvider = models
+      MCPTools.loadModelFacts = facts
+      MCPTools.statusSnapshot = nil
+    }
+
+    try withServer { port in
+      let script = """
+        const req = require;
+        const { Client } = req(process.argv[2] + '/dist/cjs/client/index.js');
+        const { StreamableHTTPClientTransport } =
+          req(process.argv[2] + '/dist/cjs/client/streamableHttp.js');
+        const client = new Client({ name: 'probe', version: '0.0.0' }, { capabilities: {} });
+        const transport = new StreamableHTTPClientTransport(
+          new URL('http://127.0.0.1:' + process.argv[3] + '/mcp'));
+        (async () => {
+          await client.connect(transport);   // initialize + notifications/initialized
+          const tools = await client.listTools();
+          const out = { version: client.getServerVersion()?.name ?? '', tools: tools.tools.length, calls: {} };
+          for (const [name, args] of [['status', {}], ['list_models', {}], ['load_model', { model: 'probe:Q4' }]]) {
+            const res = await client.callTool({ name, arguments: args });
+            out.calls[name] = res.isError ? 'error' : 'ok';
+          }
+          console.log(JSON.stringify(out));
+          await client.close();
+        })().catch((error) => { console.error(String(error)); process.exit(1); });
+        """
+      let file = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mcp-client-probe-\(UUID().uuidString).cjs")
+      try script.write(to: file, atomically: true, encoding: .utf8)
+      defer { try? FileManager.default.removeItem(at: file) }
+
+      let process = Process()
+      process.executableURL = URL(fileURLWithPath: node)
+      process.arguments = [file.path, sdk, String(port)]
+      let out = Pipe()
+      process.standardOutput = out
+      process.standardError = out
+      try process.run()
+      process.waitUntilExit()
+      let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+      #expect(process.terminationStatus == 0, "the client failed: \(text)")
+      #expect(text.contains("\"version\":\"SplashControl\""))
+      #expect(text.contains("\"tools\":3"))
+      #expect(text.contains("\"status\":\"ok\""), "the status call failed: \(text)")
+      #expect(text.contains("\"list_models\":\"ok\""), "the list_models call failed: \(text)")
+      #expect(text.contains("\"load_model\":\"ok\""), "the load_model call failed: \(text)")
+    }
   }
 }

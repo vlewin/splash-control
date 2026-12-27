@@ -16,8 +16,23 @@ enum MCPTools {
   }
 
   /// The latest snapshot, kept on the main thread by the app; nil reads as
-  /// "nothing heard from the server yet".
-  static var statusSnapshot: Snapshot?
+  /// "nothing heard from the server yet". Lock-protected: the app writes it
+  /// on the main thread while the listener's thread reads it.
+  private static var _statusSnapshot: Snapshot?
+  private static let lock = NSLock()
+
+  static var statusSnapshot: Snapshot? {
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return _statusSnapshot
+    }
+    set {
+      lock.lock()
+      defer { lock.unlock() }
+      _statusSnapshot = newValue
+    }
+  }
 
   /// The state the app's own switch logic feeds `load_model`; the wiring
   /// lands with the switch itself (the next card). `fits` stays nil until
@@ -30,8 +45,22 @@ enum MCPTools {
   }
 
   /// The latest facts, kept on the main thread by the app; nil reads as
-  /// "nothing installed, nothing serving, nothing running".
-  static var loadModelFacts: LoadModelFacts?
+  /// "nothing installed, nothing serving, nothing running". Lock-protected
+  /// like `statusSnapshot`.
+  private static var _loadModelFacts: LoadModelFacts?
+
+  static var loadModelFacts: LoadModelFacts? {
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return _loadModelFacts
+    }
+    set {
+      lock.lock()
+      defer { lock.unlock() }
+      _loadModelFacts = newValue
+    }
+  }
 
   /// The installed ids the `list_models` and `load_model` answers read; a
   /// seam tests override so a refusal can be proved against a known list.
@@ -40,6 +69,16 @@ enum MCPTools {
   /// The memory check's answer, nil while it does not exist yet; overridable
   /// in tests.
   static var loadModelFitsOverride: Bool?
+
+  /// The snapshot's state string for a process state: the contract is
+  /// "running" · "starting" · "stopped"; anything else reads as stopped.
+  static func stateString(_ state: SplashProcess.State) -> String {
+    switch state {
+    case .running: return "running"
+    case .starting, .restarting: return "starting"
+    default: return "stopped"
+    }
+  }
 
   /// The `status` answer; overridable in tests. No snapshot means nulls, never
   /// a failure.
@@ -225,8 +264,9 @@ enum MCPTools {
   }
 }
 
-/// The listener's owner: the Settings > App switch starts it and stops it.
-/// One instance per app; tests build their own on an ephemeral port.
+/// The listener's owner: the app starts it from the saved flag and stops it
+/// when the flag goes off. One instance per app; tests build their own on an
+/// ephemeral port.
 @MainActor
 final class MCPController {
   static let shared = MCPController()
@@ -234,6 +274,8 @@ final class MCPController {
   /// The port the app listens on; tests inject 0 for an ephemeral one.
   private let port: Int
   private var server: MCPServer?
+  /// The enabled state as last applied, so `syncEnabled` only acts on a change.
+  private var lastEnabled = false
 
   init(port: Int = 9001) {
     self.port = port
@@ -248,6 +290,7 @@ final class MCPController {
   /// Drives the switch: on binds the listener with the config's key, off
   /// closes it. A bind failure leaves nothing listening.
   func setEnabled(_ enabled: Bool, config: SplashConfig) {
+    lastEnabled = enabled
     stop()  // A re-toggle also rebinds with the current key.
     guard enabled else { return }
     let server = MCPServer(
@@ -259,6 +302,13 @@ final class MCPController {
       self.server = nil
       SplashLog.shared.log("MCP listener failed to start: \(error)")
     }
+  }
+
+  /// Follows the saved flag: listens while it is on, stops when it goes off,
+  /// and does nothing when the flag did not change.
+  func syncEnabled(config: SplashConfig) {
+    guard config.mcpEnabled != lastEnabled else { return }
+    setEnabled(config.mcpEnabled, config: config)
   }
 
   func stop() {
