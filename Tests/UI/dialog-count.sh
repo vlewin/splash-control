@@ -3,7 +3,10 @@
 # VM: the answers recorded from two real runs, plus one answer that saw a dialog.
 # Run: bash Tests/UI/dialog-count.sh
 set -uo pipefail
-cd "$(dirname "$0")" && source helpers.sh
+cd "$(dirname "$0")" || exit 2
+# shellcheck source=helpers.sh
+# shellcheck disable=SC1091 # helpers.sh is resolved relative to this script at runtime
+source helpers.sh
 
 n=0; bad=0
 check() { # <name> <expected count or "unreadable"> <json>

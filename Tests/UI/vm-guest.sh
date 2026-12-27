@@ -52,15 +52,23 @@ open "$HERE/../../dist/Splash.app"
 sleep 2
 
 # UI_VM_SCRIPTS picks the scripts to run, so a card that touches the window can
-# run only the switch flow instead of the whole test. Empty runs all three.
-wanted=${UI_VM_SCRIPTS:-verify-verdict switch-model ask-button lifecycle}
-for script in $wanted; do
-  case "$script" in
+# run only the switch flow instead of the whole test. Empty runs all flows.
+wanted=${UI_VM_SCRIPTS:-verify-verdict switch-model ask-button mcp-switch lifecycle}
+run_script() { # <script> — one named flow; unknown names stop the run
+  case "$1" in
     verify-verdict) UI_REAL_CLICKS=1 bash "$HERE/verify-verdict.sh" ;;
     switch-model) UI_REAL_CLICKS=1 bash "$HERE/switch-model.sh" --to "Beta · Q4" --allow-server-restart ;;
-    lifecycle) UI_REAL_CLICKS=1 bash "$HERE/lifecycle.sh" ;;
     ask-button) UI_REAL_CLICKS=1 bash "$HERE/ask-button.sh" ;;
     mcp-switch) UI_REAL_CLICKS=1 bash "$HERE/mcp-switch.sh" ;;
-    *) echo "FAIL: unknown UI test '$script'" >&2; exit 2 ;;
+    lifecycle) UI_REAL_CLICKS=1 bash "$HERE/lifecycle.sh" ;;
+    *) echo "FAIL: unknown UI test '$1'" >&2; exit 2 ;;
   esac
+}
+# lifecycle quits the app and stops the server, so it always runs last, whatever
+# order UI_VM_SCRIPTS names; every other script needs the app still running.
+for script in $wanted; do
+  [ "$script" = lifecycle ] || run_script "$script"
+done
+for script in $wanted; do
+  [ "$script" = lifecycle ] && run_script lifecycle
 done
