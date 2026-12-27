@@ -36,7 +36,7 @@ cause, not the test, within § 6's stop bound.
 
 ## 5. Tool use and verification
 ### 5.1 Codebase discovery
-Raw `rg` plus targeted reads, or a read-only `research` subagent.
+Raw `rg` plus targeted reads, or a read-only `research` agent via `delegate_task`.
 
 ### 5.2 Rust Token Killer (`rtk`)
 Optional for noisy listings. Run `rg`/`gh`/`brew` existence checks (`rtk` hides

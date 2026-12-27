@@ -4,8 +4,8 @@
   agent_check.py check BRIEF.md --thinking low [--reason "..."] [--role review]
   agent_check.py times "text from the brief" [--limit 15]
   agent_check.py times --worktree FOLDER-PART [--limit 15]    safer: a brief can be quoted elsewhere
-  agent_check.py running [--max 2]      Pi agents busy now, all projects together. A hot Mac lowers the
-                                        limit for NEW starts: level 2 one agent, 3 or higher none
+  agent_check.py running [--max 2]      Pi agents busy now, all projects together. Heat level 2 is
+                                        only shown; from level 3 no NEW start
 
 check: exit 1 when the brief breaks a rule; its size only warns. times: read-only, never prints message text.
 """
@@ -93,14 +93,17 @@ def measure(path, needle, now):
                 thinking=100 * thought / out if out else 0)
 
 
+ORCHESTRATOR = 20  # messages to the thread; a coding or review agent gets a few
+
+
 def running(pi_dir, now, quiet_min=10):
     """Runs without a final answer that wrote to their log in the last minutes.
-    The Pi agent that is calling this right now is left out."""
+    Left out: the Pi agent that is calling this right now, and orchestrators (threads with many messages to them)."""
     busy = []
     for path in sorted(pi_dir.glob("*/*.jsonl")):
         if path.stat().st_mtime >= now - quiet_min * 60:
             r = measure(path, "", now)
-            if r and not r["done"] and not r["asking"]:
+            if r and not r["done"] and not r["asking"] and path.read_text(errors="replace").count('"role":"user"') < ORCHESTRATOR:
                 busy.append((path.parent.name.strip("-")[-40:], r))
     return busy
 
@@ -125,7 +128,7 @@ def heat_level():
 def steady_heat(read=heat_level, wait=time.sleep):
     """The lower of two readings 30 s apart, so a short peak does not count."""
     first = read()
-    if first is None or first < 2:
+    if first is None or first < 3:
         return first
     wait(30)
     second = read()
@@ -138,7 +141,7 @@ def top_cpu(count=3):
 
 
 def heat_limit(limit, level):
-    return limit if level is None or level < 2 else min(limit, 1) if level == 2 else 0
+    return limit if level is None or level < 3 else 0
 
 
 def clock(seconds):
@@ -193,8 +196,8 @@ def main(argv=None):
             limit = heat_limit(a.max, level)
             if level is None:
                 print("NOTE: heat level unknown, normal limit used")
-            elif limit < a.max:
-                print(f"HEAT: level {level} ({HEAT[level]}), limit {limit} instead of {a.max}. "
+            elif level >= 2:
+                print(f"HEAT: level {level} ({HEAT[level]}), limit {limit}. "
                       f"Busiest programs: {top_cpu()}")
         go = len(busy) < limit
         print(f"{len(busy)} of {limit} busy: " + ("start the next one" if go else "WAIT"))

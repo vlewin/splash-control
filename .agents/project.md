@@ -7,6 +7,9 @@ Local `splash/default` does the main work; never another local model id. Another
 exception: name it and the reason to the user first. Quota or outage never switches the provider
 silently.
 
+Developer agents: `delegate_task` with `providerInstanceId: pi_developer`, model `splash/default`,
+in every start. Without it the agent silently gets your own profile. Reviewers and the orchestrator: `pi`.
+
 ## Risky
 Server start, stop, restart, crash, quit and take-over, the model picker, saved settings.
 
