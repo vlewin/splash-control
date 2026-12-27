@@ -5,7 +5,9 @@
 # 2. The three JSON-RPC calls the MCP SDK makes, over curl: initialize,
 #    notifications/initialized, then tools/call of load_model for an installed
 #    fixture model that is not serving: the answer must be "accepted".
-# 3. The Live tab's banner appears WITHOUT any click and shows both model ids.
+# 3. The Live tab's banner appears WITHOUT any click and shows both model ids,
+#    then reaches the ready phase — the switching phase carries Stop, Undo only
+#    exists once the new model serves and is ready (MCPBanner.swift).
 # 4. Undo by identifier: the old model comes back, the banner is gone.
 # 5. A second request while nothing runs is accepted again (AgentSwitchRunner's
 #    one-switch flag is clear): asking for the serving model must refuse with
@@ -93,6 +95,21 @@ banner_shows() { # <from> <to> — caption + both ids in the tree, in the window
       grep -qF -- "$to" <<<"$text"; then
       return 0
     fi
+    sleep 2; waited=$((waited + 2))
+  done
+  return 1
+}
+
+# The ready phase is what puts Undo on the banner: its title reads "<to> is
+# running" and its caption names the model to go back to. The switching phase
+# also names the agent, so the caption is what tells the two apart.
+wait_ready() { # <from> <to>
+  local waited=0 from=$1 to=$2 text
+  ensure_selected main.tab.live || return 1
+  while [ "$waited" -lt "$SWITCH_TIMEOUT" ]; do
+    refresh || true
+    text=$(live_text)
+    grep -qF -- "is running" <<<"$text" && grep -qF -- "back to" <<<"$text" && return 0
     sleep 2; waited=$((waited + 2))
   done
   return 1
@@ -188,11 +205,15 @@ fi
 
 # --- 4. Undo by identifier: the old model back, the banner gone --------------
 step "Undo by identifier"
-if has_id live.banner.undo; then
-  click_id live.banner.undo
-  pass "Undo pressed (live.banner.undo)"
+if wait_ready "$FROM" "$TO"; then
+  if has_id live.banner.undo; then
+    click_id live.banner.undo
+    pass "Undo pressed (live.banner.undo)"
+  else
+    fail "live.banner.undo not in the tree although the ready phase is on screen"
+  fi
 else
-  fail "live.banner.undo not in the tree (the banner never appeared — step 3 failed)"
+  fail "the banner never reached the ready phase within ${SWITCH_TIMEOUT}s (no Undo yet)"
 fi
 NEW=$(config_model)
 if [ "$NEW" = "$FROM" ]; then pass "config model back on '$FROM'"
