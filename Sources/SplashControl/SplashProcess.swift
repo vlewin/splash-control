@@ -59,6 +59,10 @@ final class SplashProcess: ObservableObject {
   /// guessed around — it is not "port free" and not "no flags".
   var onBlocked: ((String) -> Void)?
 
+  /// Set by AppDelegate: called once per ended server, true when the app was
+  /// asked to stop it. A restart does not pass here.
+  var onServerEnded: ((_ requested: Bool) -> Void)?
+
   /// The command line of the adopted server, from
   /// `sysctl KERN_PROCARGS2` (exact argv; `ps` only as fallback). Recorded on
   /// adoption because "what is actually running" is otherwise invisible: the
@@ -1311,6 +1315,7 @@ final class SplashProcess: ObservableObject {
       "server_ended pid=\(pid.map(String.init) ?? "unknown") "
         + "status=\(status.map(String.init) ?? "unknown") "
         + "reason=\(reason ?? "unknown") requested=\(stopRequested)")
+    onServerEnded?(stopRequested)
     // The model the server served when it ended: the recovery must not put
     // a different one in its place. Taken now, before the restart queue can
     // change `launchedArgs`.

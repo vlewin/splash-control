@@ -4,8 +4,9 @@
   agent_check.py check BRIEF.md --thinking low [--reason "..."] [--role review]
   agent_check.py times "text from the brief" [--limit 15]
   agent_check.py times --worktree FOLDER-PART [--limit 15]    safer: a brief can be quoted elsewhere
-  agent_check.py running [--max 2]      Pi agents busy now, all projects together. A hot Mac lowers the
-                                        limit for NEW starts: level 2 one agent, 3 or higher none
+  agent_check.py running [--max 2]      Pi agents busy now, all projects together. Heat level 2 is
+                                        only shown; from level 3 no NEW start
+  agent_check.py stuck [--minutes 45]   agents in a loop, silent, or over the time limit; exit 1 if any
 
 check: exit 1 when the brief breaks a rule; its size only warns. times: read-only, never prints message text.
 """
@@ -86,23 +87,107 @@ def measure(path, needle, now):
     last = events[-1]["message"]
     asking = any(c.get("type") == "toolCall" and re.search(r"agent_check\.py\W+running", json.dumps(c))
                  for c in last.get("content", []) if isinstance(c, dict))
-    done = last.get("role") == "assistant" and last.get("stopReason") == "stop"
+    done = last.get("role") == "assistant" and last.get("stopReason") in ("stop", "aborted")
     end = stamp(events[-1]) if done else now
     return dict(asking=asking, start=start, first_edit=first_edit, end=end, done=done, last=stamp(events[-1]),
                 minutes=(end - start) / 60, model=model / 6e4, tools=tools / 6e4,
                 thinking=100 * thought / out if out else 0)
 
 
-def running(pi_dir, now, quiet_min=10):
-    """Runs without a final answer that wrote to their log in the last minutes.
-    The Pi agent that is calling this right now is left out."""
-    busy = []
+ORCHESTRATOR = 20  # messages to the thread; a coding or review agent gets a few
+
+
+ORCHESTRATES = re.compile(r'"name": ?"[^"]*delegate_task"|"arguments": ?\{[^}]*role-orchestrator/SKILL\.md')
+
+
+def not_a_worker(log):
+    """An orchestrator (also with a fresh context), or a chat assistant whose folder is in no git repository."""
+    if len(re.findall(r'"role": ?"user"', log)) >= ORCHESTRATOR or ORCHESTRATES.search(log):
+        return True
+    try:
+        cwd = json.loads(log.split("\n", 1)[0]).get("cwd")
+    except ValueError:
+        return False
+    folder = Path(cwd) if cwd else None
+    return bool(folder and folder.is_dir() and not any((f / ".git").exists() for f in (folder, *folder.parents)))
+
+
+def pi_folders():
+    """Folders in which a Pi process is alive, or None when that cannot be read."""
+    pids = [r.split()[0] for r in tool("ps", "-axo", "pid=,comm=").splitlines() if r.split()[1:] == ["pi"]]
+    out = tool("lsof", "-a", "-d", "cwd", "-p", ",".join(pids), "-Fn") if pids else ""
+    return {line[1:] for line in out.splitlines() if line.startswith("n")} or None
+
+def in_command(log, folders):
+    """A command is still running: the log ends with a tool call and Pi is alive in that folder."""
+    last = next((e["message"] for e in map(parsed, reversed(log.splitlines())) if e.get("message")), {})
+    if not any(isinstance(c, dict) and c.get("type") == "toolCall" for c in last.get("content") or []):
+        return False
+    return folders is None or parsed(log.split("\n", 1)[0]).get("cwd") in folders
+
+def running(pi_dir, now, quiet_min=10, command_min=60):
+    """Runs without a final answer that wrote to their log in the last minutes; a long command writes nothing,
+    so a run inside one counts for longer.
+    Left out: the Pi agent that is calling this right now, and everything in not_a_worker()."""
+    folders = pi_folders()
+    latest = {}  # one folder, one agent: a run stopped from outside leaves no last line, so the latest run decides
     for path in sorted(pi_dir.glob("*/*.jsonl")):
-        if path.stat().st_mtime >= now - quiet_min * 60:
-            r = measure(path, "", now)
-            if r and not r["done"] and not r["asking"]:
-                busy.append((path.parent.name.strip("-")[-40:], r))
-    return busy
+        quiet = (now - path.stat().st_mtime) / 60
+        if quiet > command_min:
+            continue
+        log = path.read_text(errors="replace")
+        if not_a_worker(log) or (quiet > quiet_min and not in_command(log, folders)):
+            continue
+        r = measure(path, "", now)
+        if r and r["last"] >= latest.get(path.parent, r)["last"]:
+            latest[path.parent] = r
+    return [(f.name.strip("-")[-40:], r) for f, r in latest.items() if not r["done"] and not r["asking"]]
+
+
+def looping(events, window=40, times=3):
+    """The call that gave the same result again and again, or "". Long waits (sleep 10 or more) do not count."""
+    calls, seen = {}, []
+    for e in events:
+        m = e["message"]
+        if m.get("role") == "assistant" and isinstance(m.get("content"), list):
+            calls.update({c.get("id"): json.dumps([c.get("name"), c.get("arguments")], sort_keys=True)
+                          for c in m["content"] if c.get("type") == "toolCall"})
+        elif m.get("role") == "toolResult" and m.get("toolCallId") in calls:
+            seen.append((calls[m["toolCallId"]], text_of(m)))
+    seen = [x for x in seen[-window:] if not re.search(r"sleep \d{2,}", x[0])]
+    # Only a loop that still goes on: the newest call itself must be a repeated one.
+    return seen[-1][0] if seen and seen.count(seen[-1]) >= times else ""
+
+
+def stuck(pi_dir, now, limit=45, silent=15, forget=60):
+    """Lines about agents that need a look. Orchestrators count too, but without the time limit."""
+    found = []
+    for path in sorted(pi_dir.glob("*/*.jsonl")):
+        if path.stat().st_mtime < now - forget * 60:
+            continue
+        log = path.read_text(errors="replace")
+        r = measure(path, "", now)
+        if not r or r["done"]:
+            continue
+        events = [e for e in map(parsed, log.splitlines()) if e.get("message") and e.get("timestamp")]
+        quiet, why = (now - r["last"]) / 60, []
+        call = looping(events)
+        if call:
+            why.append("LOOP, same call and same result: " + call[:120])
+        if quiet >= silent:
+            why.append(f"SILENT for {silent}+ min (or stopped from outside)")
+        if r["minutes"] > limit and not not_a_worker(log):
+            why.append(f"OVER {limit} min")
+        found += [f"{path.parent.name.strip('-')[-40:]} {path.stem[-6:]}: {w}" for w in why]
+    return found
+
+
+def parsed(line):
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return {}  # last line of a session still being written
+    return event if isinstance(event, dict) else {}
 
 
 HEAT = ["nominal", "moderate", "heavy", "trapping", "sleeping"]  # macOS OSThermalNotification.h
@@ -125,7 +210,7 @@ def heat_level():
 def steady_heat(read=heat_level, wait=time.sleep):
     """The lower of two readings 30 s apart, so a short peak does not count."""
     first = read()
-    if first is None or first < 2:
+    if first is None or first < 3:
         return first
     wait(30)
     second = read()
@@ -138,7 +223,7 @@ def top_cpu(count=3):
 
 
 def heat_limit(limit, level):
-    return limit if level is None or level < 2 else min(limit, 1) if level == 2 else 0
+    return limit if level is None or level < 3 else 0
 
 
 def clock(seconds):
@@ -175,7 +260,14 @@ def main(argv=None):
     n = sub.add_parser("running")
     n.add_argument("--max", type=int, default=2)
     n.add_argument("--pi-dir", type=Path, default=PI_DIR)
+    k = sub.add_parser("stuck")
+    k.add_argument("--minutes", type=float, default=45)
+    k.add_argument("--pi-dir", type=Path, default=PI_DIR)
     a = p.parse_args(argv)
+    if a.cmd == "stuck":
+        found = stuck(a.pi_dir, time.time(), int(a.minutes))
+        print("\n".join(found) or "ok: no agent is stuck")
+        return 1 if found else 0
     if a.cmd == "check":
         text = a.brief.read_text()
         problems = check(text, a.thinking, a.reason, a.role)
@@ -193,8 +285,8 @@ def main(argv=None):
             limit = heat_limit(a.max, level)
             if level is None:
                 print("NOTE: heat level unknown, normal limit used")
-            elif limit < a.max:
-                print(f"HEAT: level {level} ({HEAT[level]}), limit {limit} instead of {a.max}. "
+            elif level >= 2:
+                print(f"HEAT: level {level} ({HEAT[level]}), limit {limit}. "
                       f"Busiest programs: {top_cpu()}")
         go = len(busy) < limit
         print(f"{len(busy)} of {limit} busy: " + ("start the next one" if go else "WAIT"))

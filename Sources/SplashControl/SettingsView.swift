@@ -22,6 +22,15 @@ struct SettingsView: View {
   @ObservedObject var process: SplashProcess
   @ObservedObject var stats: StatsModel
   var onClose: (() -> Void)? = nil
+  /// The MCP switch state while this view renders. Normally mirrors the saved
+  /// `config.config.mcpEnabled`; the `mcp-settings` snap builds the card with
+  /// this set from a local value, so the render never reads the user's saved
+  /// settings and never binds the real listener. A `set` from the picture is
+  /// dropped: the override is a fact about the render, not a new setting.
+  var mcpOverride: Bool? = nil
+  /// Local stand-in for the saved key's Set/None verdict (snap only), so the
+  /// picture shows "Set" without reading `config.config.apiKey`.
+  var mcpHasAPIKey: Bool? = nil
 
   enum SettingsSubTab: String, CaseIterable, Identifiable {
     case model = "Model"
@@ -38,6 +47,8 @@ struct SettingsView: View {
   static let subTabDefaultsKey = "settings_subtab_v2"
   @AppStorage(SettingsView.subTabDefaultsKey) private var subTab: SettingsSubTab = .memory
   @State private var copiedEndpoint = false
+  /// True for the moment after the MCP address or key Copy was pressed.
+  @State private var copiedMCP: String? = nil
   @State private var extraArgsFocused = false
   @State private var envFocused = false
   @State private var hostsFocused = false
@@ -122,6 +133,7 @@ struct SettingsView: View {
             }
           case .app:
             lifecycleCard
+            mcpCard
           case .cli:
             cliCard
           }
@@ -309,13 +321,14 @@ struct SettingsView: View {
     warning: String? = nil,
     isOn: Binding<Bool>,
     disabled: Bool = false,
-    help: String? = nil
+    help: String? = nil,
+    identifier: String? = nil
   ) -> some View {
     formRow(title, subtitle, flags: flags, warning: warning, help: help, disabled: disabled) {
       // Vector switch (ZoomSwitch), not `.toggleStyle(.switch)`: the AppKit
       // cell draws one of three fixed sizes and would sit stubby next to
       // step-scaled labels.
-      ZoomSwitch(isOn: isOn)
+      ZoomSwitch(isOn: isOn, identifier: identifier)
     }
   }
 
@@ -1765,6 +1778,107 @@ struct SettingsView: View {
         }
       }
     }
+  }
+
+  /// The card body, built from the fields above; `body` and the snap share it
+  /// so the picture shows these rows and not a copy of them.
+  func mcpCardBody() -> some View {
+    card("MCP server") {
+      VStack(alignment: .leading, spacing: 11) {
+        toggleRow(
+          "Let agents use Splash Control",
+          "They can see the status and switch the model",
+          isOn: Binding(
+            get: { mcpOverride ?? config.config.mcpEnabled },
+            set: { newValue in
+              // The override is a fact about a render, not a new setting.
+              guard mcpOverride == nil else { return }
+              // The app's config sink owns the listener: it syncs with the
+              // saved flag, so the switch only writes the flag.
+              config.config.mcpEnabled = newValue
+            }
+          ),
+          help:
+            "A local MCP endpoint on 127.0.0.1:9001/mcp that agents on this Mac can reach. They can read the server status and the installed model ids. Nothing leaves this machine.",
+          identifier: "settings.mcp.toggle"
+        )
+
+        if mcpOn {
+          // Address + Copy.
+          formRow("Address", "") {
+            HStack(spacing: 6) {
+              Text(Self.mcpAddress)
+                .font(f(.callout, nil, design: .monospaced))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .zoomField(editable: false)
+                .disabled(true)
+              copyChip(id: "address", value: Self.mcpAddress, label: "Copy MCP address")
+            }
+            .controlWidth(.xl, scale: uiScale)
+          }
+
+          // API key: the model server's key, never a second one.
+          formRow("API key", "Same key as the model server") {
+            HStack(spacing: 6) {
+              Text(mcpHasKey ? "Set" : "None")
+                .font(f(.callout))
+                .foregroundStyle(mcpHasKey ? Color.primary : Color.secondary)
+              if mcpHasKey {
+                copyChip(
+                  id: "key", value: config.config.apiKey ?? "", label: "Copy MCP API key")
+                Button("Change") {
+                  subTab = .network
+                }
+                .controlSize(.small)
+                .accessibilityIdentifier("settings.mcp.changeKey")
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private var mcpOn: Bool { mcpOverride ?? config.config.mcpEnabled }
+
+  /// The MCP server card (docs/mockups/mcp-model-switch.html): one switch,
+  /// and while it is on the address and the key. No second key: Change opens
+  /// the existing key field in Settings > Network.
+  private var mcpCard: some View {
+    mcpCardBody()
+  }
+
+  /// The key's Set/None verdict: the snap's local value when it gave one.
+  private var mcpHasKey: Bool {
+    mcpHasAPIKey
+      ?? !(config.config.apiKey ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+  }
+
+  /// The endpoint the switch turns on; the listener binds 127.0.0.1:9001.
+  static let mcpAddress = "http://127.0.0.1:9001/mcp"
+
+  /// The small Copy chip the address and key rows share: copies `value`,
+  /// ticks for a moment, identifies itself by `id`.
+  private func copyChip(id: String, value: String, label: String) -> some View {
+    Button {
+      let pb = NSPasteboard.general
+      pb.clearContents()
+      pb.setString(value, forType: .string)
+      copiedMCP = id
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+        if copiedMCP == id { copiedMCP = nil }
+      }
+    } label: {
+      Image(systemName: copiedMCP == id ? "checkmark" : "doc.on.doc")
+        .foregroundStyle(copiedMCP == id ? Color.green : Color.secondary)
+        .frame(width: 18 * uiScale, height: 18 * uiScale)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+    .help(label)
   }
 
   // MARK: - Sub-Tab 7: CLI & Binary

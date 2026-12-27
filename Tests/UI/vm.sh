@@ -47,5 +47,5 @@ COPYFILE_DISABLE=1 tar -C "$ROOT" -cf - dist/Splash.app Tests/UI Tests/Fixtures 
 
 echo "--- [${SECONDS}s] prepare and run"
 # shellcheck disable=SC2016 # $HOME is the one inside the VM
-tart exec "$VM" bash -lc 'bash "$HOME/sc/Tests/UI/vm-guest.sh"'
+tart exec "$VM" bash -lc "UI_VM_SCRIPTS='${UI_VM_SCRIPTS:-}' bash \$HOME/sc/Tests/UI/vm-guest.sh"
 echo "--- [${SECONDS}s] done"

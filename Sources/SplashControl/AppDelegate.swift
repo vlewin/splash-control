@@ -24,6 +24,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private let navigation = DashboardNavigation()
   private var dashboardWindow: NSWindow?
+  /// The Ask panel's state for the life of the app: a tab switch never touches
+  /// it, so the question, its answer and the explanation under it survive the
+  /// tab you left.
+  private var askModel: AskPanelModel!
+  /// Points the window grew when the panel opened, so closing gives back what
+  /// opening actually took — on a small screen less than the panel width.
+  private var askAddedWidth: CGFloat = 0
   /// Last zoom step applied to the open window's size, so the config sink
   /// re-fits only when the step actually changed (and can scale the current
   /// height by the step ratio).
@@ -55,6 +62,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // macOS hands out a 32 pt icon, which the Dock would scale up.
     icon?.size = NSSize(width: 512, height: 512)
     NSApp.applicationIconImage = icon
+  }
+
+  /// Median decode speed of the model actually serving. Keyed on the live
+  /// model *and* the spawn settings, the same key StatsModel records under:
+  /// one model name can have several rows.
+  private func usualSpeed() -> Double? {
+    let model = stats.latest?.instance?.model ?? config.config.model
+    let row = modelStats.rows.first { $0.key == stats.conditions.withModel(model) }
+    return AskFeed.shared.usual(row: row)
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -96,7 +112,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     process.onBlocked = { [weak self] message in
       self?.showBlocked(message)
     }
+    process.onServerEnded = { requested in
+      AskFeed.shared.serverEnded(requested: requested, at: Date())
+    }
     bench = BenchmarkEngine(config: config, process: process, stats: stats, history: modelStats)
+
+    // The real switch behind an agent's `load_model`: the listener's thread
+    // hops here, saving the model restarts the server through the config
+    // sink's existing path, and the banner shows the phases.
+    AgentSwitchRunner.shared.setModel = { [weak self] model in self?.config.setModel(model) }
+    AgentSwitchRunner.shared.serving = { [weak self] in
+      MCPTools.statusSnapshot?.model ?? self?.config.config.model
+    }
+    // The user's own pick always wins: the runner ends without a restore the
+    // moment the configured model stops being the requested one.
+    AgentSwitchRunner.shared.configured = { [weak self] in self?.config.config.model }
+    // The memory check answers for the model the call names, from the latest
+    // poll's status and the configured budget — never the serving model's plan.
+    // The listener's thread runs it and waits for the answer, so the read of
+    // the main-actor state hops there, the way `switchAction` does below; a
+    // poll that never answers leaves no claim instead of hanging the listener.
+    MCPTools.memoryCheck = { [weak self] model in
+      let done = DispatchSemaphore(value: 0)
+      nonisolated(unsafe) var fits: Bool?
+      Task { @MainActor [weak self] in
+        guard let self else {
+          done.signal()
+          return
+        }
+        fits = MCPTools.memoryFits(
+          requested: model, status: self.stats.latest, maxMemory: self.config.config.maxMemory)
+        done.signal()
+      }
+      return done.wait(timeout: .now() + 5) == .success ? fits : nil
+    }
+    MCPTools.switchAction = { model in
+      Task { @MainActor in AgentSwitchRunner.shared.start(model: model) }
+    }
+
+    askModel = AskPanelModel(
+      answerQuestion: { question in
+        AskFeed.shared.answer(
+          question, usual: self.usualSpeed(), now: Date(), timeZone: .current)
+      },
+      startExplain: { [weak self] question, answer, report in
+        guard let self else { return {} }
+        // None of the four questions is about the network or a key, and the app
+        // does not always know either, so both stay unknown in the prompt.
+        let facts = AskFeed.shared.facts(
+          usual: self.usualSpeed(), openToNetwork: nil, hasPassword: nil,
+          now: Date(), timeZone: .current)
+        let system: String
+        do {
+          system = try AskPrompt.system(question: question, answer: answer, facts: facts)
+        } catch {
+          report(.failed(.noAnswer))
+          return {}
+        }
+        let client = self.client
+        let port = self.config.config.port
+        let apiKey = self.config.config.apiKey
+        return AskExplainer.start(
+          system: system,
+          user: AskPrompt.user(question: question),
+          complete: { body in
+            try await client.complete(
+              port: port, body: body, timeout: AskRequest.timeout, apiKey: apiKey)
+          },
+          tick: { [weak self] seconds in self?.askModel?.tick(seconds: seconds) },
+          report: report
+        )
+      }
+    )
 
     // The bench Adapter pick is a temporary server override (run-only). Once
     // a run leaves .running — finished, failed or cancelled — drop it and
@@ -146,6 +233,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // from the previous day.
         self.config.save()
         self.process.updateConfig(cfg)
+        // The listener follows the saved flag here, at the one funnel every
+        // config change passes through: on at launch when the flag is on,
+        // stopped when it goes off, without Settings ever being opened.
+        MCPController.shared.syncEnabled(config: cfg)
         // The pickers scan the app's own environment, which a GUI launch
         // inherits from launchd — not the `HF_*` lines configured here.
         self.applyHubCacheRoot(cfg)
@@ -306,6 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationWillTerminate(_ notification: Notification) {
     pollTask?.cancel()
+    askModel?.shutdown()
     // Server stopping happens earlier, in applicationShouldTerminate; only
     // the history flush remains.
     if ownsHistory {
@@ -322,6 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     pollTask?.cancel()
     terminating = true
+    askModel?.shutdown()
     // An update relaunch is a UI restart: keep the server and never ask. The
     // swap helper gives up after 30 s, so a pending dialog aborted the update.
     if case .readyToRestart = UpdateManager.shared.state { keepServerOnQuit = true }
@@ -491,8 +584,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lastHealthy = healthy
     lastReady = ready
     process.reconcile(healthy: healthy)
+    // The snapshot follows THIS poll: built from this request's status, nil
+    // when the server is unhealthy and no status came — never from a value
+    // the models kept from an earlier poll or before a stop.
+    MCPTools.statusSnapshot =
+      healthy
+      ? MCPTools.statusSnapshot(status: status, state: process.state)
+      : nil
+    // The facts for `load_model` follow THIS poll, the same trap the snapshot
+    // fixes: never a stored value from an earlier poll. The runner watches the
+    // same status for the new model coming up ready (or the 180 s timeout).
+    MCPTools.loadModelFacts = MCPTools.LoadModelFacts(
+      installed: MCPTools.modelListProvider(),
+      serves: status?.instance?.model,
+      activeRequests: status?.activeRequests?.count ?? 0,
+      switching: AgentSwitchRunner.shared.running,
+      fits: MCPTools.memoryFits(
+        requested: config.config.model, status: status, maxMemory: config.config.maxMemory))
+    AgentSwitchRunner.shared.observe(status: status)
     if dashboardWindow?.isVisible == true, navigation.selectedTab == 6 {
       await callers.refresh(port: port, splashVerified: status != nil)
+    }
+    let options = RunningOptions(args: process.launchedArgs ?? process.adoptedArgs)
+    if status == nil {
+      AskFeed.shared.poll(
+        status: nil, healthy: healthy, heat: heat.values(poll: poll), options: nil,
+        hasRequests: nil, at: poll)
     }
     guard healthy else {
       stats.setWebUIAvailable(false)
@@ -502,10 +619,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let power = await PowerMode.current()
       stats.ingest(
         status, powerMode: power,
-        options: RunningOptions(
-          args: process.launchedArgs
-            ?? process.adoptedArgs),
+        options: options,
         heat: heat.values(poll: poll) ?? HeatValues())
+      AskFeed.shared.poll(
+        status: status, healthy: healthy, heat: heat.values(poll: poll), options: options,
+        hasRequests: stats.hasActiveRequests, at: poll)
       // Auto-purge is opt-in: freeing the weights costs a reload on the next
       // request, so it only fires when macOS is actually short of RAM and the
       // engine is idle. Critical pressure acts at once; warning only after
@@ -529,7 +647,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastAutoPurge = now
         SplashLog.shared.log(
           "auto_purge pressure=\(status.memoryPressure ?? "unknown") sustained=\(sustained)s")
-        Task { _ = try? await client.releaseMemory(port: port) }
+        Task {
+          guard (try? await client.releaseMemory(port: port)) != nil else { return }
+          AskFeed.shared.cacheCleared(lowMemory: true, at: Date())
+        }
       }
     }
     // WebUI availability derives from our own --no-webui setting; the app
@@ -761,7 +882,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let view = DashboardView(
       stats: stats, process: process, config: config,
       modelStats: modelStats, bench: bench, coding: codingBench, navigation: navigation,
-      callers: callers)
+      callers: callers,
+      ask: askModel,
+      toggleAsk: { [weak self] in self?.toggleAskPanel() })
     let hosting = NSHostingController(rootView: view)
     let window = NSWindow(contentViewController: hosting)
     window.title = "Splash"
@@ -822,6 +945,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  /// Open or close the Ask panel, together with the window width that goes
+  /// with it. The only door: both the toolbar button and the panel's X come
+  /// through here, so the remembered `askAddedWidth` can never disagree with
+  /// the frame.
+  ///
+  /// Opening sets the wider frame *before* the model opens. The tab's
+  /// `minWidth` is a SwiftUI minimum, so an open panel would widen the window
+  /// on its own and the frame here would grow it a second time. Closing is the
+  /// mirror image: the model closes first so the minimum drops, and only then
+  /// may the frame shrink — hence the next main-queue turn. Neither is
+  /// animated; height and top edge stay, only width and the left edge move.
+  func toggleAskPanel() {
+    guard let window = dashboardWindow, !config.config.dashboardFullScreen,
+      let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+    else {
+      // Fill Screen owns the frame (issue #55): the panel fits beside the tab
+      // in the space the screen already gives, so nothing is added or taken.
+      askAddedWidth = 0
+      askModel.toggle()
+      return
+    }
+    let s = Double(config.config.dashboardScaleFactor)
+    let visibleWidth = Double(visible.width)
+    if askModel.isOpen {
+      let width = window.frame.width
+      let closed = CGFloat(
+        AskPanelLayout.closedWidth(current: Double(width), added: Double(askAddedWidth)))
+      askModel.toggle()
+      askAddedWidth = 0
+      SplashLog.shared.log("ask_panel close width=\(Int(width)) -> \(Int(closed))")
+      DispatchQueue.main.async {
+        var frame = window.frame
+        frame.size.width = closed
+        frame.origin.x = CGFloat(
+          AskPanelLayout.originX(
+            x: Double(frame.origin.x), width: Double(closed),
+            visibleMinX: Double(visible.minX), visibleMaxX: Double(visible.maxX)))
+        window.setFrame(frame, display: true)
+      }
+      return
+    }
+    let was = window.frame.width
+    let opened = CGFloat(
+      AskPanelLayout.openedWidth(current: Double(was), scale: s, visibleWidth: visibleWidth))
+    askAddedWidth = opened - was
+    var frame = window.frame
+    frame.size.width = opened
+    frame.origin.x = CGFloat(
+      AskPanelLayout.originX(
+        x: Double(frame.origin.x), width: Double(opened),
+        visibleMinX: Double(visible.minX), visibleMaxX: Double(visible.maxX)))
+    window.setFrame(frame, display: true)
+    SplashLog.shared.log("ask_panel open width=\(Int(was)) -> \(Int(opened))")
+    askModel.toggle()
+  }
+
   /// Apply a new zoom step to the open dashboard (Tray ▸ Zoom through the
   /// config sink). The step lives in the SwiftUI environment, so the content
   /// re-renders at the new text size on its own and reports a new height a
@@ -847,12 +1026,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let visible = (window.screen ?? NSScreen.main)?.visibleFrame
     else { return }
     if config.config.dashboardFullScreen {
+      askAddedWidth = 0
       SplashLog.shared.log("zoom s=\(s) fill -> \(Int(visible.width))x\(Int(visible.height))")
       window.setFrame(visible, display: true)
       window.displayIfNeeded()
       return
     }
-    let width = min(880 * s, visible.width - 16)
+    // The panel's share of the frame is the same clamped difference the open
+    // button used, so a zoom step while open keeps the pair consistent.
+    let visibleWidth = Double(visible.width)
+    let width = CGFloat(
+      AskPanelLayout.windowWidth(
+        open: askModel.isOpen, scale: Double(s), visibleWidth: visibleWidth))
+    askAddedWidth = CGFloat(
+      AskPanelLayout.windowWidth(open: true, scale: Double(s), visibleWidth: visibleWidth)
+        - AskPanelLayout.windowWidth(open: false, scale: Double(s), visibleWidth: visibleWidth))
     SplashLog.shared.log(
       "zoom s=\(s) -> width=\(Int(width)) (was \(Int(window.frame.width)))")
     var frame = window.frame
@@ -894,6 +1082,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 // resize itself catches that late clamp (and any later one) instead of
 // racing it.
 extension AppDelegate: NSWindowDelegate {
+  func windowWillClose(_ notification: Notification) {
+    guard notification.object as? NSWindow === dashboardWindow else { return }
+    // Only a request still in flight is dropped, and only the request: the
+    // question, its answer and a finished explanation stay on the model, so
+    // the next window shows the panel where it was.
+    if case .explaining = askModel.explain { askModel.stop() }
+  }
+
   func windowDidResize(_ notification: Notification) {
     guard let window = dashboardWindow, notification.object as? NSWindow === window,
       config.config.dashboardFullScreen, !window.inLiveResize,
@@ -910,6 +1106,103 @@ extension AppDelegate: NSWindowDelegate {
       "fill snap-back \(Int(window.frame.width))x\(Int(window.frame.height)) -> \(Int(visible.width))x\(Int(visible.height))"
     )
     window.setFrame(visible, display: true)
+  }
+}
+
+/// The app's real switch behind an agent's `load_model`: remembers what
+/// serves, saves the requested model (the config sink saves and restarts the
+/// server through the existing path), drives the banner, and honours Stop,
+/// Undo and the 180 s timeout. One at a time: `running` is the flag
+/// `loadModelFacts.switching` reads, and every end — done, failed, stopped,
+/// undone — clears it. Every seam is injected; a test records the order with
+/// recorders and never touches a server or the wall clock.
+@MainActor
+final class AgentSwitchRunner {
+  static let shared = AgentSwitchRunner()
+
+  /// The new model must be serving and ready within this window of the switch
+  /// starting, or the remembered model goes back.
+  static let timeout: TimeInterval = 180
+
+  // MARK: - Injected seams.
+
+  var banner: MCPBannerModel = .shared
+  var setModel: (String) -> Void = { _ in }
+  var serving: () -> String? = { MCPTools.statusSnapshot?.model }
+  /// The model the config holds now. The runner ends without a restore the
+  /// moment this stops being the requested model: a hand pick is the user's
+  /// choice and always wins over an agent's switch or its Undo.
+  var configured: () -> String? = { MCPTools.statusSnapshot?.model }
+  var now: () -> TimeInterval = { Date().timeIntervalSince1970 }
+
+  // MARK: - State.
+
+  /// True while an agent's switch runs; `loadModelFacts.switching` reads it,
+  /// so a second request is refused with "another switch is running".
+  private(set) var running = false
+  private var previous: String?
+  private var requested: String?
+  private var startedAt: TimeInterval = 0
+
+  /// The allowed path of `load_model`: remember what serves, show the banner,
+  /// then save the requested model — the config sink persists and restarts.
+  func start(model: String) {
+    guard !running else { return }
+    running = true
+    previous = serving()
+    requested = model
+    startedAt = now()
+    banner.begin(from: previous ?? "", to: model, agent: "An agent")
+    setModel(model)
+  }
+
+  /// Fed the status of the poll that just ran: success when the new model is
+  /// serving and ready, failure past the timeout (the remembered model goes
+  /// back), and the elapsed counter ticks here from the injected clock. A hand
+  /// pick mid-switch ends the wait without a restore: the user always wins.
+  func observe(status: StatusDTO?) {
+    guard running else { return }
+    if let configured = configured(), configured != requested {
+      running = false
+      banner.clear()
+      return
+    }
+    banner.tick()
+    if status?.instance?.model == requested, status?.ready == true {
+      running = false
+      banner.succeed()
+      return
+    }
+    guard now() - startedAt < Self.timeout else {
+      running = false
+      restore()
+      banner.fail()
+      return
+    }
+  }
+
+  /// Stop: end the wait, put the remembered model back, clear the banner.
+  func stop() {
+    guard running else { return }
+    running = false
+    restore()
+    banner.clear()
+  }
+
+  /// Undo (the ready banner): go back to the model that served before —
+  /// unless a hand pick replaced it since, which the user keeps.
+  func undo() {
+    guard !running else { return }
+    if let configured = configured(), let requested, configured != requested {
+      banner.clear()
+      return
+    }
+    restore()
+    banner.clear()
+  }
+
+  private func restore() {
+    if let previous { setModel(previous) }
   }
 }
 

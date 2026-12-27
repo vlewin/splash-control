@@ -1,4 +1,4 @@
-.PHONY: help quick build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check ui-test ui-fake-test ui-vm-test release-local
+.PHONY: help quick build app check test lint fmt verify scan scan-rules pre-pr run screenshot test-bench reload-ui snap-view ax-check ui-test ui-fake-test ui-vm-test ui-vm-switch release-local
 
 help: ## show targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -100,6 +100,9 @@ ui-fake-test: ## test the fake splash CLI and local HTTP status server
 
 ui-vm-test: app ## click through model switch, stop, start, crash and quit in a throwaway macOS VM (needs tart)
 	bash Tests/UI/vm.sh
+
+ui-vm-switch: app ## the switch flow and the Ask toolbar click in that VM: the gate for a card that changes the window, the toolbar or a dialog
+	UI_VM_SCRIPTS="switch-model ask-button" bash Tests/UI/vm.sh
 
 snap-view: ## offscreen render of one view case (SNAP=select-widths)
 	./dist/Splash.app/Contents/MacOS/SplashControl --snap $(SNAP) --out /tmp/snap-$(SNAP).png $(if $(DARK),--dark,)

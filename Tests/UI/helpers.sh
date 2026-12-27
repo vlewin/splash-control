@@ -11,6 +11,8 @@
 # ps -o ppid=), not its parent. Both pids are reported.
 
 SPLASH_CONFIG="${SPLASH_CONFIG:-$HOME/Library/Application Support/SplashControl/splash-control-config.json}"
+# Where the app writes its channels (SplashLog.logDirectory); used for failure evidence.
+SPLASH_LOG="${SPLASH_LOG_DIR:-$HOME/Library/Logs/SplashControl/splash-control.log}"
 
 APP=com.vlewin.splash-control   # bundle id: Resources/Info.plist CFBundleIdentifier
 # shellcheck disable=SC2034 # consumed by the flows that source this file
@@ -257,11 +259,34 @@ live_shows() { # <model id> — Live shows the id without its publisher; it lags
 # the AX press, so Peekaboo may press twice and stack a second alert. Cancel the
 # extras (topmost first) and confirm exactly one.
 # A VM grants no Apple Events, so real-click mode uses Peekaboo's dialog commands.
+# Reads one `peekaboo dialog list` answer on stdin. Prints the number of dialogs,
+# or exits 2 when the answer is not a reading at all. Separated from the call so
+# the recorded answers can be checked without a VM (dialog-count.sh).
+dialog_count_answer() {
+  local out code msg
+  out=$(cat)
+  if jq -e '.success == true' >/dev/null 2>&1 <<<"$out"; then
+    jq '[.data | select(.subrole == "AXDialog")] | length' <<<"$out"
+    return 0
+  fi
+  code=$(jq -r '.error.code // ""' <<<"$out")
+  msg=$(jq -r '.error.message // ""' <<<"$out")
+  # "No dialog matched" is the alert being gone: a reading of zero, not a fault.
+  if [ "$code" = "INTERACTION_FAILED" ] &&
+    [ "$msg" = "No dialog matched the selected target." ]; then
+    echo 0
+    return 0
+  fi
+  head -3 <<<"$out" >&2
+  return 2
+}
+
 dialog_count() {
   if [ "${UI_REAL_CLICKS:-0}" = 1 ]; then
     # `see` reads the main window, never the alert. This finds one dialog at most.
-    timeout "$STEP_TO" peekaboo dialog list --app "$APP" --json --no-remote 2>/dev/null |
-      jq '[select(.success and .data.subrole=="AXDialog")] | length'
+    local out
+    out=$(timeout "$STEP_TO" peekaboo dialog list --app "$APP" --json --no-remote 2>&1) || true
+    printf '%s' "$out" | dialog_count_answer
     return
   fi
   osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"$APP\") to count (windows whose subrole is \"AXDialog\")" 2>/dev/null
@@ -276,9 +301,38 @@ dialog_press() {
   timeout 15 osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"$APP\") to click button \"$1\" of (first window whose subrole is \"AXDialog\")" >/dev/null 2>&1
 }
 confirm_restart() {
-  local c n   # n: loop counter, or dialog count after cancelling one extra
-  for n in 1 2 3 4 5; do c=$(dialog_count); [ "${c:-0}" -ge 1 ] && break; sleep 1; done
-  [ "${c:-0}" -ge 1 ] || { fail "confirmation dialog never appeared"; return 1; }
+  local c n unread=0
+  # n: loop counter. An unreadable answer is retried, never read as zero.
+  for n in 1 2 3 4 5; do
+    c=$(dialog_count) || { unread=$((unread + 1)); c=""; sleep 1; continue; }
+    [ "${c:-0}" -ge 1 ] && break
+    sleep 1
+  done
+  if [ "$unread" -ge 5 ]; then
+    fail "dialogs could not be read"
+    return 1
+  fi
+  if [ "${c:-0}" -lt 1 ]; then
+    # Evidence for a failure here, before anything is thrown away: the tool's
+    # own version, what `dialog list` really answered, the app's windows and
+    # the tail of the app's log.
+    echo "  --- no dialog seen; evidence"
+    timeout 20 peekaboo --version 2>&1 | head -2 | sed 's/^/  peekaboo: /'
+    timeout "$STEP_TO" peekaboo dialog list --app "$APP" --json --no-remote 2>&1 |
+      tail -5 | sed 's/^/  dialog list: /'
+    local windows
+    windows=$(timeout "$STEP_TO" peekaboo see --app "$APP" --no-screenshot --json --no-remote 2>&1 |
+      jq -r 'if .success then (.data.windows[]? | "  window: \(.title // "?") \(.subrole // "")")
+             else "  window: see failed \(.error.code // .error.message // "?")" end' 2>/dev/null)
+    if [ -n "$windows" ]; then
+      echo "$windows"
+    else
+      echo "  window: none listed and no error text"
+    fi
+    tail -20 "$SPLASH_LOG" 2>/dev/null | sed 's/^/  log: /'
+    fail "confirmation dialog never appeared"
+    return 1
+  fi
   echo "  dialogs open: $c"
   while [ "$c" -gt 1 ]; do
     dialog_press Cancel; sleep 1; n=$(dialog_count)

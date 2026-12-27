@@ -3,26 +3,51 @@ import Testing
 
 @testable import SplashControl
 
-/// The hang these pin: `Process.waitUntilExit()` off the main thread can
-/// miss the child's termination and block forever (seen once for 8.5
-/// hours), so `ToolRunner` waits on the termination handler instead. A
-/// program that does not end within the limit throws `NoAnswer` — no
-/// answer is not a verdict; nil stays "cannot launch". Each test is one
-/// criterion of the plan; the children are `/bin/sh` one-liners
-/// and `/bin/cat`, never a model or the splash server.
+/// The marker of a stubborn child: unique per run, so a sweep only ever kills
+/// children this suite started.
+let stubbornMarker = "toolrunner-stubborn-\(UUID().uuidString)"
+
+/// The stubborn child: ignores SIGTERM and ends itself after 60 s whatever
+/// happens. The self-end is what covers the one kill no cleanup can catch —
+/// SIGKILL on the test process itself — so a killed run leaves the helper for
+/// at most a minute, never forever (three survived on this machine that way).
+let stubbornScript =
+  "trap '' TERM; i=0; while [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done # \(stubbornMarker)"
+
+/// The sweep: at the end of the process it kills anything of this suite still
+/// left, so a failed test cannot leave its helper behind. `timeout`'s SIGTERM
+/// and a SIGKILL skip `atexit`, so the watchdog covers those: a child of this
+/// process that ends itself after 65 s and then takes the helper with it. It
+/// stays in the run's process group, so a kill that reaches the run reaches
+/// the watchdog too, and it leaves nothing of its own.
+enum StubbornSweep {
+  static func install() {
+    atexit { _ = try? ToolRunner.run("/usr/bin/pkill", ["-9", "-f", stubbornMarker]) }
+    // The bracket keeps the watchdog's own command line from matching the
+    // pattern it carries, which is how a sweep would kill itself.
+    let pattern = stubbornMarker.split(separator: "-").joined(separator: "-")
+    let watchdog =
+      "sleep 65; /usr/bin/pkill -9 -f 'toolrunner-[s]tubborn-\(stubbornMarker.split(separator: "-").dropFirst().joined(separator: "-"))'"
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/bin/sh")
+    task.arguments = ["-c", watchdog]
+    try? task.run()
+  }
+}
+
 @Suite("ToolRunner")
 struct ToolRunnerTests {
-  /// 1. A child that ignores SIGTERM and never ends: the run throws
-  /// `NoAnswer` shortly after the 1 s limit (the caller does not wait for
-  /// the kill), and the process is gone within about 3 s (SIGKILL lands a
-  /// second after the SIGTERM).
+  /// 1. A child that ignores SIGTERM and never ends (it ends itself after
+  /// 60 s): the run throws `NoAnswer` shortly after the 1 s limit (the caller
+  /// does not wait for the kill), and the process is gone within about 3 s
+  /// (SIGKILL lands a second after the SIGTERM).
   @Test func timeoutThrowsNoAnswerAndKillsStubbornChild() throws {
-    let marker = "toolrunner-stubborn-\(UUID().uuidString)"
+    StubbornSweep.install()
+    let marker = stubbornMarker
     var noAnswer = false
     let start = Date()
     do {
-      _ = try ToolRunner.run(
-        "/bin/sh", ["-c", "trap '' TERM; while :; do sleep 0.1; done # \(marker)"], timeout: 1)
+      _ = try ToolRunner.run("/bin/sh", ["-c", stubbornScript], timeout: 1)
     } catch is ToolRunner.NoAnswer {
       noAnswer = true
     }

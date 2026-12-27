@@ -7,6 +7,9 @@ Local `splash/default` does the main work; never another local model id. Another
 exception: name it and the reason to the user first. Quota or outage never switches the provider
 silently.
 
+Developer agents: `delegate_task` with `providerInstanceId: pi_developer`, model `splash/default`,
+in every start. Without it the agent silently gets your own profile. Reviewers and the orchestrator: `pi`.
+
 ## Risky
 Server start, stop, restart, crash, quit and take-over, the model picker, saved settings.
 
@@ -23,6 +26,11 @@ Server start, stop, restart, crash, quit and take-over, the model picker, saved 
 | Bundle must change | `make app` |
 | Load a visible change | `make reload-ui`, the only restart an agent may do |
 | Before a pull request | `make scan`; risky changes also `make ui-vm-test`, run by the orchestrator |
+| A card that changes the window, the toolbar or a dialog | `make ui-vm-switch` before the card is done |
+
+The last row exists because the Ask panel's toolbar button broke the VM's dialog read for hours: the
+full VM test was only required before a pull request, so a card that changed the window shipped red.
+`make ui-vm-switch` runs the model switch flow alone (about a minute in the VM).
 
 Bare `swift build` or `swift test` fails: the Makefile sets the toolchain.
 
@@ -76,3 +84,5 @@ Every build compiles all files, so only one agent, the orchestrator included, ed
 - Read the end of a file before appending: tests inside a function broke `make verify`.
 - UI spikes use `make snap-view`, never a standalone app: one hung the shell.
 - A clicking agent gets one turn. After that, add or fix a Make target.
+- No `withUnsafeContinuation` in tests: a lost resume hangs the suite forever; `withCheckedContinuation` behind one lock traps a double resume instead.
+- Every full test run gets a timeout: a hang ends with a readable log instead of holding the run (release CI: `timeout-minutes`).

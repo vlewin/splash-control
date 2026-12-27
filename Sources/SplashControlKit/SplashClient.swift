@@ -25,7 +25,7 @@ public final class SplashClient {
     self.genSession = URLSession(configuration: gen)
   }
 
-  private func base(_ port: Int) -> String {
+  private static func base(_ port: Int) -> String {
     "http://127.0.0.1:\(port)"
   }
 
@@ -39,7 +39,7 @@ public final class SplashClient {
   /// `/status` carries `ready` in the payload, so polling `/ready` as well
   /// bought nothing and cost one round trip per tick.
   public func health(port: Int) async -> Bool {
-    guard let url = URL(string: base(port) + "/health") else { return false }
+    guard let url = URL(string: Self.base(port) + "/health") else { return false }
     do {
       let (_, response) = try await session.data(from: url)
       return (response as? HTTPURLResponse).map { Self.healthIsUp($0.statusCode) } ?? false
@@ -49,7 +49,7 @@ public final class SplashClient {
   }
 
   public func status(port: Int) async throws -> StatusDTO {
-    guard let url = URL(string: base(port) + "/status") else {
+    guard let url = URL(string: Self.base(port) + "/status") else {
       throw SplashError.notReachable
     }
     let (data, response) = try await session.data(from: url)
@@ -68,7 +68,7 @@ public final class SplashClient {
   /// Unwires model weights while preserving the KV prefix cache.
   /// Returns released status or throws SplashError.
   public func releaseMemory(port: Int) async throws -> MemoryReleaseResult {
-    guard let url = URL(string: base(port) + "/v1/memory/release") else {
+    guard let url = URL(string: Self.base(port) + "/v1/memory/release") else {
       throw SplashError.notReachable
     }
     var req = URLRequest(url: url)
@@ -159,20 +159,13 @@ public final class SplashClient {
   /// One non-streaming chat completion. `body` must already be JSON-encoded.
   /// Non-streaming is deliberate: the reply carries `timings`, which is
   /// everything the bench reports, so there is no need to parse SSE.
-  public func complete(port: Int, body: Data, timeout: TimeInterval = 180) async throws
-    -> Completion
-  {
-    guard let url = URL(string: base(port) + "/v1/chat/completions") else {
-      throw SplashError.notReachable
-    }
-    var req = URLRequest(url: url)
-    req.httpMethod = "POST"
-    req.httpBody = body
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    // Applied per request, overriding the session's 180 s default. Without this
-    // line `timeout` is dead and every long prompt dies at 180 s — which is
-    // what made 64K fail on 2 of 3 models while reporting a 17-minute limit.
-    req.timeoutInterval = timeout
+  /// `apiKey` is the server's own key: without it every request on a server
+  /// started with one is refused. It is only ever put in a header, never logged.
+  public func complete(
+    port: Int, body: Data, timeout: TimeInterval = 180, apiKey: String? = nil
+  ) async throws -> Completion {
+    guard let req = Self.completionRequest(port: port, body: body, timeout: timeout, apiKey: apiKey)
+    else { throw SplashError.notReachable }
     let (data, response) = try await genSession.data(for: req)
     let http = response as? HTTPURLResponse
     guard http?.statusCode == 200 else {
@@ -182,6 +175,27 @@ public final class SplashClient {
       throw SplashError.completionFailed(status: http?.statusCode ?? 0, message: msg)
     }
     return try JSONDecoder().decode(Completion.self, from: data)
+  }
+
+  /// The request without sending it, so the headers and the timeout are testable
+  /// without a server. A nil, blank or whitespace-only key means no key: an
+  /// empty `Authorization` header is a refusal, not an anonymous request.
+  static func completionRequest(
+    port: Int, body: Data, timeout: TimeInterval, apiKey: String?
+  ) -> URLRequest? {
+    guard let url = URL(string: Self.base(port) + "/v1/chat/completions") else { return nil }
+    var req = URLRequest(url: url)
+    req.httpMethod = "POST"
+    req.httpBody = body
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    // Applied per request, overriding the session's 180 s default. Without this
+    // line `timeout` is dead and every long prompt dies at 180 s — which is
+    // what made 64K fail on 2 of 3 models while reporting a 17-minute limit.
+    req.timeoutInterval = timeout
+    if let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+      req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+    }
+    return req
   }
 
   public enum SplashError: LocalizedError {

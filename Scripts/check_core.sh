@@ -2645,6 +2645,8 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/RecoveryLimit.swift \
   Sources/SplashControlKit/HeatReading.swift \
   Sources/SplashControlKit/HeatPoller.swift \
+  Sources/SplashControlKit/MCPRequest.swift \
+  Sources/SplashControlKit/AgentSwitch.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \
@@ -2684,6 +2686,8 @@ swiftc -Onone -o "$work/check" \
   Sources/SplashControl/SplashLog.swift \
   Sources/SplashControl/SplashProcess.swift \
   Sources/SplashControl/UpdateManager.swift \
+  Sources/SplashControl/MCPServer.swift \
+  Sources/SplashControl/MCPTools.swift \
   "$work/main.swift"
 
 "$work/check" "$@"

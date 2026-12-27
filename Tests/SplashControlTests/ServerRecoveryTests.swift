@@ -186,6 +186,36 @@ struct ServerRecoveryTests {
   }
 
   @MainActor
+  @Test("onServerEnded fires once per ended server and tells a stop from a crash")
+  func endedServerIsReportedOnce() async throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let (crashed, _) = try makeProcess(dir: dir)
+    var crashes: [Bool] = []
+    crashed.onServerEnded = { crashes.append($0) }
+    crashed.reconcile(healthy: true)
+    crashed.serverEnded(status: 9, reason: "signal")
+    crashed.reconcile(healthy: false)
+    #expect(crashes == [false])
+
+    let (stopped, _) = try makeProcess(dir: dir)
+    var stops: [Bool] = []
+    stopped.onServerEnded = { stops.append($0) }
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    child.arguments = ["30"]
+    try child.run()
+    stopped.setOwnedProcessForTesting(child)
+    stopped.reconcile(healthy: true)
+    stopped.stop()
+    child.waitUntilExit()
+    stopped.reconcile(healthy: false)
+    stopped.reconcile(healthy: false)
+    #expect(stops == [true])
+  }
+
+  @MainActor
   @Test("a stop asked for, one more healthy poll, then gone: no recovery")
   func stopAskedThenGoneNoRecovery() async throws {
     let dir = try makeTempDir()

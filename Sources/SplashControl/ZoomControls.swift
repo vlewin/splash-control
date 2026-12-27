@@ -138,6 +138,10 @@ extension CGFloat {
 /// and knob follow the step. Tap anywhere on it toggles.
 struct ZoomSwitch: View {
   @Binding var isOn: Bool
+  /// Accessibility identifier for the represented Toggle. It has to sit on
+  /// that Toggle: the representation replaces this view's element, so an
+  /// identifier the caller puts on the surrounding row never reaches it.
+  var identifier: String? = nil
   @Environment(\.uiScale) private var s
   @Environment(\.isEnabled) private var isEnabled
 
@@ -161,7 +165,13 @@ struct ZoomSwitch: View {
       // Hand the drawing-only capsule back its switch semantics: without this
       // VoiceOver has no element to focus and the keyboard has nothing to
       // activate, which the native `Toggle` this replaced provided for free.
-      .accessibilityRepresentation { Toggle("", isOn: $isOn) }
+      .accessibilityRepresentation {
+        if let identifier {
+          Toggle("", isOn: $isOn).accessibilityIdentifier(identifier)
+        } else {
+          Toggle("", isOn: $isOn)
+        }
+      }
       .opacity(isEnabled ? 1 : 0.4)
   }
 }

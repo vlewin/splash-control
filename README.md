@@ -222,6 +222,19 @@ an option:
   It keeps working across model switches; change or clear it in
   Settings → Advanced.
 
+### MCP endpoint for agents
+
+Splash Control listens for MCP (Model Context Protocol) requests on
+`http://127.0.0.1:9001/mcp`. The listener is loopback-only and **off by
+default**; turn it on with *Settings → App → “Let agents use Splash
+Control”*. Three tools are served: `status` (serving model, ready flag,
+state), `list_models` (the model ids installed on this machine) and
+`load_model` (ask the tray to switch to an installed model). A
+`load_model` the gate allows does not change anything by itself: the
+switch runs as its own step, the Live tab shows a banner while it runs,
+and the ready banner can undo it once, back to the model that served
+before.
+
 ---
 
 ## Contributing
