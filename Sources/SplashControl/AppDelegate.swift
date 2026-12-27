@@ -551,7 +551,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lastHealthy = healthy
     lastReady = ready
     process.reconcile(healthy: healthy)
-    refreshMCPSnapshot()
+    // The snapshot follows THIS poll: built from this request's status, nil
+    // when the server is unhealthy and no status came — never from a value
+    // the models kept from an earlier poll or before a stop.
+    MCPTools.statusSnapshot =
+      healthy
+      ? MCPTools.statusSnapshot(status: status, state: process.state)
+      : nil
     if dashboardWindow?.isVisible == true, navigation.selectedTab == 6 {
       await callers.refresh(port: port, splashVerified: status != nil)
     }
@@ -611,16 +617,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func restartPolling() {
     // The poll loop re-reads config each tick, so port/model changes apply
     // within 2 s without restarting the task.
-  }
-
-  /// Keeps the listener's `status` answer fresh from the app's own poll, so
-  /// the snapshot is current whether or not Settings was ever opened.
-  private func refreshMCPSnapshot() {
-    MCPTools.statusSnapshot = MCPTools.Snapshot(
-      model: stats.latest?.instance?.model,
-      ready: stats.latest?.ready,
-      state: MCPTools.stateString(process.state)
-    )
   }
 
   /// Mirror the configured Hugging Face cache into the app's own model scan.

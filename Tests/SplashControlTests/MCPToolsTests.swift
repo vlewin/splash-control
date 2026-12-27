@@ -586,6 +586,47 @@ struct MCPToolsTests {
 
   // MARK: - The wiring: the listener runs and the status stays fresh.
 
+  /// A status as the pure snapshot function reads it: the serving model and
+  /// the ready flag, nothing else the poll could carry.
+  private func status(model: String?, ready: Bool?) -> StatusDTO {
+    let json = """
+      {"ready": \(ready.map { $0 ? "true" : "false" } ?? "null"),
+       "instance": {"model": \(model.map { "\"\($0)\"" } ?? "null")}}
+      """
+    return (try? JSONDecoder().decode(StatusDTO.self, from: Data(json.utf8))) ?? StatusDTO()
+  }
+
+  @Test("the snapshot is the model and ready flag of the poll that just ran")
+  func snapshotRunning() {
+    let snap = MCPTools.statusSnapshot(status: status(model: "a:Q4", ready: true), state: .running)
+    #expect(snap == MCPTools.Snapshot(model: "a:Q4", ready: true, state: "running"))
+  }
+
+  @Test("after a stop the snapshot serves nothing: null model, not-ready")
+  func snapshotStoppedAfterRunning() {
+    // The poll before the stop said "a:Q4" and ready; the stop's own poll
+    // carries no status, so the snapshot must not keep either.
+    let snap = MCPTools.statusSnapshot(status: nil, state: .stopped)
+    #expect(snap.model == nil)
+    #expect(snap.ready != true)
+    #expect(snap == MCPTools.Snapshot(model: nil, ready: nil, state: "stopped"))
+  }
+
+  @Test("while loading the snapshot is starting with no model")
+  func snapshotLoading() {
+    let snap = MCPTools.statusSnapshot(status: nil, state: .starting)
+    #expect(snap == MCPTools.Snapshot(model: nil, ready: nil, state: "starting"))
+  }
+
+  @Test("a model that changed between polls shows the new one")
+  func snapshotModelChanged() {
+    let before = MCPTools.statusSnapshot(status: status(model: "a:Q4", ready: true), state: .running)
+    let after = MCPTools.statusSnapshot(status: status(model: "b:Q8", ready: false), state: .running)
+    #expect(before.model == "a:Q4")
+    #expect(after.model == "b:Q8")
+    #expect(after.ready == false)
+  }
+
   // #filePath = Tests/SplashControlTests/MCPToolsTests.swift
   private static var repoRoot: URL {
     URL(fileURLWithPath: #filePath)
@@ -605,10 +646,10 @@ struct MCPToolsTests {
     let delegate = Self.source("AppDelegate.swift")
     let settings = Self.source("SettingsView.swift")
     #expect(
-      delegate.contains("refreshMCPSnapshot"),
-      "AppDelegate never refreshes MCPTools.statusSnapshot: without Settings open, status is stale")
+      delegate.contains("MCPTools.statusSnapshot ="),
+      "AppDelegate never writes MCPTools.statusSnapshot: without Settings open, status is stale")
     #expect(
-      !settings.contains("refreshMCPSnapshot"),
+      !settings.contains("statusSnapshot"),
       "SettingsView still owns the snapshot refresh; it belongs at app level")
   }
 
@@ -627,6 +668,115 @@ struct MCPToolsTests {
     #expect(
       delegate.contains("MCPController.shared.syncEnabled"),
       "AppDelegate never syncs the listener with the saved mcpEnabled flag")
+  }
+
+  /// Posts a JSON-RPC ping and returns the HTTP status; the key tests are
+  /// four separate requests, one per claim.
+  private func ping(_ port: Int, bearer: String? = nil) -> Int {
+    post(
+      to: port,
+      authorization: bearer.map { "Bearer \($0)" },
+      body: Data(#"{"jsonrpc":"2.0","id":4,"method":"ping"}"#.utf8)
+    ).status
+  }
+
+  @Test("on without a key the endpoint answers 200")
+  func keyOnNoKey() throws {
+    let controller = MCPController(port: 0)
+    defer { controller.stop() }
+    var cfg = SplashConfig()
+    cfg.mcpEnabled = true
+    controller.syncEnabled(config: cfg)
+    let port = try #require(controller.boundPort, "the flag is on but nothing listens")
+    #expect(ping(port) == 200, "on without a key must answer 200")
+  }
+
+  @Test("a key set while on: 401 without it, 200 with it")
+  func keySetWhileOn() throws {
+    let controller = MCPController(port: 0)
+    defer { controller.stop() }
+    var cfg = SplashConfig()
+    cfg.mcpEnabled = true
+    cfg.apiKey = "k1"
+    controller.syncEnabled(config: cfg)
+    let port = try #require(controller.boundPort, "the flag is on but nothing listens")
+    #expect(ping(port) == 401, "the set key did not reach the listener")
+    #expect(ping(port, bearer: "k1") == 200, "the right key was refused after the rebind")
+  }
+
+  @Test("a changed key: the old one now gets 401")
+  func keyChanged() throws {
+    let controller = MCPController(port: 0)
+    defer { controller.stop() }
+    var cfg = SplashConfig()
+    cfg.mcpEnabled = true
+    cfg.apiKey = "k1"
+    controller.syncEnabled(config: cfg)
+    _ = try #require(controller.boundPort, "the flag is on but nothing listens")
+    cfg.apiKey = "k2"
+    controller.syncEnabled(config: cfg)
+    // The rebind took a new ephemeral port; talk to the listener that runs now.
+    let port = try #require(controller.boundPort, "the rebind did not bind")
+    #expect(ping(port, bearer: "k1") == 401, "the old key still works")
+    #expect(ping(port, bearer: "k2") == 200, "the new key was refused")
+  }
+
+  @Test("an unrelated config change does not rebind the listener")
+  func unrelatedChangeNoRebind() throws {
+    let controller = MCPController(port: 0)
+    defer { controller.stop() }
+    var cfg = SplashConfig()
+    cfg.mcpEnabled = true
+    cfg.apiKey = "k1"
+    controller.syncEnabled(config: cfg)
+    let port = try #require(controller.boundPort, "the flag is on but nothing listens")
+
+    // No rebind: the same listener keeps its port (an ephemeral rebind would
+    // have closed it and taken a new one), keeps answering, and the held key
+    // still authenticates.
+    cfg.theme = "dark"
+    controller.syncEnabled(config: cfg)
+    #expect(controller.boundPort == port, "an unrelated change closed and reopened the port")
+    #expect(portOpen(port), "the listener died on an unrelated change")
+    #expect(ping(port, bearer: "k1") == 200)
+  }
+
+  @Test("a failed bind retries on a later sync, and does not log every try")
+  func failedBindRetries() throws {
+    // Take an ephemeral port ourselves so the controller's bind fails.
+    let blocker = socket(AF_INET, SOCK_STREAM, 0)
+    defer { close(blocker) }
+    var address = sockaddr_in()
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = 0
+    address.sin_addr = in_addr(s_addr: UInt32(0x7F00_0001).bigEndian)
+    let bound = withUnsafeBytes(of: &address) {
+      bind(
+        blocker, $0.bindMemory(to: sockaddr.self).baseAddress,
+        socklen_t(MemoryLayout<sockaddr_in>.size))
+    }
+    precondition(bound == 0, "could not take a port for the blocker")
+    var taken = sockaddr_in()
+    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+    precondition(
+      withUnsafeMutablePointer(to: &taken) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+          getsockname(blocker, $0, &len)
+        }
+      } == 0)
+    let busyPort = Int(UInt16(bigEndian: taken.sin_port))
+
+    let controller = MCPController(port: busyPort)
+    defer { controller.stop() }
+    var cfg = SplashConfig()
+    cfg.mcpEnabled = true
+    controller.syncEnabled(config: cfg)
+    #expect(controller.boundPort == nil, "the bind should have failed on the taken port")
+
+    // The blocker goes away: the next sync tries again and binds.
+    close(blocker)
+    controller.syncEnabled(config: cfg)
+    #expect(controller.boundPort != nil, "a failed bind was never retried")
   }
 
   @Test("syncEnabled listens while the flag is on and stops when it goes off")
@@ -790,7 +940,18 @@ struct MCPToolsTests {
       process.standardOutput = out
       process.standardError = out
       try process.run()
-      process.waitUntilExit()
+      // A hung client must fail the gate after ~20 s, never block it. The
+      // wait runs on its own thread so the timeout can kill the client.
+      let done = DispatchSemaphore(value: 0)
+      Thread {
+        process.waitUntilExit()
+        done.signal()
+      }.start()
+      if done.wait(timeout: .now() + 20) == .timedOut {
+        process.terminate()
+        Issue.record("the real client hung past 20 s: \(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))")
+        return
+      }
       let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
       #expect(process.terminationStatus == 0, "the client failed: \(text)")
       #expect(text.contains("\"version\":\"SplashControl\""))

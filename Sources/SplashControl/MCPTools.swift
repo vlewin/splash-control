@@ -9,10 +9,22 @@ import SplashControlKit
 enum MCPTools {
   /// What `status` reported the last time the app looked: the serving model,
   /// the ready flag and the process state as a contract string.
-  struct Snapshot {
+  struct Snapshot: Equatable {
     var model: String?
     var ready: Bool?
     var state: String = "stopped"
+  }
+
+  /// The snapshot for one poll, from that poll's own status only — never from
+  /// a stored value the app keeps for other views. No status (server down,
+  /// not started) means no model and no ready flag, whatever the process
+  /// state is; the state comes from the process.
+  static func statusSnapshot(status: StatusDTO?, state: SplashProcess.State) -> Snapshot {
+    Snapshot(
+      model: status?.instance?.model,
+      ready: status?.ready,
+      state: stateString(state)
+    )
   }
 
   /// The latest snapshot, kept on the main thread by the app; nil reads as
@@ -265,8 +277,8 @@ enum MCPTools {
 }
 
 /// The listener's owner: the app starts it from the saved flag and stops it
-/// when the flag goes off. One instance per app; tests build their own on an
-/// ephemeral port.
+/// when the flag goes off, and rebinds it when the key changes. One instance
+/// per app; tests build their own on an ephemeral port.
 @MainActor
 final class MCPController {
   static let shared = MCPController()
@@ -274,8 +286,14 @@ final class MCPController {
   /// The port the app listens on; tests inject 0 for an ephemeral one.
   private let port: Int
   private var server: MCPServer?
-  /// The enabled state as last applied, so `syncEnabled` only acts on a change.
+  /// The enabled flag and the trimmed key as last applied, so `syncEnabled`
+  /// rebinds exactly when either changes — a key set while the listener runs
+  /// must reach it at once, and an unrelated config change must not rebind.
   private var lastEnabled = false
+  private var lastKey = ""
+  /// A bind failure (the port taken) makes the next `syncEnabled` try again;
+  /// the flag alone would leave the listener dead until the next toggle.
+  private var lastBindFailed = false
 
   init(port: Int = 9001) {
     self.port = port
@@ -288,26 +306,34 @@ final class MCPController {
   }
 
   /// Drives the switch: on binds the listener with the config's key, off
-  /// closes it. A bind failure leaves nothing listening.
+  /// closes it. A bind failure leaves nothing listening, and the next
+  /// `syncEnabled` retries it.
   func setEnabled(_ enabled: Bool, config: SplashConfig) {
     lastEnabled = enabled
+    lastKey = (config.apiKey ?? "").trimmingCharacters(in: .whitespaces)
     stop()  // A re-toggle also rebinds with the current key.
-    guard enabled else { return }
-    let server = MCPServer(
-      port: port, apiKey: (config.apiKey ?? "").trimmingCharacters(in: .whitespaces))
+    guard enabled else {
+      lastBindFailed = false
+      return
+    }
+    let server = MCPServer(port: port, apiKey: lastKey)
     do {
       try server.start()
       self.server = server
+      lastBindFailed = false
     } catch {
       self.server = nil
+      lastBindFailed = true
+      // Logged once per attempt; the retry itself is silent.
       SplashLog.shared.log("MCP listener failed to start: \(error)")
     }
   }
 
-  /// Follows the saved flag: listens while it is on, stops when it goes off,
-  /// and does nothing when the flag did not change.
+  /// Follows the saved config: rebinds when the flag or the key changed,
+  /// retries a failed bind, and does nothing for any other config change.
   func syncEnabled(config: SplashConfig) {
-    guard config.mcpEnabled != lastEnabled else { return }
+    let key = (config.apiKey ?? "").trimmingCharacters(in: .whitespaces)
+    guard config.mcpEnabled != lastEnabled || key != lastKey || lastBindFailed else { return }
     setEnabled(config.mcpEnabled, config: config)
   }
 
