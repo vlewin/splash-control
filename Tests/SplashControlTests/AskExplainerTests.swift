@@ -6,22 +6,40 @@ import Testing
 
 /// One-shot gate: the fake request waits on it, the virtual clock or the cancel
 /// opens it. Nothing polls, nothing sleeps for real.
+///
+/// The check ("already opened?") and the store (the continuation, the resume)
+/// must not be separable, or a lost resume hangs the test and a double resume
+/// corrupts memory. One lock holds both, because the cancel handler runs on the
+/// cancelling thread, not on the main actor: `@MainActor` on that closure is
+/// only a lossy conversion. `withCheckedContinuation` so a double resume traps
+/// instead of crashing.
 private final class Gate {
-  private var cont: UnsafeContinuation<Void, Never>?
+  private let lock = NSLock()
+  private var cont: CheckedContinuation<Void, Never>?
   private var opened = false
 
   func wait() async {
-    if opened { return }
-    await withUnsafeContinuation { (c: UnsafeContinuation<Void, Never>) in cont = c }
+    lock.lock()
+    if opened {
+      lock.unlock()
+      return
+    }
+    await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+      cont = c
+      lock.unlock()
+    }
   }
 
   /// Opens it once. A second call does nothing, so a request is never resumed
   /// twice.
   func open() {
-    if opened { return }
+    lock.lock()
+    guard !opened else { return lock.unlock() }
     opened = true
+    let cont = self.cont
+    self.cont = nil
+    lock.unlock()
     cont?.resume()
-    cont = nil
   }
 }
 
@@ -29,26 +47,26 @@ private final class Gate {
 /// panel's counter sleeps, the request waits on a gate instead of polling, and
 /// no wait is a real sleep. So the second at which a cancel lands is decided by
 /// the counter, not by the machine: the same run gives the same numbers.
+///
+/// Everything the cancel handler touches lives in `state`, behind one lock: the
+/// handler runs on the cancelling thread (`@MainActor` on it is only a lossy
+/// conversion), so the check and the store of "already cancelled / already
+/// ended / who waits" must be one step. `reports` and `ticks` stay on the main
+/// actor, where the panel writes them and the tests read them.
 final class FakeExplain {
-  /// Virtual seconds since the request started.
-  private(set) var clock = 0
-  /// The virtual second at which a running request saw its cancel.
-  private(set) var cancelAt = -1
-  /// How many requests the fake was asked to answer.
-  private(set) var requests = 0
-  /// How many of them observed a cancel.
-  private(set) var cancellations = 0
-  /// Every second the counter reported.
-  var ticks: [Int] = []
-  /// Every result the panel was given.
-  var reports: [AskExplain] = []
-  /// True once the request ended: an answer, an error or a cancel.
-  private(set) var ended = false
+  private final class State {
+    var clock = 0
+    var cancelAt = -1
+    var cancellations = 0
+    var cancelled = false
+    var ended = false
+    var gate: Gate?
+    var settle: CheckedContinuation<Void, Never>?
+  }
 
+  private let lock = NSLock()
+  private let state = State()
   private let base = Date(timeIntervalSince1970: 1_000_000)
-  private var gate: Gate?
-  private var cancelled = false
-  private var settle: UnsafeContinuation<Void, Never>?
 
   /// Virtual seconds the clock advances per counter sleep.
   var step = 1
@@ -62,11 +80,36 @@ final class FakeExplain {
   /// late reply the panel must ignore.
   var late = false
 
+  /// Virtual seconds since the request started.
+  var clock: Int { withLock { $0.clock } }
+  /// The virtual second at which a running request saw its cancel.
+  var cancelAt: Int { withLock { $0.cancelAt } }
+  /// How many requests the fake was asked to answer.
+  private(set) var requests = 0
+  /// How many of them observed a cancel.
+  var cancellations: Int { withLock { $0.cancellations } }
+  /// True once the request ended: an answer, an error or a cancel.
+  var ended: Bool { withLock { $0.ended } }
+  /// Every second the counter reported.
+  var ticks: [Int] = []
+  /// Every result the panel was given.
+  var reports: [AskExplain] = []
+
+  private func withLock<T>(_ body: (State) -> T) -> T {
+    lock.lock()
+    defer { lock.unlock() }
+    return body(state)
+  }
+
   /// One tick of the counter: advance the clock, then hand the scheduler a
   /// chance. Never a real sleep.
   func sleep() async {
-    clock += step
-    if let answerAt, clock >= answerAt { gate?.open() }
+    let gate = withLock { state in
+      state.clock += step
+      guard let answerAt, state.clock >= answerAt else { return Gate?.none }
+      return state.gate
+    }
+    gate?.open()
     await Task.yield()
   }
 
@@ -75,21 +118,32 @@ final class FakeExplain {
   func complete(_ body: Data) async throws -> SplashClient.Completion {
     requests += 1
     if let status {
-      requestOver()
+      withLock { $0.ended = true }
       throw SplashClient.SplashError.completionFailed(status: status, message: "fake server")
     }
     let gate = Gate()
-    self.gate = gate
+    withLock { $0.gate = gate }
     await withTaskCancellationHandler {
       await gate.wait()
     } onCancel: {
-      cancellations += 1
-      cancelAt = clock
-      cancelled = true
+      // The handler runs on the cancelling thread, and for a cancelled
+      // request its end *is* this moment: the count, the second, the end and
+      // the wake-up are one step under the one lock, and the gate opens after
+      // them so the parked request cannot run ahead of the cancel it sees.
+      let wake = withLock { state -> CheckedContinuation<Void, Never>? in
+        state.cancellations += 1
+        state.cancelAt = state.clock
+        state.cancelled = true
+        state.ended = true
+        let settle = state.settle
+        state.settle = nil
+        return settle
+      }
       gate.open()
+      wake?.resume()
     }
-    requestOver()
-    if cancelled {
+    withLock { $0.ended = true }
+    if withLock({ $0.cancelled }) {
       if late { return answer() }
       throw CancellationError()
     }
@@ -97,27 +151,32 @@ final class FakeExplain {
   }
 
   /// Waits for the request to be over: the report that ends it, or the cancel
-  /// that leaves no report at all.
+  /// that leaves no report at all. The check and the store of the waiter share
+  /// the one lock with both events, so the waiter cannot miss either one. A
+  /// plain end never wakes it: the report that follows is the event the test
+  /// reads, and waking before it would show an empty list.
   func settle() async {
-    if ended && (reports.isEmpty ? cancellations > 0 : true) { return }
-    await withUnsafeContinuation { (c: UnsafeContinuation<Void, Never>) in settle = c }
+    await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+      let already = withLock { state -> Bool in
+        if !reports.isEmpty || (state.ended && state.cancelled) { return true }
+        state.settle = c
+        return false
+      }
+      if already { c.resume() }
+    }
   }
 
-  /// A report the panel received, recorded so the test can wait for it.
+  /// A report the panel received, recorded so the test can wait for it. The
+  /// append and the wake-up are one step: a waiter resumed by anything else
+  /// would read the empty list.
   func report(_ result: AskExplain) {
-    reports.append(result)
-    done()
-  }
-
-  private func done() {
+    let settle = withLock { state -> CheckedContinuation<Void, Never>? in
+      reports.append(result)
+      let settle = state.settle
+      state.settle = nil
+      return settle
+    }
     settle?.resume()
-    settle = nil
-  }
-
-  private func requestOver() {
-    ended = true
-    // A cancelled request reports nothing, so its end is the last event.
-    if cancelled { done() }
   }
 
   private func answer() -> SplashClient.Completion {
@@ -141,9 +200,9 @@ private func makePanel(_ fake: FakeExplain, limit: Int = Int(AskRequest.timeout)
         system: "DATA",
         user: "Explain the answer.",
         limit: limit,
-        sleep: fake.sleep,
+        sleep: { try await fake.sleep() },
         now: fake.now,
-        complete: fake.complete,
+        complete: { try await fake.complete($0) },
         tick: { seconds in
           fake.ticks.append(seconds)
           panel?.tick(seconds: seconds)
