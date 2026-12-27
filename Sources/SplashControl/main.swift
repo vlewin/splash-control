@@ -13,6 +13,7 @@ if CommandLine.arguments.contains("--snap") {
     SnapView.register("ask-field") { AnyView(AskFieldSnap.view) }
     SnapView.register("ask-panel") { AnyView(AskPanelViewSnap.view) }
     SnapView.register("ask-panel-long") { AnyView(AskPanelViewSnap.long) }
+    SnapView.register("mcp-banner") { AnyView(MCPBannerSnap.view) }
     SnapView.run(CommandLine.arguments)
   }
 }

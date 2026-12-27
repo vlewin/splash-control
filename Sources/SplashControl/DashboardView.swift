@@ -262,6 +262,9 @@ struct DashboardView: View {
   let toggleAsk: () -> Void
   /// The scrub instant shared by every chart in the Live tab.
   @State private var hoverDate: Date?
+  /// The Live tab's model-switch banner state (MCPBanner.swift). A test drives
+  /// it until the real switch card arrives; buttons and clock follow there.
+  @State private var mcpBanner = MCPBannerModel()
   /// True for a beat after a clipboard write, so the buttons confirm.
   @State private var copiedWhat: String?
   @State private var confirmRestart = false
@@ -628,6 +631,14 @@ struct DashboardView: View {
   private var live: some View {
     ScrollView {
       VStack(spacing: 16) {
+        if let bannerState = mcpBanner.state {
+          MCPBannerView(
+            state: bannerState,
+            onStop: { mcpBanner.clear() },
+            onUndo: { mcpBanner.clear() },
+            onOpenLog: {}
+          )
+        }
         VStack(alignment: .leading, spacing: 10) {
           header
           actionBar
