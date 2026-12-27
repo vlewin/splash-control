@@ -34,11 +34,13 @@ struct MCPToolsTests {
     #expect(starting["state"] as? String == "starting")
   }
 
-  @Test("the tool list carries status and list_models, nothing else")
+  @Test("the tool list carries status, list_models and load_model, nothing else")
   func toolList() {
     let tools = MCPTools.toolsList()["tools"] as? [[String: Any]] ?? []
-    #expect(tools.count == 2)
-    #expect(tools.compactMap { $0["name"] as? String }.sorted() == ["list_models", "status"])
+    #expect(tools.count == 3)
+    #expect(
+      tools.compactMap { $0["name"] as? String }.sorted()
+        == ["list_models", "load_model", "status"])
     for tool in tools {
       #expect(tool["description"] as? String != nil)
       let schema = tool["inputSchema"] as? [String: Any]
@@ -46,30 +48,210 @@ struct MCPToolsTests {
     }
   }
 
+  /// The payload of one `tools/call` answer: the inner `result` dictionary.
+  private func callResult(_ name: String, _ args: [String: Any]) -> [String: Any] {
+    let body = try! JSONSerialization.data(withJSONObject: args["params"] ?? [:])
+    let call = MCPTools.call(name, arguments: body)
+    #expect(call["error"] == nil)
+    return (call["result"] as? [String: Any]) ?? [:]
+  }
+
   @Test("a call dispatches status and list_models; anything else is an error")
   func call() {
     MCPTools.statusSnapshot = MCPTools.Snapshot(model: "m", ready: true, state: "running")
     defer { MCPTools.statusSnapshot = nil }
-    let status = MCPTools.call("status", arguments: Data("{}".utf8))
-    #expect(status["error"] == nil)
-    #expect((status["result"] as? [String: Any])?["serving"] as? String == "m")
+    let status = callResult("status", [:])
+    let content = try? #require(status["content"] as? [[String: Any]])
+    #expect((content?.first?["text"] as? String)?.contains("m") == true)
+    #expect((status["structuredContent"] as? [String: Any])?["serving"] as? String == "m")
 
-    let models = MCPTools.call("list_models", arguments: nil)
-    #expect(models["error"] == nil)
-    #expect((models["result"] as? [String: Any])?["models"] as? [String] != nil)
+    let models = callResult("list_models", [:])
+    #expect(models["isError"] == nil)
+    #expect((models["structuredContent"] as? [String: Any])?["models"] as? [String] != nil)
 
     let unknown = MCPTools.call("delete_everything", arguments: nil)
     #expect(unknown["result"] == nil)
     #expect(((unknown["error"] as? [String: Any])?["code"] as? Int) == -32602)
   }
 
+  // MARK: - load_model: the refusals before anything changes.
+
+  /// Facts as the caller sees them: installed ids, what serves, traffic,
+  /// and whether another switch runs. The memory check is not wired here
+  /// yet, so `fits` stays nil, the check that could not run.
+  ///
+  /// "Changes nothing" is proved with the counted switch: `expectSwitches`
+  /// says how often the switch may fire — every refusal passes 0, the
+  /// allowed case 1 with the model id it was given. The branch reaches no
+  /// other writable seam — no `Config`, no `SplashProcess`, no `save()` —
+  /// but that is structural, not testable offscreen; the stronger proof (a
+  /// refused load leaves the server pid and the config file untouched)
+  /// belongs to the switch card's VM check.
+  private func loadModel(
+    _ args: [String: Any], expectSwitches: Int = 0
+  ) -> [String: Any] {
+    let facts = MCPTools.LoadModelFacts(
+      installed: (args["installed"] as? [String]) ?? [],
+      serves: args["serves"] as? String,
+      activeRequests: (args["traffic"] as? Int) ?? 0,
+      switching: (args["switching"] as? Bool) ?? false)
+    MCPTools.loadModelFacts = facts
+    let fits = MCPTools.loadModelFitsOverride
+    var switches: [String] = []
+    defer {
+      #expect(MCPTools.loadModelFacts == facts, "load_model changed the facts it was given")
+      #expect(MCPTools.loadModelFitsOverride == fits, "load_model changed the fits seam")
+      #expect(switches.count == expectSwitches, "the switch fired the wrong number of times")
+      if let model = args["model"] as? String, expectSwitches > 0 {
+        #expect(switches == [model], "the switch was not given the model id")
+      }
+      MCPTools.loadModelFacts = nil
+    }
+    var params: [String: Any] = [:]
+    if let model = args["model"] {
+      params["model"] = model
+    }
+    let body = try! JSONSerialization.data(withJSONObject: params)
+    let call = MCPTools.call("load_model", arguments: body, switchTo: { switches.append($0) })
+    #expect(call["error"] == nil)
+    return (call["result"] as? [String: Any]) ?? [:]
+  }
+
+  /// The tool answer as the JSON body under MCP's `content`.
+  private func text(_ result: [String: Any]) -> (String, [String: Any]?) {
+    let content = result["content"] as? [[String: Any]] ?? []
+    let json = (content.first?["text"] as? String) ?? ""
+    return (json, result["structuredContent"] as? [String: Any])
+  }
+
+  @Test("the tool list carries load_model with a model parameter")
+  func loadModelInToolList() throws {
+    let tools = MCPTools.toolsList()["tools"] as? [[String: Any]] ?? []
+    #expect(tools.count == 3)
+    let load = try #require(tools.first { $0["name"] as? String == "load_model" })
+    #expect(load["description"] as? String != nil)
+    let schema = try #require(load["inputSchema"] as? [String: Any])
+    #expect(schema["type"] as? String == "object")
+    let props = try #require(schema["properties"] as? [String: Any])
+    #expect((props["model"] as? [String: Any])?["type"] as? String == "string")
+  }
+
+  @Test("a model that is not installed is refused by name")
+  func loadModelNotInstalled() {
+    let result = loadModel([
+      "model": "nope:Q8",
+      "installed": ["ukisai/Swift-Qwen4:Q4_K_XL"],
+      "serves": "ukisai/Swift-Qwen4:Q4_K_XL",
+      "traffic": 0,
+    ])
+    let (json, payload) = text(result)
+    #expect(result["isError"] as? Bool == true)
+    #expect(payload?["status"] as? String == "refused")
+    #expect(payload?["requested"] as? String == "nope:Q8")
+    #expect(json.contains("nope:Q8"))
+    #expect(json.localizedCaseInsensitiveContains("installed") == true)
+  }
+
+  @Test("the model that already serves is a refusal, not a restart")
+  func loadModelAlreadyServing() {
+    let result = loadModel([
+      "model": "ukisai/Swift-Qwen4:Q4_K_XL",
+      "installed": ["ukisai/Swift-Qwen4:Q4_K_XL"],
+      "serves": "ukisai/Swift-Qwen4:Q4_K_XL",
+      "traffic": 0,
+    ])
+    let (json, payload) = text(result)
+    #expect(result["isError"] as? Bool == true)
+    #expect(payload?["status"] as? String == "refused")
+    #expect(json.localizedCaseInsensitiveContains("already serving") == true)
+  }
+
+  @Test("a model that does not fit is refused before anything changes")
+  func loadModelNoRoom() {
+    MCPTools.loadModelFitsOverride = false
+    defer { MCPTools.loadModelFitsOverride = nil }
+    let result = loadModel([
+      "model": "qwen3.8-flash:Q4",
+      "installed": ["qwen3.8-flash:Q4"],
+      "serves": "ukisai/Swift-Qwen4:Q4_K_XL",
+      "traffic": 0,
+    ])
+    let (json, payload) = text(result)
+    #expect(result["isError"] as? Bool == true)
+    #expect(payload?["status"] as? String == "refused")
+    #expect(json.localizedCaseInsensitiveContains("fit") == true)
+  }
+
+  @Test("a switch already running refuses the second one")
+  func loadModelSwitching() {
+    let result = loadModel([
+      "model": "qwen3.8-flash:Q4",
+      "installed": ["qwen3.8-flash:Q4"],
+      "serves": "ukisai/Swift-Qwen4:Q4_K_XL",
+      "traffic": 0,
+      "switching": true,
+    ])
+    let (json, payload) = text(result)
+    #expect(result["isError"] as? Bool == true)
+    #expect(payload?["status"] as? String == "refused")
+    #expect(json.localizedCaseInsensitiveContains("switch") == true)
+  }
+
+  @Test("live traffic refuses the load")
+  func loadModelBusy() {
+    let result = loadModel([
+      "model": "qwen3.8-flash:Q4",
+      "installed": ["qwen3.8-flash:Q4"],
+      "serves": "ukisai/Swift-Qwen4:Q4_K_XL",
+      "traffic": 2,
+    ])
+    let (json, payload) = text(result)
+    #expect(result["isError"] as? Bool == true)
+    #expect(payload?["status"] as? String == "refused")
+    #expect(json.localizedCaseInsensitiveContains("request") == true)
+  }
+
+  @Test("the allowed answer accepts the request, fires the switch once, and says nothing changed yet")
+  func loadModelAllowed() {
+    let result = loadModel(
+      [
+        "model": "qwen3.8-flash:Q4",
+        "installed": ["qwen3.8-flash:Q4"],
+        "serves": "ukisai/Swift-Qwen4:Q4_K_XL",
+        "traffic": 0,
+      ],
+      expectSwitches: 1)
+    let (json, payload) = text(result)
+    #expect(result["isError"] == nil)
+    #expect(payload?["status"] as? String == "accepted")
+    #expect(payload?["requested"] as? String == "qwen3.8-flash:Q4")
+    #expect(json.localizedCaseInsensitiveContains("nothing has changed") == true)
+  }
+
+  @Test("a call without a model name is refused, not guessed")
+  func loadModelWithoutName() {
+    MCPTools.loadModelFacts = nil
+    let body = Data("{}".utf8)
+    let call = MCPTools.call("load_model", arguments: body, switchTo: { _ in })
+    #expect(call["error"] == nil)
+    let result = (call["result"] as? [String: Any]) ?? [:]
+    let (json, payload) = text(result)
+    #expect(result["isError"] as? Bool == true)
+    #expect(payload?["status"] as? String == "refused")
+    #expect(json.localizedCaseInsensitiveContains("model") == true)
+
+    let noArgs = MCPTools.call("load_model", arguments: nil, switchTo: { _ in })
+    #expect(noArgs["error"] == nil)
+    let empty = text((noArgs["result"] as? [String: Any]) ?? [:])
+    #expect(empty.1?["status"] as? String == "refused")
+  }
+
   @Test("status without a snapshot answers nulls instead of failing")
   func statusWithoutProvider() {
     MCPTools.statusSnapshot = nil
-    let status = MCPTools.call("status", arguments: Data("{}".utf8))
-    #expect(status["error"] == nil)
-    #expect((status["result"] as? [String: Any])?["serving"] is NSNull)
-    #expect((status["result"] as? [String: Any])?["state"] as? String == "stopped")
+    let status = callResult("status", [:])
+    #expect((status["structuredContent"] as? [String: Any])?["serving"] is NSNull)
+    #expect((status["structuredContent"] as? [String: Any])?["state"] as? String == "stopped")
   }
 
   // MARK: - The switch.

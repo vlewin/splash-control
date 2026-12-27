@@ -131,7 +131,7 @@ struct MCPServerTests {
     }
   }
 
-  @Test("tools/list answers with the two tools the endpoint serves")
+  @Test("tools/list answers with the three tools the endpoint serves")
   func toolsList() throws {
     try withServer { port in
       let (status, _, body) = post(
@@ -140,8 +140,9 @@ struct MCPServerTests {
       #expect(status == 200)
       let result = jsonBody(body)["result"] as? [String: Any] ?? [:]
       let tools = result["tools"] as? [[String: Any]] ?? []
-      #expect(tools.count == 2)
-      #expect(tools.compactMap { $0["name"] as? String }.sorted() == ["list_models", "status"])
+      #expect(tools.count == 3)
+      #expect(tools.compactMap { $0["name"] as? String }.sorted()
+        == ["list_models", "load_model", "status"])
     }
   }
 
@@ -153,6 +154,74 @@ struct MCPServerTests {
       #expect(status == 200)
       let result = jsonBody(body)["result"] as? [String: Any] ?? [:]
       #expect(result.isEmpty)
+    }
+  }
+
+  // MARK: - The three shapes of a tools/call answer, on the full HTTP reply.
+
+  /// Facts as they make `qwen3.8-flash:Q4` installable, serving and idle, so
+  /// a success and a refusal differ only in the requested id.
+  private func installSeam() {
+    MCPTools.loadModelFacts = MCPTools.LoadModelFacts(
+      installed: ["qwen3.8-flash:Q4"], serves: "ukisai/Swift-Qwen4:Q4_K_XL")
+  }
+
+  private func callTool(_ port: Int, _ name: String, _ model: String? = nil) -> (Int, [String: Any])
+  {
+    var params: [String: Any] = ["name": name, "arguments": NSNull()]
+    if let model {
+      params["arguments"] = ["model": model]
+    }
+    let body = try! JSONSerialization.data(
+      withJSONObject: ["jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": params])
+    let (status, _, reply) = post(to: port, body: body)
+    return (status, jsonBody(reply))
+  }
+
+  @Test("a successful tools/call carries content and structuredContent")
+  func callSuccess() throws {
+    installSeam()
+    defer { MCPTools.loadModelFacts = nil }
+    try withServer { port in
+      let (status, json) = callTool(port, "status")
+      #expect(status == 200)
+      #expect(json["error"] == nil)
+      let result = try #require(json["result"] as? [String: Any])
+      let content = result["content"] as? [[String: Any]]
+      #expect((content?.first?["text"] as? String)?.contains("state") == true)
+      let structured = try #require(result["structuredContent"] as? [String: Any])
+      #expect(structured["state"] as? String == "stopped")
+      #expect(structured["serving"] is NSNull)
+    }
+  }
+
+  @Test("a refused tools/call answers with a result carrying isError true")
+  func callRefusal() throws {
+    installSeam()
+    defer { MCPTools.loadModelFacts = nil }
+    try withServer { port in
+      let (status, json) = callTool(port, "load_model", "nope:Q8")
+      #expect(status == 200)
+      #expect(json["error"] == nil)
+      let result = try #require(json["result"] as? [String: Any])
+      #expect(result["isError"] as? Bool == true)
+      let content = try #require(result["content"] as? [[String: Any]])
+      #expect((content.first?["text"] as? String)?.contains("nope:Q8") == true)
+      let structured = try #require(result["structuredContent"] as? [String: Any])
+      #expect(structured["status"] as? String == "refused")
+      #expect(structured["requested"] as? String == "nope:Q8")
+    }
+  }
+
+  @Test("an unknown tool is a JSON-RPC error -32602, not a result")
+  func callUnknownTool() throws {
+    try withServer { port in
+      let (status, json) = callTool(port, "delete_everything")
+      #expect(status == 200)
+      let error = try #require(json["error"] as? [String: Any])
+      #expect(error["code"] as? Int == -32602)
+      #expect((error["message"] as? String)?.contains("delete_everything") == true)
+      #expect(json["result"] == nil)
     }
   }
 
@@ -293,7 +362,7 @@ struct MCPServerTests {
       let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
       #expect(process.terminationStatus == 0, "the client failed: \(text)")
       #expect(text.contains("\"version\":\"SplashControl\""))
-      #expect(text.contains("\"tools\":2"))
+      #expect(text.contains("\"tools\":3"))
     }
   }
 }

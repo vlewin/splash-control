@@ -224,6 +224,16 @@ final class MCPServer {
     case .allowed(let toolName, let arguments):
       let result = toolResult(
         method: methodOf(request.body), toolName: toolName, arguments: arguments)
+      // `tools/call` answers the whole JSON-RPC envelope: MCPTools.call
+      // wraps its own `result`, and an unknown tool is an `error`, never a
+      // result. The other methods answer a bare result.
+      if methodOf(request.body) == "tools/call" {
+        if let error = result["error"] {
+          return (200, jsonRPC(id: requestId(request.body), error: error as? [String: Any]))
+        }
+        let payload = result["result"] as? [String: Any] ?? [:]
+        return (200, jsonRPC(id: requestId(request.body), result: payload))
+      }
       return (200, jsonRPC(id: requestId(request.body), result: result))
     }
   }
@@ -242,6 +252,7 @@ final class MCPServer {
     case "tools/list":
       return MCPTools.toolsList()
     case "tools/call":
+      // The whole JSON-RPC envelope: the caller unwraps `result` / `error`.
       return MCPTools.call(toolName ?? "", arguments: arguments)
     default:
       return [:]

@@ -19,7 +19,29 @@ enum MCPTools {
   /// "nothing heard from the server yet".
   static var statusSnapshot: Snapshot?
 
-  /// The status answer; overridable in tests. No snapshot means nulls, never
+  /// The state the app's own switch logic feeds `load_model`; the wiring
+  /// lands with the switch itself (the next card). `fits` stays nil until
+  /// the memory check exists — "the check could not run" is not a refusal.
+  struct LoadModelFacts: Equatable {
+    var installed: [String] = []
+    var serves: String?
+    var activeRequests: Int = 0
+    var switching: Bool = false
+  }
+
+  /// The latest facts, kept on the main thread by the app; nil reads as
+  /// "nothing installed, nothing serving, nothing running".
+  static var loadModelFacts: LoadModelFacts?
+
+  /// The installed ids the `list_models` and `load_model` answers read; a
+  /// seam tests override so a refusal can be proved against a known list.
+  static var modelListProvider: () -> [String] = { ModelCatalog.installed() }
+
+  /// The memory check's answer, nil while it does not exist yet; overridable
+  /// in tests.
+  static var loadModelFitsOverride: Bool?
+
+  /// The `status` answer; overridable in tests. No snapshot means nulls, never
   /// a failure.
   static var statusProvider: () -> [String: Any]? = {
     guard let s = statusSnapshot else {
@@ -53,21 +75,153 @@ enum MCPTools {
           "description": "The model ids installed on this machine.",
           "inputSchema": emptySchema,
         ],
+        [
+          "name": "load_model",
+          "description":
+            "Ask the tray to switch the server to an installed model. Answers whether the switch may start; it never changes anything itself.",
+          "inputSchema": [
+            "type": "object",
+            "properties": [
+              "model": [
+                "type": "string",
+                "description": "The model id to serve, as list_models reports it.",
+              ]
+            ],
+            "required": ["model"],
+          ],
+        ],
       ]
     ]
   }
 
-  /// One `tools/call`. A known tool answers with its result; anything else is
-  /// the JSON-RPC "invalid params" error the listener wraps.
-  static func call(_ toolName: String, arguments: Data?) -> [String: Any] {
+  /// One `tools/call`. A known tool answers with its `result`; anything else
+  /// is the JSON-RPC "invalid params" error the listener wraps.
+  static func call(
+    _ toolName: String, arguments: Data?, switchTo: (String) -> Void = { _ in }
+  ) -> [String: Any] {
     switch toolName {
     case "status":
-      return ["result": statusProvider() ?? [:]]
+      // In spec 2025-11-25 a tools/call result carries the `content` array
+      // at the top; the JSON object goes into `structuredContent`.
+      let payload = statusProvider() ?? [:]
+      return [
+        "result": [
+          "content": textContent("status", payload),
+          "structuredContent": payload,
+        ]
+      ]
     case "list_models":
-      return ["result": ["models": ModelCatalog.installed()]]
+      let payload = ["models": modelListProvider()]
+      return [
+        "result": [
+          "content": textContent("list_models", payload),
+          "structuredContent": payload,
+        ]
+      ]
+    case "load_model":
+      return loadModelResult(arguments: arguments, switchTo: switchTo)
     default:
       return ["error": ["code": -32602, "message": "Unknown tool: \(toolName)"]]
     }
+  }
+
+  /// One `content` entry: the payload as readable text a person can read.
+  private static func textResult(_ title: String, _ payload: [String: Any]) -> [String: Any] {
+    let json =
+      (try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]))
+      .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    return ["type": "text", "text": "\(title):\n\(json)"]
+  }
+
+  /// A `content` array with the one text entry `textResult` builds.
+  private static func textContent(_ title: String, _ payload: [String: Any]) -> [[String: Any]] {
+    [textResult(title, payload)]
+  }
+
+  /// The `load_model` answer. The switch is the injected `switchTo`, called
+  /// exactly once with the model id only on the allowed path; this itself
+  /// never restarts, downloads, deletes or writes anything. A refusal is a
+  /// tool failure: the result carries `isError: true` with the reason.
+  static func loadModelResult(
+    arguments: Data?, switchTo: (String) -> Void = { _ in }
+  ) -> [String: Any] {
+    struct Answer: Encodable {
+      let status: String
+      let requested: String?
+      let reason: String
+    }
+    let requested =
+      (try? JSONSerialization.jsonObject(with: arguments ?? Data()))
+      as? [String:
+      Any]
+    let answer: Answer
+    var isError = false
+    if let model = requested?["model"] as? String, !model.isEmpty {
+      let facts = loadModelFacts ?? LoadModelFacts()
+      switch AgentSwitch.decide(
+        requested: model, installed: facts.installed, serves: facts.serves,
+        fits: loadModelFitsOverride, activeRequests: facts.activeRequests,
+        switching: facts
+          .switching
+      ) {
+      case .notInstalled:
+        answer = Answer(
+          status: "refused", requested: model,
+          reason:
+            "\(model) is not installed on this machine. List what is with the list_models tool."
+        )
+        isError = true
+      case .alreadyLoaded:
+        answer = Answer(
+          status: "refused", requested: model,
+          reason: "\(model) is already serving. Nothing to switch to."
+        )
+        isError = true
+      case .noRoom:
+        answer = Answer(
+          status: "refused", requested: model,
+          reason: "\(model) does not fit in memory right now. Free memory or pick a smaller model."
+        )
+        isError = true
+      case .switching:
+        answer = Answer(
+          status: "refused", requested: model,
+          reason: "A model switch is already running. Wait for it to finish before asking again."
+        )
+        isError = true
+      case .busy:
+        answer = Answer(
+          status: "refused", requested: model,
+          reason: "\(facts.activeRequests) requests are still running. Wait for them to finish."
+        )
+        isError = true
+      case .allowed:
+        switchTo(model)
+        answer = Answer(
+          status: "accepted", requested: model,
+          reason:
+            "The request is accepted. Nothing has changed yet: the switch itself runs as its own step."
+        )
+      }
+    } else {
+      answer = Answer(
+        status: "refused", requested: nil,
+        reason: "No model was named. Pass the model id under the key \"model\"."
+      )
+      isError = true
+    }
+    var result: [String: Any] = [
+      "content": textContent("load_model", ["status": answer.status, "reason": answer.reason])
+    ]
+    if isError {
+      result["isError"] = true
+    }
+    let payload =
+      (try? JSONEncoder().encode(answer)).flatMap {
+        (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any]
+      } ?? [:]
+    result["structuredContent"] = payload
+    return ["result": result]
   }
 }
 

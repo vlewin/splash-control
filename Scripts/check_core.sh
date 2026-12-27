@@ -2646,6 +2646,7 @@ swiftc -Onone -module-name SplashControlKit -wmo \
   Sources/SplashControlKit/HeatReading.swift \
   Sources/SplashControlKit/HeatPoller.swift \
   Sources/SplashControlKit/MCPRequest.swift \
+  Sources/SplashControlKit/AgentSwitch.swift \
   -o "$work/kit.o"
 
 swiftc -Onone -o "$work/check" \
