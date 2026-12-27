@@ -129,10 +129,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     AgentSwitchRunner.shared.configured = { [weak self] in self?.config.config.model }
     // The memory check answers for the model the call names, from the latest
     // poll's status and the configured budget — never the serving model's plan.
+    // The listener's thread runs it and waits for the answer, so the read of
+    // the main-actor state hops there, the way `switchAction` does below; a
+    // poll that never answers leaves no claim instead of hanging the listener.
     MCPTools.memoryCheck = { [weak self] model in
-      guard let self else { return nil }
-      return MCPTools.memoryFits(
-        requested: model, status: self.stats.latest, maxMemory: self.config.config.maxMemory)
+      let done = DispatchSemaphore(value: 0)
+      nonisolated(unsafe) var fits: Bool?
+      Task { @MainActor [weak self] in
+        guard let self else {
+          done.signal()
+          return
+        }
+        fits = MCPTools.memoryFits(
+          requested: model, status: self.stats.latest, maxMemory: self.config.config.maxMemory)
+        done.signal()
+      }
+      return done.wait(timeout: .now() + 5) == .success ? fits : nil
     }
     MCPTools.switchAction = { model in
       Task { @MainActor in AgentSwitchRunner.shared.start(model: model) }

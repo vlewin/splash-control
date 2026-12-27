@@ -95,8 +95,11 @@ enum MCPTools {
   }
 
   /// The app's per-request memory check, installed at launch: the fit answer
-  /// for the model THIS call names, from the latest poll's status. When nil
-  /// the poll-time `fits` in the facts stands in.
+  /// for the model THIS call names, from the latest poll's status. The listener's
+  /// thread runs it, so the installed closure hops to the main actor inside.
+  /// nil means the check could not run, and no claim stands in for it — the
+  /// poll-time `fits` answers for the configured model, never for a request
+  /// that names another one.
   static var memoryCheck: ((String) -> Bool?)?
 
   /// The app's real switch, installed at launch; the listener's thread reads
@@ -275,9 +278,11 @@ enum MCPTools {
     var isError = false
     if let model = requested?["model"] as? String, !model.isEmpty {
       let facts = loadModelFacts ?? LoadModelFacts()
-      // The check answers for the model THIS call names, never for whatever
-      // the last poll happened to compute the facts against.
-      let fits = memoryCheck?(model) ?? facts.fits
+      // The check answers for the model THIS call names, or not at all: the
+      // poll-time `fits` was computed against the configured model and is no
+      // claim about this request. The listener's thread waits for it on the
+      // main actor, which owns the status and the budget it reads.
+      let fits = memoryCheck?(model)
       // An agent never starts a stopped server: with nothing serving there is
       // no switch to make, and the config sink would not restart anything
       // anyway — the request is refused and nothing is saved.

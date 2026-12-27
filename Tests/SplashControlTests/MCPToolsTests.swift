@@ -90,7 +90,7 @@ struct MCPToolsTests {
   /// refused load leaves the server pid and the config file untouched)
   /// belongs to the switch card's VM check.
   private func loadModel(
-    _ args: [String: Any], expectSwitches: Int = 0
+    _ args: [String: Any], expectSwitches: Int = 0, memoryCheck: ((String) -> Bool?)? = nil
   ) -> [String: Any] {
     let facts = MCPTools.LoadModelFacts(
       installed: (args["installed"] as? [String]) ?? [],
@@ -99,8 +99,11 @@ struct MCPToolsTests {
       switching: (args["switching"] as? Bool) ?? false,
       fits: args["fits"] as? Bool)
     MCPTools.loadModelFacts = facts
+    let savedCheck = MCPTools.memoryCheck
+    MCPTools.memoryCheck = memoryCheck
     var switches: [String] = []
     defer {
+      MCPTools.memoryCheck = savedCheck
       #expect(MCPTools.loadModelFacts == facts, "load_model changed the facts it was given")
       #expect(switches.count == expectSwitches, "the switch fired the wrong number of times")
       if let model = args["model"] as? String, expectSwitches > 0 {
@@ -169,17 +172,55 @@ struct MCPToolsTests {
 
   @Test("a model that does not fit is refused before anything changes")
   func loadModelNoRoom() {
-    let result = loadModel([
-      "model": "qwen3.8-flash:Q4",
-      "installed": ["qwen3.8-flash:Q4"],
-      "serves": "ukisai/Swift-Qwen4:Q4_K_XL",
-      "traffic": 0,
-      "fits": false,
-    ])
+    let result = loadModel(
+      [
+        "model": "qwen3.8-flash:Q4",
+        "installed": ["qwen3.8-flash:Q4"],
+        "serves": "ukisai/Swift-Qwen4:Q4_K_XL",
+        "traffic": 0,
+      ],
+      memoryCheck: { _ in false })
     let (json, payload) = text(result)
     #expect(result["isError"] as? Bool == true)
     #expect(payload?["status"] as? String == "refused")
     #expect(json.localizedCaseInsensitiveContains("fit") == true)
+  }
+
+  @Test("a request with no memory check makes no claim, it is not refused on the poll's fits")
+  func loadModelNoMemoryClaim() {
+    // The poll computed `fits` against the CONFIGURED model, which this
+    // request does not name: its "too big" must not refuse this one.
+    let result = loadModel(
+      [
+        "model": "ukisai/Swift-Qwen4:Q4_K_XL",
+        "installed": ["ukisai/Swift-Qwen4:Q4_K_XL", "small:Q4"],
+        "serves": "small:Q4",
+        "traffic": 0,
+        "fits": false,
+      ],
+      expectSwitches: 1)
+    let (json, payload) = text(result)
+    #expect(result["isError"] == nil)
+    #expect(
+      payload?["status"] as? String == "accepted", Comment(rawValue: json))
+  }
+
+  @Test("a check that cannot run makes no claim: nil is not a refusal")
+  func loadModelNoCheckIsNoRefusal() {
+    // The floor of the requested model is unknown and the budget unreadable:
+    // the check ran and answered nil, so the load is allowed, not refused.
+    let result = loadModel(
+      [
+        "model": "dense-27b",
+        "installed": ["dense-27b", "small:Q4"],
+        "serves": "small:Q4",
+        "traffic": 0,
+      ],
+      expectSwitches: 1, memoryCheck: { _ in nil })
+    let (json, payload) = text(result)
+    #expect(result["isError"] == nil)
+    #expect(
+      payload?["status"] as? String == "accepted", Comment(rawValue: json))
   }
 
   @Test("a switch already running refuses the second one")
@@ -757,8 +798,28 @@ struct MCPToolsTests {
       "the runner never watches the poll's status for the new model coming up")
   }
 
+  @Test("the memory check hops to the main actor, the listener's thread only waits")
+  func memoryCheckHopsToMainActor() {
+    let delegate = Self.source("AppDelegate.swift")
+    // The closure the listener's thread runs, from its first line to the next
+    // seam installed after it.
+    guard let start = delegate.range(of: "MCPTools.memoryCheck ="),
+      let end = delegate.range(of: "MCPTools.switchAction =", range: start.upperBound..<delegate.endIndex)
+    else {
+      Issue.record("AppDelegate never installs MCPTools.memoryCheck")
+      return
+    }
+    #expect(
+      delegate[start.lowerBound..<end.lowerBound].contains("Task { @MainActor"),
+      "the memory check reads @MainActor state (stats.latest) on the listener's thread")
+  }
+
   @Test("the memory check answers from the server's plan against the configured budget")
   func memoryFitsCheck() {
+    let savedFloor = MCPTools.modelFloorProvider
+    defer { MCPTools.modelFloorProvider = savedFloor }
+    // No preset for "x": the measured plan is the only floor this check has.
+    MCPTools.modelFloorProvider = { _ in nil }
     let json = """
       {"instance": {"model": "x"},
        "memory_plan": {"device": {"physical_memory_bytes": 68719476736},
@@ -797,9 +858,14 @@ struct MCPToolsTests {
     // No estimate for the requested model: nil, never a claim.
     #expect(
       MCPTools.memoryFits(requested: "dense-27b", status: status, maxMemory: "36G") == nil)
-    // "48.5G" is 48.5 GiB, not the digits glued together (485).
+    // "48.5G" is 48.5 GiB, not the digits glued together (485). A 100 GiB
+    // floor sits between the two readings, so the outcome flips only when the
+    // parser really read 48.5: the glued reading (485 GiB) would allow it.
+    MCPTools.modelFloorProvider = { model in
+      model.lowercased().contains("qwen4") ? 100 : nil
+    }
     #expect(
-      MCPTools.memoryFits(requested: "swift-qwen4", status: status, maxMemory: "48.5G") == true)
+      MCPTools.memoryFits(requested: "swift-qwen4", status: status, maxMemory: "48.5G") == false)
     #expect(
       MCPTools.memoryFits(requested: "swift-qwen4", status: status, maxMemory: "gibberish") == nil)
   }
