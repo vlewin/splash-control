@@ -39,7 +39,8 @@ orchestrator does itself.
 - **Wake you every five minutes while there is work** (a schedule of your agent program). At each check:
   1. Run `stuck`, read the agent's last steps, ask "closer to the goal than last time?" No: steer once with a concrete
      next step. Still no at the next check, or over 45 minutes: stop it, keep its commit and proof, hand out only the rest.
-  2. A task is ready and a place is free: start it now. No place: leave the schedule on.
+  2. A task from the "Do" list is ready and a place is free: start it now. The list has at most 5 items, in order;
+     finish and install before you begin the next. New finds go to "Later"; only the owner or the advisor moves them up. No place: leave the schedule on.
 
   Switch it off only when no agent runs **and** every open task is finished or waits for a decision of the owner or
   the advisor. Then send the advisor that list first. Waiting for a place is no reason to switch it off.
@@ -60,6 +61,8 @@ If one is missing, say so. Do not improvise.
 - Size: one concern, about 3 files, about 15 minutes of coding. Larger: split it.
 
 ## 4. The brief, about 15 lines
+XS and S: points 1, 2, 3, 6, 8, 9 and 10 in one line each, plus the facts you already have.
+
 1. Role, then `Read first:` with the **path** of each skill file. A skill you do not name is
    usually not read.
 2. Goal in one sentence, and "done when" as something you can observe.
@@ -70,7 +73,8 @@ If one is missing, say so. Do not improvise.
    Old tests that expect the old behaviour: name them and say what they must expect now.
 6. The size with its target time, and the real build and test commands, pasted. Proof for XS and S: the light path in
    `ready-done`, nothing more. Else: build once, at most 3 runs of the new version and 1 of the old.
-   While working, run only the tests of the changed part.
+   While working, run only the tests of the changed part. Name the corner cases to leave out
+   (`ready-done`, "Good enough, move on").
 7. Visible change: the approved picture and its design rules, word for word. Name the folder for proof pictures:
    they stay until the card is accepted and delivered; the cleanup covers only other temp files.
 8. The hard bans that apply here.
@@ -96,7 +100,7 @@ Size, number of reviews and time limits: skill `ready-done`, section 1.
   implementer's evidence word for word.
 - Check each serious finding in the code yourself, then fix it or reject it with a reason.
 - Over the time limit: ask once for the report. No answer in 2 minutes: stop it, use its log.
-- Code changed after a review: a fresh reviewer checks only the difference.
+- Code changed after a review: a fresh reviewer checks only the difference (light path: the same reviewer).
 - Review passed: install at once. Never hold a finished change for another one, and never wait for
   the owner unless the project file says so.
 

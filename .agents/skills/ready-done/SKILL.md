@@ -18,7 +18,7 @@ task; the owner can overrule it.
 |---|---|---|---|---|
 | **XS** | text, colour, typo, docs | nothing | none; the builder looks at the result | 15 min |
 | **S** | icon, menu order, simple bug; one place, one obvious result | nothing | one, 5 min | 30 min |
-| **M** | new behaviour or a new page | plan of 5 lines; new page: a picture for the owner, without waiting | one, 10 min | 90 min |
+| **M** | new behaviour or a new page | plan of 5 lines; new page: the owner's OK on a picture | one, 10 min | 90 min |
 | **L** | several areas change, or a stored format | plan and pictures, one `readiness` review, the owner's OK | one per part, 10 min | a usable part every 90 min |
 | **XL** | redesign, new engine, new platform | do not build: split it into M and L tasks; the owner approves the split | per task | plan in 1-2 hours |
 
@@ -37,7 +37,7 @@ Visible change: the review also asks the `ui` questions. Never more than one rev
 - Look and motion: no tests, no VM, no measuring. One picture for the orchestrator, then the owner judges it
   in the installed app.
 - Review of its size, install, tell the owner in one sentence what to look at.
-- One correction round at most, and only for what breaks the use. Other findings: one line in the report, no new task.
+- One correction round at most, and only for what breaks the use. The same reviewer looks at that fix only. Other findings: one line in the report, no new task.
   Still broken after it: ask the advisor whether to take the change back.
 - One commit for the notes of the task, at the end.
 
@@ -59,6 +59,17 @@ Work starts later and the named files changed since: check "Current" and "Free" 
 A criterion or the cause turns out wrong: stop, correct the task, say what changed, check Ready
 again. Never bend a criterion to fit the code. Other defects you find become their own notes;
 never part of this task.
+
+### Good enough, move on (all sizes)
+- Build the simplest version that solves the problem in **normal use**. Nothing "for later".
+- **Corner cases** (very rare and only annoying): no code, no test, no task. At most one line in the report.
+  Always handled, even if rare: lost data or work, a security hole, a crash or hang on the critical path.
+- **Tests, cheapest level that can catch the fault:** logic changed: one or two unit tests. The link between two parts
+  changed: one integration test. New main path of the user: one end-to-end test. Look only: none.
+  Extend an existing test before writing a new one. More test lines than code lines: write the reason in the report.
+- **Time is fixed, scope is not.** Target time over: deliver the part that works, cut the rest or make it a "Later" task.
+  Never cut the protection against lost data, security holes and crashes.
+- **Stop** when the criteria are met and the checks are green. Polishing, renaming and extra proofs are not part of the task.
 
 ## 4. Done: size M and larger, or risk
 - [ ] **Every criterion is proven by something that ran** on this version. Name command and result.

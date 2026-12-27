@@ -45,14 +45,14 @@ Say in two sentences what the plan or change does and why. If you cannot, that i
 - Name the proof of each criterion: **ran** (you saw output from this version) or **read**.
 - For each new test, name the wrong behaviour that makes it fail. None: it proves nothing.
   A bug-fix test failed before the fix. A pass only after a retry is a finding.
-- For each flag, buffer or process handle the change sets or clears, write one `Orders` line in the
+- Size M and larger, or risk: for each flag, buffer or process handle the change sets or clears, write one `Orders` line in the
   report: the user acts again, or a poll or late answer arrives, **while the first action is still
   starting or ending**, and what if the first action fails? Follow the code line by line: who gets
   the data, which flag is cleared too early?
 - A shared flag may already belong to a newer action: does the code read the state of its own item?
   A flag that is written but never read is a finding: name what the code reads instead.
 - "Harmless" needs the code line that proves it. Without that line it is a finding.
-- Does a test cover that order with the real caller and real values? If not, name the missing test.
+- Does a test cover that order with the real caller and real values? If not, and it happens in normal use, name the missing test.
 - Same defect in similar code? Swallowed errors, races, leftovers, unrequested changes?
 
 ### safety (change, before merging)
@@ -64,7 +64,7 @@ Say in two sentences what the plan or change does and why. If you cannot, that i
 
 ### ui (change, before merging)
 - Compare built screenshots with the approved picture: states, sizes, themes, clipped text, wording.
-- Measure, do not only look: row height, button height, gaps and edges in both pictures, in points. Put
+- Size M and larger: measure, do not only look: row height, button height, gaps and edges in both pictures, in points. Put
   approved / built / difference in the report. Over the project's limit (2 points if none is named) is a
   finding. "Looks the same" is not proof.
 - A screenshot proves looks, not behaviour.
