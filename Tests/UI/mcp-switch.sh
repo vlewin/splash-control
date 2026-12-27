@@ -18,7 +18,8 @@
 # Identifiers this flow needs: settings.mcp.toggle (the Settings > App switch)
 # sits on the Toggle inside ZoomSwitch's accessibilityRepresentation, because
 # an identifier on the row never reaches that element; live.banner.undo is on
-# the banner's Undo button.
+# the banner's Undo button. The switch's presence is checked only on the
+# Settings > App tree, never on the Live tab.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -112,39 +113,28 @@ ORIG=$(config_model)
 [ -n "$ORIG" ] || { echo "FAIL: no model in $SPLASH_CONFIG"; exit 2; }
 echo "config model: $ORIG"
 
-refresh || { echo "FAIL: cannot read tree"; exit 2; }
-if has_id settings.mcp.toggle; then TOGGLE_ID=settings.mcp.toggle
-else TOGGLE_ID=""; fi
-
 # --- 1. the switch on, in Settings > App, by identifier ----------------------
+# The toggle's presence can only be decided AFTER navigating to Settings > App:
+# a tree read on the Live tab never shows the card, so has_id there is a false
+# negative.
 step "Settings > App: the MCP switch on"
+TOGGLE_ID=settings.mcp.toggle
 TOGGLE_PRESSED=0
-if [ -n "$TOGGLE_ID" ]; then
-  if ! (ensure_selected main.tab.settings && ensure_selected settings.tab.app); then
-    fail "navigation to Settings > App"; exit 1
-  fi
-  refresh || { fail "tree read before the toggle"; exit 1; }
-  has_id "$TOGGLE_ID" || {
-    # Evidence for the next reader: what the tree does carry around the card.
-    echo "  identifiers in this tree: $(jqe '[.data.ui_elements[] | select(((.identifier // "") | startswith("settings.")) or ((.identifier // "") | startswith("live."))) | .identifier] | join(", ")')"
-    fail "'$TOGGLE_ID' not in the Settings > App tree"; exit 1
-  }
-  if ! listener_up; then
-    TOGGLE_PRESSED=1
-    click_id "$TOGGLE_ID" || { fail "toggle click"; exit 1; }
-  fi
-  if wait_listener 20; then pass "the listener answers on $ENDPOINT"
-  else fail "the listener never answered after the switch"; exit 1; fi
-else
-  # The identifier does not exist yet: report it and keep going over HTTP, so
-  # the rest of the flow can still be exercised once the listener is up.
-  if listener_up; then
-    skip "no settings.mcp.toggle identifier; the listener already answers"
-  else
-    fail "no settings.mcp.toggle identifier and the listener is down"
-    exit 1
-  fi
+if ! (ensure_selected main.tab.settings && ensure_selected settings.tab.app); then
+  fail "navigation to Settings > App"; exit 1
 fi
+refresh || { fail "tree read before the toggle"; exit 1; }
+if ! has_id "$TOGGLE_ID"; then
+  # Evidence for the next reader: what the tree does carry around the card.
+  echo "  identifiers in this tree: $(jqe '[.data.ui_elements[] | select(((.identifier // "") | startswith("settings.")) or ((.identifier // "") | startswith("live."))) | .identifier] | join(", ")')"
+  fail "'$TOGGLE_ID' not in the Settings > App tree"; exit 1
+fi
+if ! listener_up; then
+  TOGGLE_PRESSED=1
+  click_id "$TOGGLE_ID" || { fail "toggle click"; exit 1; }
+fi
+if wait_listener 20; then pass "the listener answers on $ENDPOINT"
+else fail "the listener never answered after the switch"; exit 1; fi
 
 # --- 2. the SDK's three calls over HTTP, then load_model ---------------------
 step "initialize + notifications/initialized"
