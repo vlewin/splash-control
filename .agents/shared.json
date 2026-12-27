@@ -1,5 +1,5 @@
 {
-  "version": "v0.6.1",
+  "version": "v0.6.4",
   "names": [
     "hooks/commit-msg",
     "scripts/agent_check.py",
@@ -10,10 +10,10 @@
   ],
   "files": {
     "hooks/commit-msg": "9fe363130f6e429dcda8e9503128b0448559afc3ae50f3deecbb615d0f8efdc9",
-    "scripts/agent_check.py": "32d2e029e90613caaf9bee874facb3af8ccc94e88ea7c8d16e6da24657ffb42a",
+    "scripts/agent_check.py": "8f1b68cd98f74cdfef8d12779129da072682d1be6691ea1fe03fcc7931ca668a",
     "skills/fresh-review/SKILL.md": "3d985314eebc24bd918c711b2d8d66d9c509539370809c6ed5ed6d9571fa12be",
     "skills/ready-done/SKILL.md": "5fd09ad059744bd0a6615719405484a7bceeb192ac78aac09bf39bd85e5346f3",
-    "skills/task-delegate/SKILL.md": "a645887a2248e6985c88ea38b56bee649f8ce457dd819b62dc31a55254dbe856",
+    "skills/task-delegate/SKILL.md": "fc820c5067bb66057d3c2e579117b7fa8541dee6cfd2e142fa6eacfbe8cd6fae",
     "skills/ui-mockup/SKILL.md": "3c0f66e1d71077ead9cdc577cfbd5a48cead278f0e165a31fd5246461c1726a6",
     "skills/ui-mockup/charts.md": "98db6728a524053d8e2221245237a9a9cb5195f151e0638aa97b3f31d5019307"
   }

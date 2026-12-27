@@ -20,6 +20,7 @@ orchestrator does itself.
 
 `scripts/agent_check.py` (in a project: `.agents/scripts/`):
 - `running` before every start: "WAIT" means wait.
+- `stuck` finds agents in a loop, silent, or over 45 minutes. Run it at every five-minute check (section 2).
 - `check <brief> --thinking <the project's level>`: "NO" means fix the brief; the size warning means
   split it if you can. Above `low` it asks for `--reason`; "project default" is a valid one.
 - `times --worktree <folder part>` before you say "over the limit" and for every time you log. Never guess.
@@ -30,9 +31,18 @@ orchestrator does itself.
 - Pass the **developer profile and model from the project file** in every start of a developer agent.
   Leaving it out gives the agent your own profile, without an error. None named there: ask.
 - Give it its **own worktree**, or create one and name it in the brief.
-- Return its **final report** and tell you when it ends. Never poll. After the start, end your turn:
+  Commands that write, `sync.py` too, get the path of the worktree, not of the main checkout.
+- `pi <word>` is no subcommand: it starts another agent with that word as its task. Look things up with `pi --help`.
+- Return its **final report** and tell you when it ends. After the start, end your turn:
   no `sleep`, no waiting loop. While you wait inside a turn, messages do not reach you and
   `agent_check.py` counts you as a busy agent, so the second place stays empty.
+- **Wake you every five minutes while an agent runs** (a schedule of your agent program, on at the start, off when
+  the last agent ends). At each check: run `stuck`, read the agent's last steps, ask "closer to the goal than last time?"
+  Yes: one line, end the turn. No: steer once with a concrete next step. Still no at the next check, or over
+  45 minutes: stop it, keep its commit and proof, hand out only the rest.
+  At **every** agent start, look the schedule up: it must be on and bound to **your** thread. None there, or it belongs to
+  an earlier orchestrator thread: make your own and switch the old one off. After a restart of the agent program,
+  first check which agents still run.
 - Send it a follow-up, and stop it.
 
 If one is missing, say so. Do not improvise.
@@ -88,3 +98,5 @@ Size, number of reviews and time limits: skill `ready-done`, section 1.
 ## 7. When it goes wrong
 - Ended early: check the files yourself, then hand out only what is left.
 - Two failed attempts: stop and rethink the split.
+- In every brief: "The same command with the same result twice: do not run it again. Try one other way,
+  then report NOT PROVEN with the output." A time limit on commands does not stop a loop of fast commands.
