@@ -56,6 +56,7 @@ for script in $wanted; do
     switch-model) UI_REAL_CLICKS=1 bash "$HERE/switch-model.sh" --to "Beta · Q4" --allow-server-restart ;;
     lifecycle) UI_REAL_CLICKS=1 bash "$HERE/lifecycle.sh" ;;
     ask-button) UI_REAL_CLICKS=1 bash "$HERE/ask-button.sh" ;;
+    mcp-switch) UI_REAL_CLICKS=1 bash "$HERE/mcp-switch.sh" ;;
     *) echo "FAIL: unknown UI test '$script'" >&2; exit 2 ;;
   esac
 done

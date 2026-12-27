@@ -1800,6 +1800,7 @@ struct SettingsView: View {
           help:
             "A local MCP endpoint on 127.0.0.1:9001/mcp that agents on this Mac can reach. They can read the server status and the installed model ids. Nothing leaves this machine."
         )
+        .accessibilityIdentifier("settings.mcp.toggle")
 
         if mcpOn {
           // Address + Copy.

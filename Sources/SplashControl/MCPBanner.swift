@@ -157,6 +157,7 @@ struct MCPBannerView: View {
     case .ready:
       Button("Undo", action: onUndo)
         .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("live.banner.undo")
     case .failed:
       Button("Open log", action: onOpenLog)
     }
