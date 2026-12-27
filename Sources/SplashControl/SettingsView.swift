@@ -321,13 +321,14 @@ struct SettingsView: View {
     warning: String? = nil,
     isOn: Binding<Bool>,
     disabled: Bool = false,
-    help: String? = nil
+    help: String? = nil,
+    identifier: String? = nil
   ) -> some View {
     formRow(title, subtitle, flags: flags, warning: warning, help: help, disabled: disabled) {
       // Vector switch (ZoomSwitch), not `.toggleStyle(.switch)`: the AppKit
       // cell draws one of three fixed sizes and would sit stubby next to
       // step-scaled labels.
-      ZoomSwitch(isOn: isOn)
+      ZoomSwitch(isOn: isOn, identifier: identifier)
     }
   }
 
@@ -1798,9 +1799,9 @@ struct SettingsView: View {
             }
           ),
           help:
-            "A local MCP endpoint on 127.0.0.1:9001/mcp that agents on this Mac can reach. They can read the server status and the installed model ids. Nothing leaves this machine."
+            "A local MCP endpoint on 127.0.0.1:9001/mcp that agents on this Mac can reach. They can read the server status and the installed model ids. Nothing leaves this machine.",
+          identifier: "settings.mcp.toggle"
         )
-        .accessibilityIdentifier("settings.mcp.toggle")
 
         if mcpOn {
           // Address + Copy.

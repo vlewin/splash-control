@@ -15,10 +15,10 @@
 # The no-key rule: the app's key is the config's apiKey; empty means no key,
 # and then no Authorization header is sent at all.
 #
-# Identifiers the flow needs and does NOT exist in Sources yet (reported, not
-# invented there): settings.mcp.toggle (the Settings > App switch) and
-# live.banner.undo (the banner's Undo button). MCPBanner.swift carries no
-# identifier at all.
+# Identifiers this flow needs: settings.mcp.toggle (the Settings > App switch)
+# sits on the Toggle inside ZoomSwitch's accessibilityRepresentation, because
+# an identifier on the row never reaches that element; live.banner.undo is on
+# the banner's Undo button.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -124,7 +124,11 @@ if [ -n "$TOGGLE_ID" ]; then
     fail "navigation to Settings > App"; exit 1
   fi
   refresh || { fail "tree read before the toggle"; exit 1; }
-  has_id "$TOGGLE_ID" || { fail "'$TOGGLE_ID' not in the Settings > App tree"; exit 1; }
+  has_id "$TOGGLE_ID" || {
+    # Evidence for the next reader: what the tree does carry around the card.
+    echo "  identifiers in this tree: $(jqe '[.data.ui_elements[] | select(((.identifier // "") | startswith("settings.")) or ((.identifier // "") | startswith("live."))) | .identifier] | join(", ")')"
+    fail "'$TOGGLE_ID' not in the Settings > App tree"; exit 1
+  }
   if ! listener_up; then
     TOGGLE_PRESSED=1
     click_id "$TOGGLE_ID" || { fail "toggle click"; exit 1; }
