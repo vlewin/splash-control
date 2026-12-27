@@ -54,6 +54,17 @@ mcp_status() { mcp_call '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":
 
 listener_up() { mcp_status | jq -e '.result.structuredContent' >/dev/null 2>&1; }
 
+# helpers.sh has no ready-with-model helper, so the restore check reads
+# /status through server_status itself: ready AND instance.model contains it.
+server_ready_with() { # <model id>
+  local j; j=$(server_status) || return 1
+  [ -n "$j" ] || return 1
+  jq -e --arg m "$1" '
+      (.ready == true)
+      and ((.instance.model // "") | contains($m))
+    ' <<<"$j" >/dev/null 2>&1
+}
+
 wait_listener() { # <seconds> — the listener answers, or not
   local waited=0
   while [ "$waited" -lt "$1" ]; do
@@ -181,7 +192,7 @@ if has_id live.banner.undo; then
   click_id live.banner.undo
   pass "Undo pressed (live.banner.undo)"
 else
-  fail "live.banner.undo not in the tree (MCPBanner.swift carries no identifier)"
+  fail "live.banner.undo not in the tree (the banner never appeared — step 3 failed)"
 fi
 NEW=$(config_model)
 if [ "$NEW" = "$FROM" ]; then pass "config model back on '$FROM'"

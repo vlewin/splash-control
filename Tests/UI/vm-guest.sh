@@ -34,8 +34,12 @@ for model in "$FROM" "$TO"; do
   echo '{}' >"$SUPPORT/Splash/models/$model/model.json"
 done
 mkdir -p "$SUPPORT/SplashControl"
+# maxMemory: the load_model memory check compares the configured --max-memory
+# against the status fixture's plan floor (39.0 GiB), which the VM's 4 GiB of
+# RAM would otherwise fail. The fixture reports a bigger machine than the VM
+# is, so the limit sits above that floor instead.
 jq -n --arg model "$FROM" --arg splash "$HERE/fake/splash" \
-  '{model: $model, splashPath: $splash, port: 8000, autoStart: true}' \
+  '{model: $model, splashPath: $splash, port: 8000, autoStart: true, maxMemory: "40G"}' \
   >"$SUPPORT/SplashControl/splash-control-config.json"
 
 # The first open starts the menu-bar app, the second one opens its window.
