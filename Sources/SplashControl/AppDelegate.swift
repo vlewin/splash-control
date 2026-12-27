@@ -124,6 +124,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     AgentSwitchRunner.shared.serving = { [weak self] in
       MCPTools.statusSnapshot?.model ?? self?.config.config.model
     }
+    // The user's own pick always wins: the runner ends without a restore the
+    // moment the configured model stops being the requested one.
+    AgentSwitchRunner.shared.configured = { [weak self] in self?.config.config.model }
+    // The memory check answers for the model the call names, from the latest
+    // poll's status and the configured budget — never the serving model's plan.
+    MCPTools.memoryCheck = { [weak self] model in
+      guard let self else { return nil }
+      return MCPTools.memoryFits(
+        requested: model, status: self.stats.latest, maxMemory: self.config.config.maxMemory)
+    }
     MCPTools.switchAction = { model in
       Task { @MainActor in AgentSwitchRunner.shared.start(model: model) }
     }
@@ -577,7 +587,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       serves: status?.instance?.model,
       activeRequests: status?.activeRequests?.count ?? 0,
       switching: AgentSwitchRunner.shared.running,
-      fits: MCPTools.memoryFits(status: status, maxMemory: config.config.maxMemory))
+      fits: MCPTools.memoryFits(
+        requested: config.config.model, status: status, maxMemory: config.config.maxMemory))
     AgentSwitchRunner.shared.observe(status: status)
     if dashboardWindow?.isVisible == true, navigation.selectedTab == 6 {
       await callers.refresh(port: port, splashVerified: status != nil)
@@ -1106,6 +1117,10 @@ final class AgentSwitchRunner {
   var banner: MCPBannerModel = .shared
   var setModel: (String) -> Void = { _ in }
   var serving: () -> String? = { MCPTools.statusSnapshot?.model }
+  /// The model the config holds now. The runner ends without a restore the
+  /// moment this stops being the requested model: a hand pick is the user's
+  /// choice and always wins over an agent's switch or its Undo.
+  var configured: () -> String? = { MCPTools.statusSnapshot?.model }
   var now: () -> TimeInterval = { Date().timeIntervalSince1970 }
 
   // MARK: - State.
@@ -1131,9 +1146,15 @@ final class AgentSwitchRunner {
 
   /// Fed the status of the poll that just ran: success when the new model is
   /// serving and ready, failure past the timeout (the remembered model goes
-  /// back), and the elapsed counter ticks here from the injected clock.
+  /// back), and the elapsed counter ticks here from the injected clock. A hand
+  /// pick mid-switch ends the wait without a restore: the user always wins.
   func observe(status: StatusDTO?) {
     guard running else { return }
+    if let configured = configured(), configured != requested {
+      running = false
+      banner.clear()
+      return
+    }
     banner.tick()
     if status?.instance?.model == requested, status?.ready == true {
       running = false
@@ -1156,9 +1177,14 @@ final class AgentSwitchRunner {
     banner.clear()
   }
 
-  /// Undo (the ready banner): go back to the model that served before.
+  /// Undo (the ready banner): go back to the model that served before —
+  /// unless a hand pick replaced it since, which the user keeps.
   func undo() {
     guard !running else { return }
+    if let configured = configured(), let requested, configured != requested {
+      banner.clear()
+      return
+    }
     restore()
     banner.clear()
   }

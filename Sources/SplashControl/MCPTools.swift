@@ -79,6 +79,26 @@ enum MCPTools {
   /// seam tests override so a refusal can be proved against a known list.
   static var modelListProvider: () -> [String] = { ModelCatalog.installed() }
 
+  /// The estimated memory floor (GiB) of one model, the same source the
+  /// budget bar's "est." case reads: the preset table for its family. nil
+  /// when the family has no preset — an estimate that does not exist is
+  /// never a claim. Tests override it like `modelListProvider`.
+  static var modelFloorProvider: ((String) -> Double?)? = { model in
+    let presets = ModelPreset.presets(
+      for: {
+        var c = SplashConfig()
+        c.model = model
+        return c
+      }())
+    guard !presets.isEmpty else { return nil }
+    return presets.values.map { Double($0.minMaxMemoryGiB) }.min()
+  }
+
+  /// The app's per-request memory check, installed at launch: the fit answer
+  /// for the model THIS call names, from the latest poll's status. When nil
+  /// the poll-time `fits` in the facts stands in.
+  static var memoryCheck: ((String) -> Bool?)?
+
   /// The app's real switch, installed at launch; the listener's thread reads
   /// it and the app hops to the main actor. Tests inject their own `switchTo`
   /// and never touch this. Lock-protected like the other shared seams.
@@ -97,14 +117,34 @@ enum MCPTools {
     }
   }
 
-  /// The real memory check for `load_model`: the server's own plan floor
-  /// against the configured `--max-memory` budget. nil when the check could
-  /// not run (no plan yet, no usable budget) — nil is never a refusal.
-  static func memoryFits(status: StatusDTO?, maxMemory: String?) -> Bool? {
-    guard let plan = status?.memoryPlan, let budget = MemoryBudget.measured(plan),
-      let raw = maxMemory, let gb = Int(raw.filter { $0.isNumber }), gb > 0
-    else { return nil }
-    return budget.fits(budget: Double(gb))
+  /// The memory check for `load_model`: the REQUESTED model's own floor —
+  /// the server's measured plan while it serves that model, otherwise the
+  /// preset-table estimate — against the configured `--max-memory` budget.
+  /// The serving model's plan never answers for another model. nil when the
+  /// check could not run (no estimate for the requested model, no usable
+  /// budget) — nil is never a refusal.
+  static func memoryFits(requested: String, status: StatusDTO?, maxMemory: String?) -> Bool? {
+    let floor: Double?
+    if status?.instance?.model == requested, let plan = status?.memoryPlan,
+      let measured = MemoryBudget.measured(plan)
+    {
+      floor = measured.modelFloorGiB
+    } else {
+      floor = modelFloorProvider?(requested)
+    }
+    guard let floor, floor > 0, let budget = budgetGiB(maxMemory), budget > 0 else { return nil }
+    return budget >= floor
+  }
+
+  /// The configured budget in GiB, in the config's own vocabulary: a number
+  /// with an optional `G` ("48.5G" is 48.5, never the digits glued together).
+  /// nil for anything else, including "auto" and a bare number (not GiB).
+  static func budgetGiB(_ raw: String?) -> Double? {
+    guard let raw else { return nil }
+    let lower = raw.trimmingCharacters(in: .whitespaces).lowercased()
+    guard lower.hasSuffix("g") else { return nil }
+    guard let n = Double(lower.dropLast()), n > 0 else { return nil }
+    return n
   }
 
   /// The snapshot's state string for a process state: the contract is
@@ -235,50 +275,66 @@ enum MCPTools {
     var isError = false
     if let model = requested?["model"] as? String, !model.isEmpty {
       let facts = loadModelFacts ?? LoadModelFacts()
-      switch AgentSwitch.decide(
-        requested: model, installed: facts.installed, serves: facts.serves,
-        fits: facts.fits, activeRequests: facts.activeRequests,
-        switching: facts
-          .switching
-      ) {
-      case .notInstalled:
+      // The check answers for the model THIS call names, never for whatever
+      // the last poll happened to compute the facts against.
+      let fits = memoryCheck?(model) ?? facts.fits
+      // An agent never starts a stopped server: with nothing serving there is
+      // no switch to make, and the config sink would not restart anything
+      // anyway — the request is refused and nothing is saved.
+      if facts.serves == nil {
         answer = Answer(
           status: "refused", requested: model,
           reason:
-            "\(model) is not installed on this machine. List what is with the list_models tool."
+            "The Splash server is not running, so the request is refused: an agent does not start a stopped server. Start it in the tray first."
         )
         isError = true
-      case .alreadyLoaded:
-        answer = Answer(
-          status: "refused", requested: model,
-          reason: "\(model) is already serving. Nothing to switch to."
-        )
-        isError = true
-      case .noRoom:
-        answer = Answer(
-          status: "refused", requested: model,
-          reason: "\(model) does not fit in memory right now. Free memory or pick a smaller model."
-        )
-        isError = true
-      case .switching:
-        answer = Answer(
-          status: "refused", requested: model,
-          reason: "A model switch is already running. Wait for it to finish before asking again."
-        )
-        isError = true
-      case .busy:
-        answer = Answer(
-          status: "refused", requested: model,
-          reason: "\(facts.activeRequests) requests are still running. Wait for them to finish."
-        )
-        isError = true
-      case .allowed:
-        switchTo(model)
-        answer = Answer(
-          status: "accepted", requested: model,
-          reason:
-            "The request is accepted. Nothing has changed yet: the switch itself runs as its own step."
-        )
+      } else {
+        switch AgentSwitch.decide(
+          requested: model, installed: facts.installed, serves: facts.serves,
+          fits: fits, activeRequests: facts.activeRequests,
+          switching: facts
+            .switching
+        ) {
+        case .notInstalled:
+          answer = Answer(
+            status: "refused", requested: model,
+            reason:
+              "\(model) is not installed on this machine. List what is with the list_models tool."
+          )
+          isError = true
+        case .alreadyLoaded:
+          answer = Answer(
+            status: "refused", requested: model,
+            reason: "\(model) is already serving. Nothing to switch to."
+          )
+          isError = true
+        case .noRoom:
+          answer = Answer(
+            status: "refused", requested: model,
+            reason:
+              "\(model) does not fit in memory right now. Free memory or pick a smaller model."
+          )
+          isError = true
+        case .switching:
+          answer = Answer(
+            status: "refused", requested: model,
+            reason: "A model switch is already running. Wait for it to finish before asking again."
+          )
+          isError = true
+        case .busy:
+          answer = Answer(
+            status: "refused", requested: model,
+            reason: "\(facts.activeRequests) requests are still running. Wait for them to finish."
+          )
+          isError = true
+        case .allowed:
+          switchTo(model)
+          answer = Answer(
+            status: "accepted", requested: model,
+            reason:
+              "The request is accepted. Nothing has changed yet: the switch itself runs as its own step."
+          )
+        }
       }
     } else {
       answer = Answer(

@@ -611,8 +611,9 @@ struct MCPToolsTests {
     try withServer { port in
       // Refused like a malformed body: no answer, the connection dropped.
       #expect(postWithClaimedLength(port, 1024 * 1024 + 1) == -1)
-      #expect(post(to: port, body: Data(#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.utf8)).status
-        == 200)
+      #expect(
+        post(to: port, body: Data(#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.utf8)).status
+          == 200)
     }
   }
 
@@ -636,7 +637,8 @@ struct MCPToolsTests {
       let deadline = Date().addingTimeInterval(20)
       var status = -1
       repeat {
-        status = post(to: port, body: Data(#"{"jsonrpc":"2.0","id":8,"method":"ping"}"#.utf8))
+        status =
+          post(to: port, body: Data(#"{"jsonrpc":"2.0","id":8,"method":"ping"}"#.utf8))
           .status
       } while status == -1 && Date() < deadline
       #expect(status == 200)
@@ -758,17 +760,48 @@ struct MCPToolsTests {
   @Test("the memory check answers from the server's plan against the configured budget")
   func memoryFitsCheck() {
     let json = """
-      {"memory_plan": {"device": {"physical_memory_bytes": 68719476736},
+      {"instance": {"model": "x"},
+       "memory_plan": {"device": {"physical_memory_bytes": 68719476736},
                        "budget": {"recommended_working_set_bytes": 54760571690,
                                   "minimum_required_bytes": 21474836480}}}
       """
     let status = (try? JSONDecoder().decode(StatusDTO.self, from: Data(json.utf8))) ?? StatusDTO()
     // The plan's floor is 20 GiB: a 36G budget covers it, a 16G one does not.
-    #expect(MCPTools.memoryFits(status: status, maxMemory: "36G") == true)
-    #expect(MCPTools.memoryFits(status: status, maxMemory: "16G") == false)
+    #expect(MCPTools.memoryFits(requested: "x", status: status, maxMemory: "36G") == true)
+    #expect(MCPTools.memoryFits(requested: "x", status: status, maxMemory: "16G") == false)
     // The check could not run: nil is never a refusal.
-    #expect(MCPTools.memoryFits(status: nil, maxMemory: "36G") == nil)
-    #expect(MCPTools.memoryFits(status: status, maxMemory: nil) == nil)
+    #expect(MCPTools.memoryFits(requested: "x", status: nil, maxMemory: "36G") == nil)
+    #expect(MCPTools.memoryFits(requested: "x", status: status, maxMemory: nil) == nil)
+  }
+
+  @Test("the memory check reads the requested model's floor, never the serving model's plan")
+  func memoryFitsRequestedModel() {
+    let saved = MCPTools.modelFloorProvider
+    defer { MCPTools.modelFloorProvider = saved }
+    // The serving model's plan is tight (20 GiB floor); the requested one is a
+    // Qwen4, whose floor is 24 GiB. A 22G budget must be refused: the old code
+    // read the serving plan and passed it.
+    let json = """
+      {"memory_plan": {"device": {"physical_memory_bytes": 68719476736}},
+                       "budget": {"recommended_working_set_bytes": 54760571690,
+                                  "minimum_required_bytes": 21474836480}}}
+      """
+    let status = (try? JSONDecoder().decode(StatusDTO.self, from: Data(json.utf8))) ?? StatusDTO()
+    MCPTools.modelFloorProvider = { model in
+      model.lowercased().contains("qwen4") ? 24 : nil
+    }
+    #expect(
+      MCPTools.memoryFits(requested: "swift-qwen4", status: status, maxMemory: "22G") == false)
+    #expect(
+      MCPTools.memoryFits(requested: "swift-qwen4", status: status, maxMemory: "36G") == true)
+    // No estimate for the requested model: nil, never a claim.
+    #expect(
+      MCPTools.memoryFits(requested: "dense-27b", status: status, maxMemory: "36G") == nil)
+    // "48.5G" is 48.5 GiB, not the digits glued together (485).
+    #expect(
+      MCPTools.memoryFits(requested: "swift-qwen4", status: status, maxMemory: "48.5G") == true)
+    #expect(
+      MCPTools.memoryFits(requested: "swift-qwen4", status: status, maxMemory: "gibberish") == nil)
   }
 
   /// The switch under test with every seam recorded: the order of what
@@ -854,6 +887,51 @@ struct MCPToolsTests {
     #expect(rec.events == ["save:new:Q4", "save:old:Q4"])
     #expect(rec.banner.state == nil)
     #expect(!rec.runner.running)
+  }
+
+  @Test("a hand pick during the switch ends it without a restore, and the banner goes")
+  func switchUserPickDuringSwitch() {
+    let rec = SwitchRecorder()
+    rec.runner.configured = { "user:Q8" }
+    rec.runner.start(model: "new:Q4")
+    // The user picked another model by hand: the configured model is no longer
+    // the requested one, so the runner ends — no restore over the pick.
+    rec.runner.observe(status: status(model: "old:Q4", ready: true))
+    #expect(!rec.runner.running)
+    #expect(rec.events == ["save:new:Q4"])
+    #expect(rec.banner.state == nil)
+    // The timeout must not resurrect the restore either.
+    rec.clock.advance(by: AgentSwitchRunner.timeout + 1)
+    rec.runner.observe(status: nil)
+    #expect(rec.events == ["save:new:Q4"])
+  }
+
+  @Test("a hand pick after ready makes Undo a no-op on the model")
+  func switchUserPickAfterReady() {
+    let rec = SwitchRecorder()
+    rec.runner.start(model: "new:Q4")
+    rec.runner.observe(status: status(model: "new:Q4", ready: true))
+    #expect(rec.banner.state?.phase == .ready)
+    // The user picked another model after the switch completed: Undo must not
+    // put the old model back over the pick.
+    rec.runner.configured = { "user:Q8" }
+    rec.runner.undo()
+    #expect(rec.events == ["save:new:Q4"])
+    #expect(rec.banner.state == nil)
+  }
+
+  @Test("a stopped server refuses load_model and changes nothing")
+  func loadModelServerStopped() {
+    let result = loadModel([
+      "model": "qwen3.8-flash:Q4",
+      "installed": ["qwen3.8-flash:Q4"],
+      "serves": nil,
+      "traffic": 0,
+    ])
+    let (json, payload) = text(result)
+    #expect(result["isError"] as? Bool == true)
+    #expect(payload?["status"] as? String == "refused")
+    #expect(json.localizedCaseInsensitiveContains("not running") == true)
   }
 
   /// Posts a JSON-RPC ping and returns the HTTP status; the key tests are
