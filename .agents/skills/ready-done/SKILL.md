@@ -24,17 +24,28 @@ task; the owner can overrule it.
 
 **Risk is separate from size.** Could it lose user data or work in progress, open a security hole or
 break the critical path? Then it is at least M, and the review also asks the `safety` questions.
-Visible change: the review also asks the `ui` questions. Always one reviewer.
+Visible change: the review also asks the `ui` questions. Never more than one reviewer.
 
 - In doubt between two sizes: the smaller one, unless there is a risk.
 - It grows while working: move it up one size and tell the owner.
 - Target = from order to installed. Missed: write the reason in five words with the times.
-- XS and S skip section 2, except "Problem" and "Free".
+- Look or motion of something that exists is S, however many lines it takes.
+
+**Light path: XS and S without risk.** It replaces sections 2 and 4, except "Problem" and "Free".
+- One agent from start to end. A version the owner can look at after half the target time.
+- Proof: the project checks once on the final version, and one test if logic changed.
+- Look and motion: no tests, no VM, no measuring. One picture for the orchestrator, then the owner judges it
+  in the installed app.
+- Review of its size, install, tell the owner in one sentence what to look at.
+- One correction round at most, and only for what breaks the use. Other findings: one line in the report, no new task.
+  Still broken after it: ask the advisor whether to take the change back.
+- One commit for the notes of the task, at the end.
 
 ## 2. Ready: before any code
 - [ ] **Problem:** what happens, what should happen, and the cause. Cause unknown: the task is
   to find it, not to fix it.
-- [ ] **Criteria:** each can be seen or measured, and names the proof that will run.
+- [ ] **Criteria:** each can be seen or measured, and names the proof that will run. A number in it was
+  measured or calculated first; a guessed number costs hours.
 - [ ] **Scope:** what changes, what must not change, and where else the same defect is.
 - [ ] **Current:** the named files and commands exist and behave as described. Write down the
   version you checked. Not already fixed.
@@ -49,7 +60,7 @@ A criterion or the cause turns out wrong: stop, correct the task, say what chang
 again. Never bend a criterion to fit the code. Other defects you find become their own notes;
 never part of this task.
 
-## 4. Done: all of it, always
+## 4. Done: size M and larger, or risk
 - [ ] **Every criterion is proven by something that ran** on this version. Name command and result.
 - [ ] A bug fix has a proof that failed before the fix and passes after it.
 - [ ] The review of its size passed. Each finding is fixed, or rejected with a reason.

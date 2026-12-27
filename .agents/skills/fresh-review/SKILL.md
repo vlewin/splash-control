@@ -26,7 +26,7 @@ Ask of each case: can it happen in normal use, and how bad is it?
 
 Say how a user gets there in normal use. If you cannot, it is very rare.
 Counts even if rare: damage that cannot be undone, and security holes.
-A criterion without a real proof is always MAJOR.
+A criterion without a real proof is MAJOR (light path in `ready-done`: only the proof named there is asked for).
 
 ## 1. Restate
 Say in two sentences what the plan or change does and why. If you cannot, that is a blocker.

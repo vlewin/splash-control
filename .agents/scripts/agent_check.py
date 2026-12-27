@@ -112,12 +112,31 @@ def not_a_worker(log):
     return bool(folder and folder.is_dir() and not any((f / ".git").exists() for f in (folder, *folder.parents)))
 
 
-def running(pi_dir, now, quiet_min=10):
-    """Runs without a final answer that wrote to their log in the last minutes.
+def pi_folders():
+    """Folders in which a Pi process is alive, or None when that cannot be read."""
+    pids = [r.split()[0] for r in tool("ps", "-axo", "pid=,comm=").splitlines() if r.split()[1:] == ["pi"]]
+    out = tool("lsof", "-a", "-d", "cwd", "-p", ",".join(pids), "-Fn") if pids else ""
+    return {line[1:] for line in out.splitlines() if line.startswith("n")} or None
+
+def in_command(log, folders):
+    """A command is still running: the log ends with a tool call and Pi is alive in that folder."""
+    last = next((e["message"] for e in map(parsed, reversed(log.splitlines())) if e.get("message")), {})
+    if not any(isinstance(c, dict) and c.get("type") == "toolCall" for c in last.get("content") or []):
+        return False
+    return folders is None or parsed(log.split("\n", 1)[0]).get("cwd") in folders
+
+def running(pi_dir, now, quiet_min=10, command_min=60):
+    """Runs without a final answer that wrote to their log in the last minutes; a long command writes nothing,
+    so a run inside one counts for longer.
     Left out: the Pi agent that is calling this right now, and everything in not_a_worker()."""
+    folders = pi_folders()
     latest = {}  # one folder, one agent: a run stopped from outside leaves no last line, so the latest run decides
     for path in sorted(pi_dir.glob("*/*.jsonl")):
-        if path.stat().st_mtime < now - quiet_min * 60 or not_a_worker(path.read_text(errors="replace")):
+        quiet = (now - path.stat().st_mtime) / 60
+        if quiet > command_min:
+            continue
+        log = path.read_text(errors="replace")
+        if not_a_worker(log) or (quiet > quiet_min and not in_command(log, folders)):
             continue
         r = measure(path, "", now)
         if r and r["last"] >= latest.get(path.parent, r)["last"]:
