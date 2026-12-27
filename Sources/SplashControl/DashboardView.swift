@@ -264,7 +264,7 @@ struct DashboardView: View {
   @State private var hoverDate: Date?
   /// The Live tab's model-switch banner state (MCPBanner.swift). A test drives
   /// it until the real switch card arrives; buttons and clock follow there.
-  @State private var mcpBanner = MCPBannerModel()
+  @StateObject private var mcpBanner = MCPBannerModel()
   /// True for a beat after a clipboard write, so the buttons confirm.
   @State private var copiedWhat: String?
   @State private var confirmRestart = false

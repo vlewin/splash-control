@@ -100,3 +100,29 @@ private let to = "Qwen3.8 Flash"
         from: to, to: from, agentName: "Codex", elapsed: 0,
         phase: .switching))
 }
+
+/// Point-1 regression check: the banner object must sit in `@StateObject`.
+/// SwiftUI never subscribes to `@Published` behind `@State`, so the view would
+/// hold `State<MCPBannerModel>` and the banner would never appear; the
+/// reflected wrapper type says which one it is without rendering the view.
+/// (The click flow that proves the update on screen stays with the switch
+/// card.)
+@Test("DashboardView holds the banner model in @StateObject, not @State")
+@MainActor func bannerModelUsesStateObject() throws {
+  let config = ConfigStore()
+  let view = DashboardView(
+    stats: StatsModel(), process: SplashProcess(config: config.config), config: config,
+    modelStats: ModelStats(ephemeral: true),
+    bench: BenchmarkEngine(config: config, process: SplashProcess(config: config.config), stats: StatsModel(), history: ModelStats(ephemeral: true)),
+    coding: CodingBenchEngine(), navigation: DashboardNavigation(),
+    callers: CallerMonitor(),
+    ask: AskPanelModel(answerQuestion: { _ in fatalError("unused") }, startExplain: { _, _, _ in {} }),
+    toggleAsk: {}
+  )
+  let banner = try #require(
+    Mirror(reflecting: view).children.first { $0.label == "_mcpBanner" }?.value)
+  #expect(
+    String(reflecting: type(of: banner)).contains("StateObject<"),
+    "mcpBanner must be @StateObject (a @State copy never observes @Published): \(type(of: banner))"
+  )
+}

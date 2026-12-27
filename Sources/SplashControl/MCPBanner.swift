@@ -87,9 +87,8 @@ struct MCPBannerView: View {
     HStack(alignment: .center, spacing: 10) {
       VStack(alignment: .leading, spacing: 2) {
         title
-          .font(f(.body, .medium))
           .foregroundStyle(.primary)
-        Text(caption)
+        caption
           .font(f(.caption))
           .foregroundStyle(.secondary)
       }
@@ -104,27 +103,46 @@ struct MCPBannerView: View {
         .stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
   }
 
-  /// Bold model names inside the sentence: the mockup's `<b>` spans.
+  /// Bold model names inside the sentence: the mockup's `<b>` spans. A
+  /// `.font` on the whole Text replaces every run's font, so the medium base
+  /// is set per run here instead.
   private var title: Text {
     switch state.phase {
     case .switching:
-      Text("\(state.from) is being replaced by \(state.to)")
+      bold(state.from) + plain(" is being replaced by ") + bold(state.to)
     case .ready:
-      Text("\(state.to) is running")
+      bold(state.to) + plain(" is running")
     case .failed:
-      Text("\(state.to) did not start, \(state.from) is back")
+      bold(state.to) + plain(" did not start, ") + bold(state.from) + plain(" is back")
     }
   }
 
-  private var caption: String {
+  private var caption: Text {
     switch state.phase {
     case .switching:
-      return "\(state.agentName) asked for this · \(state.elapsed) s elapsed"
+      return cap("\(state.agentName) asked for this · \(state.elapsed) s elapsed")
     case .ready:
-      return "\(state.agentName) asked for this · back to \(state.from) with one click"
+      return cap("\(state.agentName) asked for this · back to ") + capBold(state.from)
+        + cap(" with one click")
     case .failed:
-      return "Splash Control restored your model on its own"
+      return cap("Splash Control restored your model on its own")
     }
+  }
+
+  private func cap(_ word: String) -> Text {
+    Text(word).font(f(.caption))
+  }
+
+  private func capBold(_ word: String) -> Text {
+    Text(word).font(f(.caption, .bold))
+  }
+
+  private func plain(_ word: String) -> Text {
+    Text(word).font(f(.body, .regular))
+  }
+
+  private func bold(_ word: String) -> Text {
+    Text(word).font(f(.body, .bold))
   }
 
   @ViewBuilder
@@ -135,7 +153,6 @@ struct MCPBannerView: View {
     case .ready:
       Button("Undo", action: onUndo)
         .buttonStyle(.borderedProminent)
-        .foregroundStyle(.white)
     case .failed:
       Button("Open log", action: onOpenLog)
     }
