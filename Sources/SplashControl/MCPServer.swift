@@ -2,6 +2,11 @@ import Darwin
 import Foundation
 import SplashControlKit
 
+/// A `Content-Length` above this is refused, the connection is dropped without
+/// an answer, exactly as a malformed body is. The largest request this endpoint
+/// answers (`tools/call` with a model name) is orders of magnitude below it.
+private let maxBodyBytes = 1024 * 1024
+
 /// The built-in MCP listener: one TCP accept loop on 127.0.0.1 that answers a
 /// POST on `/mcp` with the decision `MCPRequest` already makes and refuses
 /// everything else. No SSE stream, no second connection at a time; the tools
@@ -114,9 +119,20 @@ final class MCPServer {
     }
   }
 
+  /// The deadline every accepted connection inherits — five seconds to hear
+  /// from the client, five seconds between its bytes — so a client that
+  /// connects and sends nothing cannot hold the one accept thread. Mutable:
+  /// `setsockopt` writes through it.
+  private var acceptTimeout = timeval(tv_sec: 5, tv_usec: 0)
+
   /// Reads one HTTP request, answers it, and hangs up: one connection at a
   /// time is the whole contract.
   private func serve(_ connection: Int32) {
+    // The deadline belongs to the accepted socket, not to the listener: on the
+    // listener it would make `accept` time out as well.
+    let size = socklen_t(MemoryLayout<timeval>.size)
+    setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &acceptTimeout, size)
+    setsockopt(connection, SOL_SOCKET, SO_SNDTIMEO, &acceptTimeout, size)
     guard let request = readRequest(connection) else { return }
     let (status, body) = answer(request)
     var head = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\n"
@@ -143,6 +159,8 @@ final class MCPServer {
   }
 
   /// Reads the request line, the headers and the body up to `Content-Length`.
+  /// A deadline, a disconnect or a body over the cap ends the request with nil:
+  /// the connection is dropped and the accept loop takes the next one.
   private func readRequest(_ connection: Int32) -> Request? {
     var data = Data()
     var chunk = [UInt8](repeating: 0, count: 4096)
@@ -172,7 +190,10 @@ final class MCPServer {
       switch name {
       case "origin": origin = value
       case "authorization": authorization = value
-      case "content-length": contentLength = Int(value) ?? 0
+      case "content-length":
+        let claimed = Int(value) ?? 0
+        guard claimed <= maxBodyBytes else { return nil }
+        contentLength = claimed
       default: break
       }
     }

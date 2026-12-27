@@ -637,7 +637,7 @@ struct DashboardView: View {
             state: bannerState,
             onStop: { AgentSwitchRunner.shared.stop() },
             onUndo: { AgentSwitchRunner.shared.undo() },
-            onOpenLog: {}
+            onOpenLog: { navigation.selectedTab = 3 }
           )
         }
         VStack(alignment: .leading, spacing: 10) {

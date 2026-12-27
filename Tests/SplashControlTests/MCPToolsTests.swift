@@ -572,6 +572,77 @@ struct MCPToolsTests {
     }
   }
 
+  /// The listener's answer to a `Content-Length` it will not read: the status
+  /// line, or -1 when the connection is dropped without one. The claimed body
+  /// never arrives, so the listener has to give up on the claim itself.
+  private func postWithClaimedLength(_ port: Int, _ length: Int) -> Int {
+    let fd = socket(AF_INET, SOCK_STREAM, 0)
+    defer { close(fd) }
+    var address = sockaddr_in()
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = UInt16(port).bigEndian
+    address.sin_addr = in_addr(s_addr: UInt32(0x7F00_0001).bigEndian)
+    precondition(
+      withUnsafeBytes(of: &address) {
+        connect(
+          fd, $0.bindMemory(to: sockaddr.self).baseAddress,
+          socklen_t(MemoryLayout<sockaddr_in>.size))
+      } == 0, "connect to the listener failed")
+    // A listener that never answers must fail the test, not hang it.
+    var timeout = timeval(tv_sec: 10, tv_usec: 0)
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+
+    let head = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: \(length)\r\n\r\n"
+    precondition(Darwin.send(fd, head, head.utf8.count, 0) == head.utf8.count, "send failed")
+    // The body never arrives; the listener has to give up on the claim.
+    var data = Data()
+    var chunk = [UInt8](repeating: 0, count: 4096)
+    let n = recv(fd, &chunk, chunk.count, 0)
+    if n > 0 { data.append(contentsOf: chunk.prefix(n)) }
+    guard let headEnd = data.range(of: Data("\r\n\r\n".utf8)) else { return -1 }
+    let statusLine =
+      String(decoding: data[data.startIndex..<headEnd.lowerBound], as: UTF8.self)
+      .split(separator: "\r\n").first ?? ""
+    return Int(statusLine.split(separator: " ").dropFirst().first ?? "") ?? -1
+  }
+
+  @Test("a claimed body over the cap is refused, and the listener survives it")
+  func oversizedBodyRefused() throws {
+    try withServer { port in
+      // Refused like a malformed body: no answer, the connection dropped.
+      #expect(postWithClaimedLength(port, 1024 * 1024 + 1) == -1)
+      #expect(post(to: port, body: Data(#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#.utf8)).status
+        == 200)
+    }
+  }
+
+  @Test("a client that connects and sends nothing cannot hold the accept loop")
+  func silentClientDoesNotBlockTheLoop() throws {
+    try withServer { port in
+      let silent = socket(AF_INET, SOCK_STREAM, 0)
+      defer { close(silent) }
+      var address = sockaddr_in()
+      address.sin_family = sa_family_t(AF_INET)
+      address.sin_port = UInt16(port).bigEndian
+      address.sin_addr = in_addr(s_addr: UInt32(0x7F00_0001).bigEndian)
+      precondition(
+        withUnsafeBytes(of: &address) {
+          connect(
+            silent, $0.bindMemory(to: sockaddr.self).baseAddress,
+            socklen_t(MemoryLayout<sockaddr_in>.size))
+        } == 0, "connect to the listener failed")
+      // The silent connection is first in the accept loop's queue. Without a
+      // deadline on the accepted socket, the request below is never answered.
+      let deadline = Date().addingTimeInterval(20)
+      var status = -1
+      repeat {
+        status = post(to: port, body: Data(#"{"jsonrpc":"2.0","id":8,"method":"ping"}"#.utf8))
+          .status
+      } while status == -1 && Date() < deadline
+      #expect(status == 200)
+    }
+  }
+
   @Test("an unknown method answers with the JSON-RPC error -32601")
   func unknownMethod() throws {
     try withServer { port in
