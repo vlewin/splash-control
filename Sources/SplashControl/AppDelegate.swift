@@ -117,6 +117,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     bench = BenchmarkEngine(config: config, process: process, stats: stats, history: modelStats)
 
+    // The real switch behind an agent's `load_model`: the listener's thread
+    // hops here, saving the model restarts the server through the config
+    // sink's existing path, and the banner shows the phases.
+    AgentSwitchRunner.shared.setModel = { [weak self] model in self?.config.setModel(model) }
+    AgentSwitchRunner.shared.serving = { [weak self] in
+      MCPTools.statusSnapshot?.model ?? self?.config.config.model
+    }
+    MCPTools.switchAction = { model in
+      Task { @MainActor in AgentSwitchRunner.shared.start(model: model) }
+    }
+
     askModel = AskPanelModel(
       answerQuestion: { question in
         AskFeed.shared.answer(
@@ -558,6 +569,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       healthy
       ? MCPTools.statusSnapshot(status: status, state: process.state)
       : nil
+    // The facts for `load_model` follow THIS poll, the same trap the snapshot
+    // fixes: never a stored value from an earlier poll. The runner watches the
+    // same status for the new model coming up ready (or the 180 s timeout).
+    MCPTools.loadModelFacts = MCPTools.LoadModelFacts(
+      installed: MCPTools.modelListProvider(),
+      serves: status?.instance?.model,
+      activeRequests: status?.activeRequests?.count ?? 0,
+      switching: AgentSwitchRunner.shared.running,
+      fits: MCPTools.memoryFits(status: status, maxMemory: config.config.maxMemory))
+    AgentSwitchRunner.shared.observe(status: status)
     if dashboardWindow?.isVisible == true, navigation.selectedTab == 6 {
       await callers.refresh(port: port, splashVerified: status != nil)
     }
@@ -1062,6 +1083,88 @@ extension AppDelegate: NSWindowDelegate {
       "fill snap-back \(Int(window.frame.width))x\(Int(window.frame.height)) -> \(Int(visible.width))x\(Int(visible.height))"
     )
     window.setFrame(visible, display: true)
+  }
+}
+
+/// The app's real switch behind an agent's `load_model`: remembers what
+/// serves, saves the requested model (the config sink saves and restarts the
+/// server through the existing path), drives the banner, and honours Stop,
+/// Undo and the 180 s timeout. One at a time: `running` is the flag
+/// `loadModelFacts.switching` reads, and every end — done, failed, stopped,
+/// undone — clears it. Every seam is injected; a test records the order with
+/// recorders and never touches a server or the wall clock.
+@MainActor
+final class AgentSwitchRunner {
+  static let shared = AgentSwitchRunner()
+
+  /// The new model must be serving and ready within this window of the switch
+  /// starting, or the remembered model goes back.
+  static let timeout: TimeInterval = 180
+
+  // MARK: - Injected seams.
+
+  var banner: MCPBannerModel = .shared
+  var setModel: (String) -> Void = { _ in }
+  var serving: () -> String? = { MCPTools.statusSnapshot?.model }
+  var now: () -> TimeInterval = { Date().timeIntervalSince1970 }
+
+  // MARK: - State.
+
+  /// True while an agent's switch runs; `loadModelFacts.switching` reads it,
+  /// so a second request is refused with "another switch is running".
+  private(set) var running = false
+  private var previous: String?
+  private var requested: String?
+  private var startedAt: TimeInterval = 0
+
+  /// The allowed path of `load_model`: remember what serves, show the banner,
+  /// then save the requested model — the config sink persists and restarts.
+  func start(model: String) {
+    guard !running else { return }
+    running = true
+    previous = serving()
+    requested = model
+    startedAt = now()
+    banner.begin(from: previous ?? "", to: model, agent: "An agent")
+    setModel(model)
+  }
+
+  /// Fed the status of the poll that just ran: success when the new model is
+  /// serving and ready, failure past the timeout (the remembered model goes
+  /// back), and the elapsed counter ticks here from the injected clock.
+  func observe(status: StatusDTO?) {
+    guard running else { return }
+    banner.tick()
+    if status?.instance?.model == requested, status?.ready == true {
+      running = false
+      banner.succeed()
+      return
+    }
+    guard now() - startedAt < Self.timeout else {
+      running = false
+      restore()
+      banner.fail()
+      return
+    }
+  }
+
+  /// Stop: end the wait, put the remembered model back, clear the banner.
+  func stop() {
+    guard running else { return }
+    running = false
+    restore()
+    banner.clear()
+  }
+
+  /// Undo (the ready banner): go back to the model that served before.
+  func undo() {
+    guard !running else { return }
+    restore()
+    banner.clear()
+  }
+
+  private func restore() {
+    if let previous { setModel(previous) }
   }
 }
 

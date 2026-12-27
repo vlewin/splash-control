@@ -262,9 +262,10 @@ struct DashboardView: View {
   let toggleAsk: () -> Void
   /// The scrub instant shared by every chart in the Live tab.
   @State private var hoverDate: Date?
-  /// The Live tab's model-switch banner state (MCPBanner.swift). A test drives
-  /// it until the real switch card arrives; buttons and clock follow there.
-  @StateObject private var mcpBanner = MCPBannerModel()
+  /// The Live tab's model-switch banner state (MCPBanner.swift): the shared
+  /// instance the app's switch runner drives, so an agent's `load_model`
+  /// reaches this window; the buttons below act on the same runner.
+  @StateObject private var mcpBanner = MCPBannerModel.shared
   /// True for a beat after a clipboard write, so the buttons confirm.
   @State private var copiedWhat: String?
   @State private var confirmRestart = false
@@ -634,8 +635,8 @@ struct DashboardView: View {
         if let bannerState = mcpBanner.state {
           MCPBannerView(
             state: bannerState,
-            onStop: { mcpBanner.clear() },
-            onUndo: { mcpBanner.clear() },
+            onStop: { AgentSwitchRunner.shared.stop() },
+            onUndo: { AgentSwitchRunner.shared.undo() },
             onOpenLog: {}
           )
         }

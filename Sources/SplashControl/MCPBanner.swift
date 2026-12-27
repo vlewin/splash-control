@@ -21,10 +21,14 @@ struct MCPBannerState: Equatable {
 /// The state behind the Live tab's model-switch banner. It draws nothing and
 /// talks to no server: one method per transition, the elapsed seconds read
 /// from the clock given at init, so a test can drive every state without a
-/// running splash. The real switch arrives in a later card; until then only
-/// a test moves this object.
+/// running splash. The real switch (`AgentSwitchRunner`) drives the shared
+/// instance; only a test moves a private one.
 @MainActor
 final class MCPBannerModel: ObservableObject {
+  /// The one banner the app shows: the runner drives it, the Live tab observes
+  /// it, so a switch started from the listener reaches the window.
+  static let shared = MCPBannerModel()
+
   @Published private(set) var state: MCPBannerState?
 
   private let now: () -> TimeInterval

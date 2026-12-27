@@ -46,14 +46,15 @@ enum MCPTools {
     }
   }
 
-  /// The state the app's own switch logic feeds `load_model`; the wiring
-  /// lands with the switch itself (the next card). `fits` stays nil until
-  /// the memory check exists — "the check could not run" is not a refusal.
+  /// The state the app's own switch logic feeds `load_model`, written from
+  /// the poll that just ran. `fits` is the memory check's answer, nil when
+  /// the check could not run — "the check could not run" is not a refusal.
   struct LoadModelFacts: Equatable {
     var installed: [String] = []
     var serves: String?
     var activeRequests: Int = 0
     var switching: Bool = false
+    var fits: Bool?
   }
 
   /// The latest facts, kept on the main thread by the app; nil reads as
@@ -78,9 +79,33 @@ enum MCPTools {
   /// seam tests override so a refusal can be proved against a known list.
   static var modelListProvider: () -> [String] = { ModelCatalog.installed() }
 
-  /// The memory check's answer, nil while it does not exist yet; overridable
-  /// in tests.
-  static var loadModelFitsOverride: Bool?
+  /// The app's real switch, installed at launch; the listener's thread reads
+  /// it and the app hops to the main actor. Tests inject their own `switchTo`
+  /// and never touch this. Lock-protected like the other shared seams.
+  private static var _switchAction: ((String) -> Void)?
+
+  static var switchAction: ((String) -> Void)? {
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return _switchAction
+    }
+    set {
+      lock.lock()
+      defer { lock.unlock() }
+      _switchAction = newValue
+    }
+  }
+
+  /// The real memory check for `load_model`: the server's own plan floor
+  /// against the configured `--max-memory` budget. nil when the check could
+  /// not run (no plan yet, no usable budget) — nil is never a refusal.
+  static func memoryFits(status: StatusDTO?, maxMemory: String?) -> Bool? {
+    guard let plan = status?.memoryPlan, let budget = MemoryBudget.measured(plan),
+      let raw = maxMemory, let gb = Int(raw.filter { $0.isNumber }), gb > 0
+    else { return nil }
+    return budget.fits(budget: Double(gb))
+  }
 
   /// The snapshot's state string for a process state: the contract is
   /// "running" · "starting" · "stopped"; anything else reads as stopped.
@@ -148,7 +173,8 @@ enum MCPTools {
   /// One `tools/call`. A known tool answers with its `result`; anything else
   /// is the JSON-RPC "invalid params" error the listener wraps.
   static func call(
-    _ toolName: String, arguments: Data?, switchTo: (String) -> Void = { _ in }
+    _ toolName: String, arguments: Data?,
+    switchTo: (String) -> Void = { MCPTools.switchAction?($0) }
   ) -> [String: Any] {
     switch toolName {
     case "status":
@@ -211,7 +237,7 @@ enum MCPTools {
       let facts = loadModelFacts ?? LoadModelFacts()
       switch AgentSwitch.decide(
         requested: model, installed: facts.installed, serves: facts.serves,
-        fits: loadModelFitsOverride, activeRequests: facts.activeRequests,
+        fits: facts.fits, activeRequests: facts.activeRequests,
         switching: facts
           .switching
       ) {

@@ -80,8 +80,7 @@ struct MCPToolsTests {
   // MARK: - load_model: the refusals before anything changes.
 
   /// Facts as the caller sees them: installed ids, what serves, traffic,
-  /// and whether another switch runs. The memory check is not wired here
-  /// yet, so `fits` stays nil, the check that could not run.
+  /// whether another switch runs, and the memory check's answer (`fits`).
   ///
   /// "Changes nothing" is proved with the counted switch: `expectSwitches`
   /// says how often the switch may fire — every refusal passes 0, the
@@ -97,13 +96,12 @@ struct MCPToolsTests {
       installed: (args["installed"] as? [String]) ?? [],
       serves: args["serves"] as? String,
       activeRequests: (args["traffic"] as? Int) ?? 0,
-      switching: (args["switching"] as? Bool) ?? false)
+      switching: (args["switching"] as? Bool) ?? false,
+      fits: args["fits"] as? Bool)
     MCPTools.loadModelFacts = facts
-    let fits = MCPTools.loadModelFitsOverride
     var switches: [String] = []
     defer {
       #expect(MCPTools.loadModelFacts == facts, "load_model changed the facts it was given")
-      #expect(MCPTools.loadModelFitsOverride == fits, "load_model changed the fits seam")
       #expect(switches.count == expectSwitches, "the switch fired the wrong number of times")
       if let model = args["model"] as? String, expectSwitches > 0 {
         #expect(switches == [model], "the switch was not given the model id")
@@ -171,13 +169,12 @@ struct MCPToolsTests {
 
   @Test("a model that does not fit is refused before anything changes")
   func loadModelNoRoom() {
-    MCPTools.loadModelFitsOverride = false
-    defer { MCPTools.loadModelFitsOverride = nil }
     let result = loadModel([
       "model": "qwen3.8-flash:Q4",
       "installed": ["qwen3.8-flash:Q4"],
       "serves": "ukisai/Swift-Qwen4:Q4_K_XL",
       "traffic": 0,
+      "fits": false,
     ])
     let (json, payload) = text(result)
     #expect(result["isError"] as? Bool == true)
@@ -214,7 +211,8 @@ struct MCPToolsTests {
     #expect(json.localizedCaseInsensitiveContains("request") == true)
   }
 
-  @Test("the allowed answer accepts the request, fires the switch once, and says nothing changed yet")
+  @Test(
+    "the allowed answer accepts the request, fires the switch once, and says nothing changed yet")
   func loadModelAllowed() {
     let result = loadModel(
       [
@@ -444,8 +442,9 @@ struct MCPToolsTests {
       let result = jsonBody(body)["result"] as? [String: Any] ?? [:]
       let tools = result["tools"] as? [[String: Any]] ?? []
       #expect(tools.count == 3)
-      #expect(tools.compactMap { $0["name"] as? String }.sorted()
-        == ["list_models", "load_model", "status"])
+      #expect(
+        tools.compactMap { $0["name"] as? String }.sorted()
+          == ["list_models", "load_model", "status"])
     }
   }
 
@@ -620,8 +619,10 @@ struct MCPToolsTests {
 
   @Test("a model that changed between polls shows the new one")
   func snapshotModelChanged() {
-    let before = MCPTools.statusSnapshot(status: status(model: "a:Q4", ready: true), state: .running)
-    let after = MCPTools.statusSnapshot(status: status(model: "b:Q8", ready: false), state: .running)
+    let before = MCPTools.statusSnapshot(
+      status: status(model: "a:Q4", ready: true), state: .running)
+    let after = MCPTools.statusSnapshot(
+      status: status(model: "b:Q8", ready: false), state: .running)
     #expect(before.model == "a:Q4")
     #expect(after.model == "b:Q8")
     #expect(after.ready == false)
@@ -668,6 +669,120 @@ struct MCPToolsTests {
     #expect(
       delegate.contains("MCPController.shared.syncEnabled"),
       "AppDelegate never syncs the listener with the saved mcpEnabled flag")
+  }
+
+  // MARK: - The real switch: the whole sequence with every seam recorded.
+
+  @Test("the app writes the load_model facts from its own poll")
+  func appOwnsTheFacts() {
+    let delegate = Self.source("AppDelegate.swift")
+    #expect(
+      delegate.contains("MCPTools.loadModelFacts ="),
+      "AppDelegate never writes MCPTools.loadModelFacts: the switch would decide on stale facts")
+    #expect(
+      delegate.contains("AgentSwitchRunner.shared.observe"),
+      "the runner never watches the poll's status for the new model coming up")
+  }
+
+  @Test("the memory check answers from the server's plan against the configured budget")
+  func memoryFitsCheck() {
+    let json = """
+      {"memory_plan": {"device": {"physical_memory_bytes": 68719476736},
+                       "budget": {"recommended_working_set_bytes": 54760571690,
+                                  "minimum_required_bytes": 21474836480}}}
+      """
+    let status = (try? JSONDecoder().decode(StatusDTO.self, from: Data(json.utf8))) ?? StatusDTO()
+    // The plan's floor is 20 GiB: a 36G budget covers it, a 16G one does not.
+    #expect(MCPTools.memoryFits(status: status, maxMemory: "36G") == true)
+    #expect(MCPTools.memoryFits(status: status, maxMemory: "16G") == false)
+    // The check could not run: nil is never a refusal.
+    #expect(MCPTools.memoryFits(status: nil, maxMemory: "36G") == nil)
+    #expect(MCPTools.memoryFits(status: status, maxMemory: nil) == nil)
+  }
+
+  /// The switch under test with every seam recorded: the order of what
+  /// happened, never the timing, and never a real server or config write.
+  @MainActor
+  private final class SwitchRecorder {
+    let clock = FakeClock()
+    var events: [String] = []
+    lazy var banner = MCPBannerModel(now: { [clock] in clock.now })
+    lazy var runner: AgentSwitchRunner = {
+      let r = AgentSwitchRunner()
+      r.banner = banner
+      r.serving = { "old:Q4" }
+      r.setModel = { [weak self] model in self?.events.append("save:\(model)") }
+      r.now = { [clock] in clock.now }
+      return r
+    }()
+  }
+
+  @Test("the allowed switch remembers, saves, shows the banner, completes, and undoes — in order")
+  func switchSequence() {
+    let rec = SwitchRecorder()
+    MCPTools.loadModelFacts = MCPTools.LoadModelFacts(
+      installed: ["old:Q4", "new:Q4"], serves: "old:Q4", fits: true)
+    defer { MCPTools.loadModelFacts = nil }
+    let body = try! JSONSerialization.data(withJSONObject: ["model": "new:Q4"])
+    let call = MCPTools.call(
+      "load_model", arguments: body,
+      switchTo: { model in
+        rec.events.append("switch:\(model)")
+        rec.runner.start(model: model)
+      })
+    let payload = ((call["result"] as? [String: Any])?["structuredContent"]) as? [String: Any]
+    #expect(payload?["status"] as? String == "accepted")
+    #expect(rec.events == ["switch:new:Q4", "save:new:Q4"])
+    #expect(rec.runner.running)
+    #expect(
+      rec.banner.state
+        == MCPBannerState(
+          from: "old:Q4", to: "new:Q4", agentName: "An agent", elapsed: 0, phase: .switching))
+
+    // A second request while one runs is refused and changes nothing.
+    MCPTools.loadModelFacts = MCPTools.LoadModelFacts(
+      installed: ["old:Q4", "new:Q4"], serves: "old:Q4", switching: true, fits: true)
+    let second = MCPTools.call(
+      "load_model", arguments: body, switchTo: { _ in rec.events.append("second") })
+    let secondPayload =
+      ((second["result"] as? [String: Any])?["structuredContent"]) as? [String: Any]
+    #expect(secondPayload?["status"] as? String == "refused")
+    #expect(rec.events == ["switch:new:Q4", "save:new:Q4"])
+
+    // The new model serves and ready: the banner shows the result, the flag clears.
+    rec.clock.advance(by: 20)
+    rec.runner.observe(status: status(model: "new:Q4", ready: true))
+    #expect(rec.banner.state?.phase == .ready)
+    #expect(rec.banner.state?.elapsed == 20)
+    #expect(!rec.runner.running)
+
+    // Undo puts the remembered model back and clears the banner; the flag stays clear.
+    rec.runner.undo()
+    #expect(rec.events == ["switch:new:Q4", "save:new:Q4", "save:old:Q4"])
+    #expect(rec.banner.state == nil)
+    #expect(!rec.runner.running)
+  }
+
+  @Test("a switch that never comes up fails past the timeout and restores")
+  func switchTimeout() {
+    let rec = SwitchRecorder()
+    rec.runner.start(model: "new:Q4")
+    #expect(rec.events == ["save:new:Q4"])
+    rec.clock.advance(by: AgentSwitchRunner.timeout + 1)
+    rec.runner.observe(status: nil)
+    #expect(rec.events == ["save:new:Q4", "save:old:Q4"])
+    #expect(rec.banner.state?.phase == .failed)
+    #expect(!rec.runner.running)
+  }
+
+  @Test("Stop ends the wait, restores, and clears the banner")
+  func switchStop() {
+    let rec = SwitchRecorder()
+    rec.runner.start(model: "new:Q4")
+    rec.runner.stop()
+    #expect(rec.events == ["save:new:Q4", "save:old:Q4"])
+    #expect(rec.banner.state == nil)
+    #expect(!rec.runner.running)
   }
 
   /// Posts a JSON-RPC ping and returns the HTTP status; the key tests are
@@ -811,7 +926,8 @@ struct MCPToolsTests {
     for name in ["statusSnapshot", "loadModelFacts"] {
       #expect(
         tools.contains("static var \(name):"),
-        "\(name) is still a plain static var: written on the main thread, read on the listener's thread")
+        "\(name) is still a plain static var: written on the main thread, read on the listener's thread"
+      )
     }
   }
 
@@ -832,9 +948,8 @@ struct MCPToolsTests {
         group.enter()
         for _ in 0..<20_000 {
           let result = MCPTools.call("status", arguments: nil)
-          let state = (
-            (result["result"] as? [String: Any])?["structuredContent"] as? [String: Any]
-          )?["state"]
+          let state =
+            ((result["result"] as? [String: Any])?["structuredContent"] as? [String: Any])?["state"]
           #expect(state is String, "the status answer tore under concurrent writes")
         }
         group.leave()
@@ -949,7 +1064,9 @@ struct MCPToolsTests {
       }.start()
       if done.wait(timeout: .now() + 20) == .timedOut {
         process.terminate()
-        Issue.record("the real client hung past 20 s: \(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))")
+        Issue.record(
+          "the real client hung past 20 s: \(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))"
+        )
         return
       }
       let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
