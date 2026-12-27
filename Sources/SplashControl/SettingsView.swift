@@ -22,6 +22,15 @@ struct SettingsView: View {
   @ObservedObject var process: SplashProcess
   @ObservedObject var stats: StatsModel
   var onClose: (() -> Void)? = nil
+  /// The MCP switch state while this view renders. Normally mirrors the saved
+  /// `config.config.mcpEnabled`; the `mcp-settings` snap builds the card with
+  /// this set from a local value, so the render never reads the user's saved
+  /// settings and never binds the real listener. A `set` from the picture is
+  /// dropped: the override is a fact about the render, not a new setting.
+  var mcpOverride: Bool? = nil
+  /// Local stand-in for the saved key's Set/None verdict (snap only), so the
+  /// picture shows "Set" without reading `config.config.apiKey`.
+  var mcpHasAPIKey: Bool? = nil
 
   enum SettingsSubTab: String, CaseIterable, Identifiable {
     case model = "Model"
@@ -1770,18 +1779,19 @@ struct SettingsView: View {
     }
   }
 
-  /// The MCP server card (docs/mockups/mcp-model-switch.html): one switch,
-  /// and while it is on the address and the key. No second key: Change opens
-  /// the existing key field in Settings > Network.
-  private var mcpCard: some View {
+  /// The card body, built from the fields above; `body` and the snap share it
+  /// so the picture shows these rows and not a copy of them.
+  func mcpCardBody() -> some View {
     card("MCP server") {
       VStack(alignment: .leading, spacing: 11) {
         toggleRow(
           "Let agents use Splash Control",
           "They can see the status and switch the model",
           isOn: Binding(
-            get: { config.config.mcpEnabled },
+            get: { mcpOverride ?? config.config.mcpEnabled },
             set: { newValue in
+              // The override is a fact about a render, not a new setting.
+              guard mcpOverride == nil else { return }
               config.config.mcpEnabled = newValue
               MCPController.shared.setEnabled(newValue, config: config.config)
             }
@@ -1790,7 +1800,7 @@ struct SettingsView: View {
             "A local MCP endpoint on 127.0.0.1:9001/mcp that agents on this Mac can reach. They can read the server status and the installed model ids. Nothing leaves this machine."
         )
 
-        if config.config.mcpEnabled {
+        if mcpOn {
           // Address + Copy.
           formRow("Address", "") {
             HStack(spacing: 6) {
@@ -1810,10 +1820,10 @@ struct SettingsView: View {
           // API key: the model server's key, never a second one.
           formRow("API key", "Same key as the model server") {
             HStack(spacing: 6) {
-              Text(hasAPIKey ? "Set" : "None")
+              Text(mcpHasKey ? "Set" : "None")
                 .font(f(.callout))
-                .foregroundStyle(hasAPIKey ? Color.primary : Color.secondary)
-              if hasAPIKey {
+                .foregroundStyle(mcpHasKey ? Color.primary : Color.secondary)
+              if mcpHasKey {
                 copyChip(
                   id: "key", value: config.config.apiKey ?? "", label: "Copy MCP API key")
                 Button("Change") {
@@ -1830,6 +1840,21 @@ struct SettingsView: View {
       .onChange(of: stats.latest?.ready) { refreshMCPSnapshot() }
       .onChange(of: process.state) { refreshMCPSnapshot() }
     }
+  }
+
+  private var mcpOn: Bool { mcpOverride ?? config.config.mcpEnabled }
+
+  /// The MCP server card (docs/mockups/mcp-model-switch.html): one switch,
+  /// and while it is on the address and the key. No second key: Change opens
+  /// the existing key field in Settings > Network.
+  private var mcpCard: some View {
+    mcpCardBody()
+  }
+
+  /// The key's Set/None verdict: the snap's local value when it gave one.
+  private var mcpHasKey: Bool {
+    mcpHasAPIKey
+      ?? !(config.config.apiKey ?? "").trimmingCharacters(in: .whitespaces).isEmpty
   }
 
   /// The endpoint the switch turns on; the listener binds 127.0.0.1:9001.

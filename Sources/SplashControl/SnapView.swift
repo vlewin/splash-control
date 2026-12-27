@@ -51,6 +51,7 @@ enum SnapView {
         : name == "header-chips" || name == "metrics-header" || name == "metrics-heat"
           || name == "metrics-unmarked"
           || name == "metrics-marker"
+          || name == "mcp-settings"
           ? 760
           : 480
     guard let png = renderPNG(name, dark: args.contains("--dark"), width: width),
